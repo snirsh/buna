@@ -1,0 +1,380 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-11-01T15:22:33Z",
+  "title": "Design System: Bună",
+  "extensions": {
+    "colorMeta": {
+      "yellow": {
+        "role": "primary",
+        "displayName": "Wayfinding yellow",
+        "tonalRamp": [
+          "oklch(15.00% 0.1555 95.42)",
+          "oklch(26.43% 0.1555 95.42)",
+          "oklch(37.86% 0.1555 95.42)",
+          "oklch(49.29% 0.1555 95.42)",
+          "oklch(60.71% 0.1555 95.42)",
+          "oklch(72.14% 0.1555 95.42)",
+          "oklch(83.57% 0.1555 95.42)",
+          "oklch(95.00% 0.1555 95.42)"
+        ]
+      },
+      "yellow-hover": {
+        "role": "primary",
+        "displayName": "Yellow hover",
+        "tonalRamp": [
+          "oklch(15.00% 0.1570 94.18)",
+          "oklch(26.43% 0.1570 94.18)",
+          "oklch(37.86% 0.1570 94.18)",
+          "oklch(49.29% 0.1570 94.18)",
+          "oklch(60.71% 0.1570 94.18)",
+          "oklch(72.14% 0.1570 94.18)",
+          "oklch(83.57% 0.1570 94.18)",
+          "oklch(95.00% 0.1570 94.18)"
+        ]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Charcoal ink",
+        "tonalRamp": [
+          "oklch(15.00% 0.0135 239.07)",
+          "oklch(26.43% 0.0135 239.07)",
+          "oklch(37.86% 0.0135 239.07)",
+          "oklch(49.29% 0.0135 239.07)",
+          "oklch(60.71% 0.0135 239.07)",
+          "oklch(72.14% 0.0135 239.07)",
+          "oklch(83.57% 0.0135 239.07)",
+          "oklch(95.00% 0.0135 239.07)"
+        ]
+      },
+      "muted": {
+        "role": "neutral",
+        "displayName": "Supporting gray",
+        "tonalRamp": [
+          "oklch(15.00% 0.0201 234.80)",
+          "oklch(26.43% 0.0201 234.80)",
+          "oklch(37.86% 0.0201 234.80)",
+          "oklch(49.29% 0.0201 234.80)",
+          "oklch(60.71% 0.0201 234.80)",
+          "oklch(72.14% 0.0201 234.80)",
+          "oklch(83.57% 0.0201 234.80)",
+          "oklch(95.00% 0.0201 234.80)"
+        ]
+      },
+      "line": {
+        "role": "neutral",
+        "displayName": "Divider gray",
+        "tonalRamp": [
+          "oklch(15.00% 0.0051 228.82)",
+          "oklch(26.43% 0.0051 228.82)",
+          "oklch(37.86% 0.0051 228.82)",
+          "oklch(49.29% 0.0051 228.82)",
+          "oklch(60.71% 0.0051 228.82)",
+          "oklch(72.14% 0.0051 228.82)",
+          "oklch(83.57% 0.0051 228.82)",
+          "oklch(95.00% 0.0051 228.82)"
+        ]
+      },
+      "surface": {
+        "role": "neutral",
+        "displayName": "White work area",
+        "tonalRamp": [
+          "oklch(15.00% 0.0000 0.00)",
+          "oklch(26.43% 0.0000 0.00)",
+          "oklch(37.86% 0.0000 0.00)",
+          "oklch(49.29% 0.0000 0.00)",
+          "oklch(60.71% 0.0000 0.00)",
+          "oklch(72.14% 0.0000 0.00)",
+          "oklch(83.57% 0.0000 0.00)",
+          "oklch(95.00% 0.0000 0.00)"
+        ]
+      },
+      "ground": {
+        "role": "neutral",
+        "displayName": "Cool gray ground",
+        "tonalRamp": [
+          "oklch(15.00% 0.0017 247.84)",
+          "oklch(26.43% 0.0017 247.84)",
+          "oklch(37.86% 0.0017 247.84)",
+          "oklch(49.29% 0.0017 247.84)",
+          "oklch(60.71% 0.0017 247.84)",
+          "oklch(72.14% 0.0017 247.84)",
+          "oklch(83.57% 0.0017 247.84)",
+          "oklch(95.00% 0.0017 247.84)"
+        ]
+      },
+      "green": {
+        "role": "secondary",
+        "displayName": "Confirmation green",
+        "tonalRamp": [
+          "oklch(15.00% 0.0713 165.64)",
+          "oklch(26.43% 0.0713 165.64)",
+          "oklch(37.86% 0.0713 165.64)",
+          "oklch(49.29% 0.0713 165.64)",
+          "oklch(60.71% 0.0713 165.64)",
+          "oklch(72.14% 0.0713 165.64)",
+          "oklch(83.57% 0.0713 165.64)",
+          "oklch(95.00% 0.0713 165.64)"
+        ]
+      },
+      "green-soft": {
+        "role": "secondary",
+        "displayName": "Confirmation tint",
+        "tonalRamp": [
+          "oklch(15.00% 0.0141 155.58)",
+          "oklch(26.43% 0.0141 155.58)",
+          "oklch(37.86% 0.0141 155.58)",
+          "oklch(49.29% 0.0141 155.58)",
+          "oklch(60.71% 0.0141 155.58)",
+          "oklch(72.14% 0.0141 155.58)",
+          "oklch(83.57% 0.0141 155.58)",
+          "oklch(95.00% 0.0141 155.58)"
+        ]
+      },
+      "focus": {
+        "role": "secondary",
+        "displayName": "Focus blue",
+        "tonalRamp": [
+          "oklch(15.00% 0.0682 229.85)",
+          "oklch(26.43% 0.0682 229.85)",
+          "oklch(37.86% 0.0682 229.85)",
+          "oklch(49.29% 0.0682 229.85)",
+          "oklch(60.71% 0.0682 229.85)",
+          "oklch(72.14% 0.0682 229.85)",
+          "oklch(83.57% 0.0682 229.85)",
+          "oklch(95.00% 0.0682 229.85)"
+        ]
+      },
+      "field-border": {
+        "role": "neutral",
+        "displayName": "Field outline",
+        "tonalRamp": [
+          "oklch(15.00% 0.0139 233.79)",
+          "oklch(26.43% 0.0139 233.79)",
+          "oklch(37.86% 0.0139 233.79)",
+          "oklch(49.29% 0.0139 233.79)",
+          "oklch(60.71% 0.0139 233.79)",
+          "oklch(72.14% 0.0139 233.79)",
+          "oklch(83.57% 0.0139 233.79)",
+          "oklch(95.00% 0.0139 233.79)"
+        ]
+      },
+      "primary-hover": {
+        "role": "neutral",
+        "displayName": "Charcoal hover",
+        "tonalRamp": [
+          "oklch(15.00% 0.0198 239.63)",
+          "oklch(26.43% 0.0198 239.63)",
+          "oklch(37.86% 0.0198 239.63)",
+          "oklch(49.29% 0.0198 239.63)",
+          "oklch(60.71% 0.0198 239.63)",
+          "oklch(72.14% 0.0198 239.63)",
+          "oklch(83.57% 0.0198 239.63)",
+          "oklch(95.00% 0.0198 239.63)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "wordmark": {
+        "displayName": "Wordmark",
+        "purpose": "The bună. identity in the navigation band."
+      },
+      "display": {
+        "displayName": "Recall word",
+        "purpose": "The word to recall in practice. Mobile size is 39px."
+      },
+      "headline": {
+        "displayName": "Page heading",
+        "purpose": "The main heading of each view. Size is 31px at widths up to 800px."
+      },
+      "practice-headline": {
+        "displayName": "Practice heading",
+        "purpose": "The heading in the yellow daily practice area."
+      },
+      "title": {
+        "displayName": "Section title",
+        "purpose": "Standard section headings, with compact 18px variants in context."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Default reading text and fields."
+      },
+      "label": {
+        "displayName": "Field label",
+        "purpose": "Visible labels above form fields."
+      },
+      "button": {
+        "displayName": "Button",
+        "purpose": "Literal action labels in buttons."
+      },
+      "status": {
+        "displayName": "Status",
+        "purpose": "Compact workflow labels."
+      }
+    },
+    "shadows": [
+      {
+        "name": "toast",
+        "value": "0 6px 24px #192c3626",
+        "purpose": "Transient feedback only; persistent work areas remain flat."
+      }
+    ],
+    "motion": [
+      {
+        "name": "button-transition",
+        "value": "background 150ms ease-out, border-color 150ms ease-out",
+        "purpose": "Button hover state changes."
+      },
+      {
+        "name": "navigation-transition",
+        "value": "background 180ms ease-out",
+        "purpose": "Desktop navigation hover fill."
+      },
+      {
+        "name": "review-progress",
+        "value": "width 220ms ease-out",
+        "purpose": "Reviewed-word progress."
+      },
+      {
+        "name": "meaning-reveal",
+        "value": "220ms cubic-bezier(0.16, 1, 0.3, 1)",
+        "purpose": "Answer enters from translateY(5px), blur(2px), opacity 0.5 to its final state. Reduced motion disables it."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "wide-min",
+        "value": "1600px"
+      },
+      {
+        "name": "desktop-max",
+        "value": "1280px"
+      },
+      {
+        "name": "compact-max",
+        "value": "1050px"
+      },
+      {
+        "name": "mobile-navigation-max",
+        "value": "800px"
+      },
+      {
+        "name": "phone-max",
+        "value": "540px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The main action on white, gray, or yellow work areas.",
+      "html": "<button type=\"button\" class=\"ds-button ds-button-primary\">Start a short review<svg width=\"17\" height=\"17\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M5 12h14m-6-6 6 6-6 6\"/></svg></button>",
+      "css": ".ds-button{display:inline-flex;align-items:center;justify-content:center;gap:12px;min-height:43px;padding:11px 17px;border:1px solid transparent;border-radius:6px;font:600 13px/1.3 Figtree,sans-serif;white-space:nowrap;cursor:pointer;transition:background 150ms ease-out,border-color 150ms ease-out}.ds-button:focus-visible{outline:3px solid #32677f;outline-offset:4px;}.ds-button:disabled{opacity:.48;cursor:not-allowed}@media(prefers-reduced-motion:reduce){.ds-button{transition:none}}.ds-button-primary{background:var(--ink,#242b30);color:var(--surface,#fff)}.ds-button-primary:hover:not(:disabled){background:#3b464e}"
+    },
+    {
+      "name": "Secondary button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "A bordered action beside or below a main action.",
+      "html": "<button type=\"button\" class=\"ds-button ds-button-secondary\">Show meaning<svg width=\"17\" height=\"17\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M5 12h14m-6-6 6 6-6 6\"/></svg></button>",
+      "css": ".ds-button{display:inline-flex;align-items:center;justify-content:center;gap:12px;min-height:43px;padding:11px 17px;border:1px solid transparent;border-radius:6px;font:600 13px/1.3 Figtree,sans-serif;white-space:nowrap;cursor:pointer;transition:background 150ms ease-out,border-color 150ms ease-out}.ds-button:focus-visible{outline:3px solid #32677f;outline-offset:4px;}.ds-button:disabled{opacity:.48;cursor:not-allowed}@media(prefers-reduced-motion:reduce){.ds-button{transition:none}}.ds-button-secondary{background:var(--surface,#fff);color:var(--ink,#242b30);border-color:#cdd4d8}.ds-button-secondary:hover:not(:disabled){background:#eef1f3;border-color:#8e9da6}"
+    },
+    {
+      "name": "Text button",
+      "kind": "button",
+      "refersTo": "button-text",
+      "description": "A low-emphasis action without a resting fill.",
+      "html": "<button type=\"button\" class=\"ds-button ds-button-text\">Cancel</button>",
+      "css": ".ds-button{display:inline-flex;align-items:center;justify-content:center;gap:12px;min-height:43px;padding:11px 17px;border:1px solid transparent;border-radius:6px;font:600 13px/1.3 Figtree,sans-serif;white-space:nowrap;cursor:pointer;transition:background 150ms ease-out,border-color 150ms ease-out}.ds-button:focus-visible{outline:3px solid #32677f;outline-offset:4px;}.ds-button:disabled{opacity:.48;cursor:not-allowed}@media(prefers-reduced-motion:reduce){.ds-button{transition:none}}.ds-button-text{background:transparent;color:var(--ink,#242b30)}.ds-button-text:hover:not(:disabled){background:#e9edef}"
+    },
+    {
+      "name": "Yellow button",
+      "kind": "button",
+      "refersTo": "button-yellow",
+      "description": "An accent action using the navigation and practice color.",
+      "html": "<button type=\"button\" class=\"ds-button ds-button-yellow\">Book a lesson<svg width=\"17\" height=\"17\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M5 12h14m-6-6 6 6-6 6\"/></svg></button>",
+      "css": ".ds-button{display:inline-flex;align-items:center;justify-content:center;gap:12px;min-height:43px;padding:11px 17px;border:1px solid transparent;border-radius:6px;font:600 13px/1.3 Figtree,sans-serif;white-space:nowrap;cursor:pointer;transition:background 150ms ease-out,border-color 150ms ease-out}.ds-button:focus-visible{outline:3px solid #32677f;outline-offset:4px;}.ds-button:disabled{opacity:.48;cursor:not-allowed}@media(prefers-reduced-motion:reduce){.ds-button{transition:none}}.ds-button-yellow{background:var(--yellow,#f1d044);color:var(--ink,#242b30)}.ds-button-yellow:hover:not(:disabled){background:var(--yellow-hover,#e7c330)}"
+    },
+    {
+      "name": "Labeled field",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "A visible label and standard field used by vocabulary capture.",
+      "html": "<label class=\"ds-field\">Romanian word or phrase<input type=\"text\" lang=\"ro\" placeholder=\"e.g. împreună\"></label>",
+      "css": ".ds-field{display:flex;flex-direction:column;gap:7px;font:500 14px/1.5 Figtree,sans-serif;color:var(--ink,#242b30)}.ds-field input{width:100%;min-height:43px;padding:11px 13px;border:1px solid #b8c2c8;border-radius:6px;background:var(--surface,#fff);color:var(--ink,#242b30);font:400 15px/1.5 Figtree,sans-serif;caret-color:#32677f}.ds-field input::placeholder{color:#69747a;opacity:1}.ds-field input:focus-visible{outline:3px solid #32677f;outline-offset:4px;}"
+    },
+    {
+      "name": "Desktop navigation",
+      "kind": "nav",
+      "refersTo": "navigation-item-active",
+      "description": "Yellow navigation with bold active text and a charcoal underline.",
+      "html": "<nav class=\"ds-navigation\" aria-label=\"Example navigation\"><a class=\"ds-nav-item\" href=\"#/today\" aria-current=\"page\">Today</a><a class=\"ds-nav-item\" href=\"#/lessons\">Lessons</a><a class=\"ds-nav-item\" href=\"#/vocabulary\">Vocabulary</a></nav>",
+      "css": ".ds-navigation{display:flex;gap:7px;min-height:82px;background:var(--yellow,#f1d044);font-family:Figtree,sans-serif}.ds-nav-item{display:flex;align-items:center;position:relative;padding:0 14px;color:#4a421e;text-decoration:none;font-size:14px;font-weight:500;transition:background 180ms ease-out}.ds-nav-item[aria-current=\"page\"]{color:var(--ink,#242b30);font-weight:700}.ds-nav-item[aria-current=\"page\"]::after{content:\"\";position:absolute;bottom:0;left:14px;right:14px;height:3px;background:var(--ink,#242b30);border-radius:2px 2px 0 0}.ds-nav-item:hover{background:#e7c53a}.ds-nav-item:focus-visible{outline:3px solid #32677f;outline-offset:4px;}@media(prefers-reduced-motion:reduce){.ds-nav-item{transition:none}}"
+    },
+    {
+      "name": "Booked status",
+      "kind": "chip",
+      "refersTo": "status-green",
+      "description": "A compact confirmation label with text and a semantic green tone.",
+      "html": "<span class=\"ds-status-green\">Booked</span>",
+      "css": ".ds-status-green{display:inline-flex;align-items:center;white-space:nowrap;padding:4px 8px;border-radius:4px;background:#e6f0e9;color:var(--green,#28624c);font:600 10px/1.3 Figtree,sans-serif}"
+    },
+    {
+      "name": "Next-lesson card",
+      "kind": "card",
+      "refersTo": "next-lesson",
+      "description": "The white lesson summary panel with its status and full-width action.",
+      "html": "<section class=\"ds-lesson\"><div class=\"ds-lesson-heading\"><h2>Next lesson</h2><span class=\"ds-booked\">Booked</span></div><h3>Making everyday plans</h3><p class=\"ds-lesson-date\">Monday, 2 November</p><p class=\"ds-lesson-time\">09:00 <span>45 minutes · Asia/Jerusalem</span></p><button class=\"ds-lesson-action\" type=\"button\">View lesson<svg width=\"17\" height=\"17\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M5 12h14m-6-6 6 6-6 6\"/></svg></button></section>",
+      "css": ".ds-lesson{padding:25px 27px;background:var(--surface,#fff);color:var(--ink,#242b30);border:1px solid var(--line,#e0e4e6);border-radius:var(--radius,10px);font-family:Figtree,sans-serif}.ds-lesson-heading{display:flex;align-items:center;justify-content:space-between;gap:15px}.ds-lesson-heading h2{margin:0;font-size:18px;font-weight:600;line-height:1.3;letter-spacing:-.025em}.ds-booked{padding:4px 8px;border-radius:4px;background:#e6f0e9;color:var(--green,#28624c);font-size:10px;font-weight:600;line-height:1.3}.ds-lesson h3{margin:21px 0 15px;font-size:24px;font-weight:600;line-height:1.3;letter-spacing:-.02em}.ds-lesson-date{margin:0;font-size:13px;color:#54646c}.ds-lesson-time{margin:13px 0 18px;font-size:23px;font-weight:500;letter-spacing:-.02em;font-variant-numeric:tabular-nums}.ds-lesson-time span{display:block;margin-top:4px;font-size:11px;font-weight:400;letter-spacing:0;color:var(--muted,#637078)}.ds-lesson-action{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-height:43px;padding:11px 17px;border:1px solid #cdd4d8;border-radius:6px;background:var(--surface,#fff);color:var(--ink,#242b30);font:600 13px/1.3 Figtree,sans-serif;cursor:pointer;transition:background 150ms ease-out,border-color 150ms ease-out}.ds-lesson-action:hover{background:#eef1f3;border-color:#8e9da6}.ds-lesson-action:focus-visible{outline:3px solid #32677f;outline-offset:4px;}@media(prefers-reduced-motion:reduce){.ds-lesson-action{transition:none}}"
+    },
+    {
+      "name": "Bilingual reveal",
+      "kind": "custom",
+      "refersTo": "practice-reveal",
+      "description": "The revealed practice state with a large Romanian word, meaning, sentence, and rating choices.",
+      "html": "<section class=\"ds-review\"><div class=\"ds-review-toolbar\"><span>Word 1 of 6</span><span>Romanian → meaning</span></div><div class=\"ds-progress\"><span></span></div><div class=\"ds-flashcard\"><p class=\"ds-prompt\">What does this mean?</p><h2 lang=\"ro\">împreună</h2><div class=\"ds-answer\"><div class=\"ds-answer-divider\"></div><p class=\"ds-meaning\">together</p><p lang=\"ro\" class=\"ds-example\">Învățăm împreună.</p></div></div><div class=\"ds-rating-area\"><p>How well did you remember it?</p><div class=\"ds-rating-buttons\"><button type=\"button\"><span>Forgot</span><small>Again today</small></button><button type=\"button\"><span>Difficult</span><small>Tomorrow</small></button><button class=\"ds-easy\" type=\"button\"><span>Easy</span><small>A little later</small></button></div></div></section>",
+      "css": ".ds-review{overflow:hidden;border:1px solid var(--line,#e0e4e6);border-radius:var(--radius,10px);background:var(--surface,#fff);color:var(--ink,#242b30);font-family:Figtree,sans-serif}.ds-review-toolbar{display:flex;justify-content:space-between;gap:15px;padding:20px 28px;font-size:12px}.ds-progress{height:3px;background:#eef1f3}.ds-progress span{display:block;width:0%;height:100%;background:var(--yellow,#f1d044);transition:width 220ms ease-out}.ds-flashcard{padding:42px 30px 28px;min-height:290px;text-align:center}.ds-prompt{margin:0;color:var(--muted,#637078);font-size:13px}.ds-flashcard h2{margin:32px 0;font-size:48px;font-weight:600;line-height:1.3;letter-spacing:-.035em;overflow-wrap:anywhere}.ds-answer{animation:ds-reveal-meaning 220ms cubic-bezier(.16,1,.3,1)}.ds-answer-divider{width:52px;height:1px;background:#d4b634;margin:0 auto 23px}.ds-meaning{margin:0;font-size:25px;overflow-wrap:anywhere}.ds-example{margin:11px auto 5px;color:#65737b;font-size:14px}.ds-rating-area{padding:20px 29px 27px;background:#f7f8f9;border-top:1px solid var(--line,#e0e4e6)}.ds-rating-area>p{text-align:center;margin:0 auto 15px;color:var(--muted,#637078);font-size:12px}.ds-rating-buttons{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}.ds-rating-buttons button{padding:12px 8px;border:1px solid #cdd6db;border-radius:6px;background:white;color:var(--ink,#242b30);font-family:Figtree,sans-serif;cursor:pointer}.ds-rating-buttons button:hover{background:#edf1f3;border-color:#8198a4}.ds-rating-buttons button:focus-visible{outline:3px solid #32677f;outline-offset:4px;}.ds-rating-buttons button>span{font-size:14px;font-weight:600}.ds-rating-buttons small{display:block;margin-top:4px;color:var(--muted,#637078);font-size:10px}.ds-rating-buttons .ds-easy{background:#e7f1e9;border-color:#bad0c0}@keyframes ds-reveal-meaning{from{transform:translateY(5px);filter:blur(2px);opacity:.5}to{transform:translateY(0);filter:blur(0);opacity:1}}@media(max-width:540px){.ds-flashcard{padding:32px 18px 20px;min-height:270px}.ds-flashcard h2{font-size:39px}.ds-rating-area{padding:18px}.ds-rating-buttons{gap:7px}}@media(prefers-reduced-motion:reduce){.ds-answer{animation:none}.ds-progress{transition:none}}"
+    }
+  ],
+  "narrative": {
+    "northStar": "Clear next step",
+    "overview": "Bună adapts airport wayfinding through its yellow band, humanist type, compact information, and one bilingual reveal. Familiar web navigation and form controls carry the learning work. The interface uses charcoal text, cool gray ground, white work areas, and restrained corners.\n\nLarge Romanian words and clear action labels establish the hierarchy. Supporting dates, durations, and statuses remain nearby at a smaller size. Motion belongs to revealing a meaning and showing progress, while the rest of the workspace stays quiet.",
+    "keyCharacteristics": [
+      "Yellow orientation and practice emphasis.",
+      "Figtree for headings, words, controls, and supporting text.",
+      "Flat work areas divided by thin borders.",
+      "One short reveal between recall and rating."
+    ],
+    "rules": [
+      {
+        "name": "The Yellow Orientation Rule",
+        "body": "Use yellow for navigation, practice emphasis, and current selection. Use green for completion and confirmation.",
+        "section": "colors"
+      },
+      {
+        "name": "The Word Emphasis Rule",
+        "body": "Give the Romanian word the strongest type in the recall area. Keep its meaning and example sentence subordinate.",
+        "section": "typography"
+      },
+      {
+        "name": "The Flat Work Area Rule",
+        "body": "Separate persistent work with borders and background tones. Reserve the observed shadow for transient feedback.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do keep yellow tied to orientation, practice, and current selection.",
+      "Do use the bundled Figtree family and preserve Romanian diacritics.",
+      "Do pair statuses with text and preserve visible keyboard focus.",
+      "Do use flat white work areas, thin borders, and conventional web controls.",
+      "Do keep the meaning reveal short and respect reduced-motion preferences."
+    ],
+    "donts": [
+      "Don't use green as a decorative replacement for yellow emphasis.",
+      "Don't turn the wayfinding reference into transport navigation or physical sign decoration.",
+      "Don't add resting shadows to persistent cards or oversized rounded corners to ordinary controls.",
+      "Don't make an icon or color the only label for an action or state."
+    ]
+  }
+}

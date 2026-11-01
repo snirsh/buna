@@ -1,0 +1,65 @@
+{
+  "title": "Choose your Romanian companion",
+  "question": "Three directions for the same working React app. Open a preview, choose a direction, or steer the design.",
+  "options": [
+    {
+      "id": "assigned",
+      "label": "Study studio",
+      "kicker": "THE ROLL",
+      "lineage": "European language-school identities",
+      "thesis": "A bright, focused daily workspace that connects lessons to the words you collect.",
+      "palette": ["#173F4C", "#E7F1F3", "#D8EB71", "#FFFFFF"],
+      "materials": ["humanist sans", "paired word and meaning", "compact weekly rhythm"],
+      "viewport": "A blue navigation rail, today's practice on the left, a lesson and five-day plan on the right, and vocabulary capture always available.",
+      "risk": "Needs disciplined spacing to keep the home screen focused.",
+      "raised": [
+        {"from":"Split-flap board","raise":"Keep columns stable when task states change."},
+        {"from":"High-density web","raise":"Show useful lesson and word context without hiding it in extra clicks."},
+        {"from":"Factory catalog","raise":"Give each screen one unmistakable primary action."},
+        {"from":"Gate board","raise":"Keep rescheduling changes visible until acknowledged."},
+        {"from":"Reference setting","raise":"Keep every meaning close to its Romanian word."}
+      ],
+      "html": ".impeccable/mocks/decision/assigned.html",
+      "comp": ".impeccable/mocks/decision/assigned.png"
+    },
+    {
+      "id": "model-pick",
+      "label": "Bilingual index",
+      "kicker": "IMPECCABLE’S PICK",
+      "lineage": "Contemporary bilingual dictionary indexes",
+      "thesis": "Your growing vocabulary leads, with lessons and homework one click away.",
+      "palette": ["#244B3A", "#EEF3EF", "#F2D97E", "#FFFFFF"],
+      "materials": ["compact sans", "paired language columns", "clear index rows"],
+      "viewport": "A pine navigation rail, a wide vocabulary list with quick capture, and a compact lesson and homework column.",
+      "risk": "Familiar and effective, but vocabulary can overshadow the weekly learning plan.",
+      "html": ".impeccable/mocks/decision/model-pick.html",
+      "comp": ".impeccable/mocks/decision/model-pick.png"
+    },
+    {
+      "id": "challenger-wayfinding",
+      "label": "Clear next step",
+      "verdict": "competitive",
+      "lineage": "International airport wayfinding",
+      "thesis": "A strong yellow shell makes the next lesson or practice action impossible to miss.",
+      "palette": ["#F1D044", "#212A30", "#F3F4F5", "#FFFFFF"],
+      "materials": ["humanist sans", "bold directional hierarchy", "high-contrast task states"],
+      "viewport": "A yellow top navigation band, today's task in a wide left work area, and a compact schedule beside it.",
+      "case": "Strong on clarity; less connected to personal language learning.",
+      "risk": "The yellow shell may feel too assertive for daily study.",
+      "html": ".impeccable/mocks/decision/challenger-wayfinding.html",
+      "comp": ".impeccable/mocks/decision/challenger-wayfinding.png",
+      "board": "https://impeccable.style/worlds/cards/wayfinding-cartography-signage-terminal-yellow-wayfinding.webp",
+      "hero": "https://impeccable.style/worlds/cards/wayfinding-cartography-signage-terminal-yellow-wayfinding-hero.webp"
+    },
+    {"id":"declined-flap","label":"Split-flap board","verdict":"declined","thesis":"Time-ordered lessons in a dark timetable.","palette":["#14171A","#FFFFFF","#DFAD4B"],"materials":["fixed columns","condensed sans"],"viewport":"A timetable with lesson and word rows.","risk":"Feels like transport monitoring rather than personal study.","case":"Weaker on audience identification and product clarity.","kept":"Stable columns when states change."},
+    {"id":"declined-dense","label":"Dense reference portal","verdict":"declined","thesis":"Every lesson detail fits into a compact working screen.","palette":["#FFFFFF","#242424","#C43432"],"materials":["compact sans","ruled modules"],"viewport":"A dense overview of lesson, homework, and word modules.","risk":"Too much competing information for a daily companion.","case":"Weaker on audience identification and product clarity.","kept":"Useful context without excessive clicks."},
+    {"id":"declined-catalog","label":"Factory catalog","verdict":"declined","thesis":"Lessons and words become a stark indexed collection.","palette":["#111111","#FFFFFF","#DB724D"],"materials":["restrained caps","wide negative space"],"viewport":"A dark collection index with one active lesson.","risk":"Coded hierarchy makes familiar tasks less clear.","case":"Weaker on audience identification and product clarity.","kept":"One primary action per screen."},
+    {"id":"declined-pass","label":"Lesson departures","verdict":"declined","thesis":"A timetable leads each upcoming study session.","palette":["#232F38","#FFFFFF","#DC633F"],"materials":["tabular figures","neutral panels"],"viewport":"A lesson timetable beside task details.","risk":"Travel framing distracts from learning.","case":"Weaker on audience identification and product clarity.","kept":"Persistent visible rescheduling changes."},
+    {"id":"declined-reference","label":"Reference margins","verdict":"declined","thesis":"Words, translations, and notes sit in neighboring columns.","palette":["#F0EBDF","#232323","#B63D30"],"materials":["narrow text columns","annotation margins"],"viewport":"Vocabulary and notes flank a central task list.","risk":"Reference apparatus competes with quick actions.","case":"Weaker on audience identification and product clarity.","kept":"Meaning stays close to the Romanian word."}
+  ],
+  "reroll": {"registers":["safer","bolder"]},
+  "buildPath": {"value":"code","toggle":true},
+  "canon": true,
+  "canonCard": {"label":"Familiar learning dashboard","thesis":"A conventional learning dashboard with clear cards and a standard sidebar.","palette":["#FFFFFF","#F5F6F8","#272B34","#345DD7"],"materials":["neutral shell","standard panels","workhorse sans"],"viewport":"A sidebar and task cards for lessons, homework, and vocabulary.","risk":"Useful and familiar, with less individual character.","html":".impeccable/mocks/decision/canon.html","comp":".impeccable/mocks/decision/canon.png"},
+  "steer": true
+}

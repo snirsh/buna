@@ -1,0 +1,3 @@
+ts	phase	decision	why	evidence	result
+2026-11-01T18:25:32Z	repository	Copied the complete prototype and initialized a local Git repository	Keep source, references, and verification evidence together without deleting the original	~/PrivateProjects/buna	verified destination files present
+2026-11-01T18:25:32Z	hosting	Investigate portable hosting after Sites reported sites_access_disabled	The connected hosting service cannot deploy in this workspace	docs/IMPLEMENTATION-PLAN.md	production deployment remains open
