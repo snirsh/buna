@@ -1,0 +1,59 @@
+
+> buna-romanian-companion@0.1.0 verify
+> npm test && npm run build && node scripts/verify-package.mjs
+
+
+> buna-romanian-companion@0.1.0 test
+> node --test src/model.test.ts server/*.test.ts
+
+✔ real HTTP sessions, single-use invites, shared state, roles, conflicts and persistence (122.127083ms)
+✔ Israel conversion follows summer and winter offsets (0.308042ms)
+✔ calendar adapter fixtures filter OOO and private details and reconcile an uncertain booking (34.477208ms)
+✔ calendar fixture pagination, multi-day conflicts, and partial failures never return invented slots (5.887583ms)
+✔ calendar fixture synchronization retains notes and removes missing lessons without changing learning (4.378625ms)
+✔ importing empty reviewed homework preserves a readable workspace (26.979875ms)
+✔ an OOO day remains bookable while an overlapping real meeting stays blocked (0.400959ms)
+✔ a colleague vacation does not remove lesson availability (0.052709ms)
+✔ each allowed duration finishes by 14:30 (0.056334ms)
+✔ Friday and Saturday offer no lessons (0.190292ms)
+✔ a booked lesson prevents overlapping bookings (1.421666ms)
+✔ a forgotten word returns today and a familiar word is scheduled later (0.311083ms)
+✔ saved words from before connections were added retain their existing content (0.177459ms)
+✔ a personal connection survives saving and a practice rating (0.197458ms)
+✔ the calendar snapshot includes both studies and lesson titles with their exact times (0.093875ms)
+✔ calendar import replaces sample lessons once and preserves words, custom bookings, and imported lesson notes (0.729709ms)
+✔ the upcoming lesson week shows the actual November 8–12 dates (0.061458ms)
+ℹ tests 17
+ℹ suites 0
+ℹ pass 17
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 325.578208
+
+> buna-romanian-companion@0.1.0 build
+> tsc -b && vite build
+
+vite v8.3.4 building client environment for production...
+transforming...
+✓ 2028 modules transformed.
+rendering chunks...
+[plugin vite:singlefile] 
+
+[plugin vite:singlefile] Inlining: index-B0Rk1EBb.js
+[plugin vite:singlefile] Inlining: style-Y-_QYczd.css
+computing gzip size...
+dist/index.html  618.57 kB │ gzip: 283.25 kB
+
+✓ built in 140ms
+Verified: private calendar snapshot is absent from the frontend bundle.
+
+Running server HTTP check: /api/health 200; anonymous /api/state 401; imported calendar IDs absent from served HTML.
+Database backup command produced a real SQLite backup in ignored data/backups.
+Original file preservation: all 48 original files, including 32 design reference files, match the initial Git commit.
+Local browser tool: disabled in Work settings. No authenticated UI visual verification claimed.
+Docker executable: unavailable. Container execution not verified.
+Sites: sites_access_disabled. No remote source repository or production deployment created.
+Backup SQLite PRAGMA integrity_check: ok.
+Review-date test now supplies an explicit date so it remains deterministic after today.

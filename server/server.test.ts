@@ -1,0 +1,582 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { randomBytes, randomUUID } from "node:crypto";
+import { z } from "zod";
+import { createApplication, type Config } from "./index.ts";
+import { Store } from "./store.ts";
+import { jerusalemTime } from "./calendar.ts";
+import { stateSchema, createWord } from "../src/model.ts";
+const workspaceSchema = z.object({ state: stateSchema, revision: z.number() });
+function settings(path: string): Config {
+  return {
+    origin: "http://127.0.0.1",
+    ownerEmail: "owner@example.com",
+    googleClientId: "",
+    googleClientSecret: "",
+    encryptionKey: randomBytes(32).toString("base64"),
+    databasePath: path,
+    port: 0,
+    production: false,
+  };
+}
+async function fixture() {
+  const dir = await mkdtemp(join(tmpdir(), "buna-test-"));
+  const config = settings(join(dir, "buna.sqlite")),
+    app = createApplication(config);
+  await new Promise<void>((resolve) =>
+    app.server.listen(0, "127.0.0.1", resolve),
+  );
+  const address = app.server.address();
+  if (!address || typeof address === "string")
+    throw new Error("No test server address");
+  config.origin = `http://127.0.0.1:${address.port}`;
+  async function call(
+    path: string,
+    method = "GET",
+    data?: unknown,
+    cookie = "",
+    origin = config.origin,
+  ) {
+    return fetch(config.origin + path, {
+      method,
+      headers: {
+        Origin: origin,
+        "Content-Type": "application/json",
+        ...(cookie ? { Cookie: cookie } : {}),
+      },
+      ...(data !== undefined ? { body: JSON.stringify(data) } : {}),
+    });
+  }
+  async function claim(email: string, role: "student" | "teacher") {
+    const response = await call("/api/claim", "POST", {
+      token: app.store.invite(email, role),
+      password: "long-enough-password",
+    });
+    assert.equal(response.status, 200);
+    return response.headers.get("set-cookie")?.split(";")[0] ?? "";
+  }
+  return {
+    config,
+    app,
+    call,
+    claim,
+    async close() {
+      await new Promise<void>((resolve, reject) =>
+        app.server.close((error) => (error ? reject(error) : resolve())),
+      );
+      app.store.close();
+      await rm(dir, { recursive: true, force: true });
+    },
+  };
+}
+test("real HTTP sessions, single-use invites, shared state, roles, conflicts and persistence", async () => {
+  const f = await fixture();
+  try {
+    assert.equal((await f.call("/api/state")).status, 401);
+    const token = f.app.store.invite("owner@example.com", "student");
+    assert.equal(
+      (
+        await f.call(
+          "/api/claim",
+          "POST",
+          { token, password: "long-enough-password" },
+          "",
+          "https://attacker.invalid",
+        )
+      ).status,
+      403,
+    );
+    const claim = await f.call("/api/claim", "POST", {
+      token,
+      password: "long-enough-password",
+    });
+    assert.equal(claim.status, 200);
+    const student = claim.headers.get("set-cookie")?.split(";")[0] ?? "";
+    assert.match(
+      claim.headers.get("set-cookie") ?? "",
+      /HttpOnly; SameSite=Lax/,
+    );
+    assert.equal(
+      (
+        await f.call("/api/claim", "POST", {
+          token,
+          password: "long-enough-password",
+        })
+      ).status,
+      400,
+    );
+    const invite = await f.call(
+      "/api/invite",
+      "POST",
+      { email: "teacher@example.com" },
+      student,
+    );
+    assert.equal(invite.status, 200);
+    const link = z.object({ url: z.string() }).parse(await invite.json()).url;
+    assert.match(link, /#\/claim\?token=/);
+    const teacherToken = new URLSearchParams(link.split("?")[1]).get("token");
+    const teacherClaim = await f.call("/api/claim", "POST", {
+      token: teacherToken,
+      password: "teacher-password-long",
+    });
+    assert.equal(teacherClaim.status, 200);
+    const teacher = teacherClaim.headers.get("set-cookie")?.split(";")[0] ?? "";
+    assert.equal(
+      (
+        await f.call(
+          "/api/invite",
+          "POST",
+          { email: "intruder@example.com" },
+          teacher,
+        )
+      ).status,
+      403,
+    );
+    assert.equal(
+      (await f.call("/api/calendar/connect", "GET", undefined, teacher)).status,
+      403,
+    );
+    const initial = workspaceSchema.parse(
+      await (await f.call("/api/state", "GET", undefined, student)).json(),
+    );
+    assert.equal(initial.state.words.length, 0);
+    assert.equal(initial.state.homework.length, 0);
+    assert.equal(initial.state.lessons.length, 7);
+    const word = createWord({
+      romanian: "acasă",
+      meaning: "home",
+      example: "",
+      connection: "my family",
+    });
+    const edited = { ...initial.state, words: [word] };
+    const save = await f.call(
+      "/api/state",
+      "PUT",
+      { state: edited, revision: initial.revision },
+      student,
+    );
+    assert.equal(save.status, 200);
+    const saved = workspaceSchema.parse(await save.json());
+    const shared = workspaceSchema.parse(
+      await (await f.call("/api/state", "GET", undefined, teacher)).json(),
+    );
+    assert.equal(shared.state.words[0]?.connection, "my family");
+    assert.equal(
+      (
+        await f.call(
+          "/api/state",
+          "PUT",
+          { state: edited, revision: initial.revision },
+          teacher,
+        )
+      ).status,
+      409,
+    );
+    const checked = {
+      ...saved.state,
+      words: [{ ...word, reviewedByTeacher: true }],
+    };
+    assert.equal(
+      (
+        await f.call(
+          "/api/state",
+          "PUT",
+          { state: checked, revision: saved.revision },
+          student,
+        )
+      ).status,
+      403,
+    );
+    const reviewed = workspaceSchema.parse(
+      await (
+        await f.call(
+          "/api/state",
+          "PUT",
+          { state: checked, revision: saved.revision },
+          teacher,
+        )
+      ).json(),
+    );
+    assert.equal(reviewed.state.words[0]?.reviewedByTeacher, true);
+    assert.equal(
+      (
+        await f.call(
+          "/api/state",
+          "PUT",
+          {
+            state: { ...reviewed.state, reviewCount: 20 },
+            revision: reviewed.revision,
+          },
+          teacher,
+        )
+      ).status,
+      403,
+    );
+    const retimed = {
+      ...reviewed.state,
+      lessons: reviewed.state.lessons.map((l) => ({ ...l, start: 600 })),
+    };
+    assert.equal(
+      (
+        await f.call(
+          "/api/state",
+          "PUT",
+          { state: retimed, revision: reviewed.revision },
+          student,
+        )
+      ).status,
+      403,
+    );
+    const duplicate = { ...reviewed.state, words: [word, word] };
+    assert.equal(
+      (
+        await f.call(
+          "/api/state",
+          "PUT",
+          { state: duplicate, revision: reviewed.revision },
+          student,
+        )
+      ).status,
+      403,
+    );
+    const reader = new Store(f.config.databasePath);
+    assert.equal(reader.workspace().state.words[0]?.connection, "my family");
+    reader.close();
+    assert.equal(
+      (
+        await f.call(
+          "/api/availability?date=2030-01-06&duration=45",
+          "GET",
+          undefined,
+          teacher,
+        )
+      ).status,
+      503,
+    );
+    assert.equal(
+      (
+        await f.call(
+          "/api/bookings",
+          "POST",
+          {
+            date: "2030-01-06",
+            start: 480,
+            duration: 45,
+            requestId: randomUUID(),
+          },
+          teacher,
+        )
+      ).status,
+      503,
+    );
+    assert.deepEqual(
+      await (
+        await f.call("/api/calendar/status", "GET", undefined, teacher)
+      ).json(),
+      { configured: false, connected: false, vacationsConnected: false },
+    );
+    assert.equal(
+      (await f.call("/api/logout", "POST", {}, student)).status,
+      200,
+    );
+    assert.equal(
+      (await f.call("/api/state", "GET", undefined, student)).status,
+      401,
+    );
+    const login = await f.call("/api/login", "POST", {
+      email: "owner@example.com",
+      password: "long-enough-password",
+    });
+    assert.equal(login.status, 200);
+    assert.equal(
+      (
+        await f.call("/api/login", "POST", {
+          email: "owner@example.com",
+          password: "wrong",
+        })
+      ).status,
+      401,
+    );
+  } finally {
+    await f.close();
+  }
+});
+test("Israel conversion follows summer and winter offsets", () => {
+  assert.equal(
+    jerusalemTime("2030-01-06", 480).toISOString(),
+    "2030-01-06T06:00:00.000Z",
+  );
+  assert.equal(
+    jerusalemTime("2030-07-07", 480).toISOString(),
+    "2030-07-07T05:00:00.000Z",
+  );
+});
+test("calendar adapter fixtures filter OOO and private details and reconcile an uncertain booking", async () => {
+  const f = await fixture();
+  try {
+    f.config.googleClientId = "test-client";
+    f.config.googleClientSecret = "test-secret";
+    f.app.store.setSecret(
+      "google-refresh",
+      f.app.calendar.encrypt("refresh-only-server"),
+    );
+    let remote: unknown = null,
+      posts = 0;
+    f.app.calendar.fetch = async (url, init = {}) => {
+      if (url.includes("/token"))
+        return Response.json({ access_token: "private-access" });
+      if (url.includes("/events?") && init.method !== "POST")
+        return Response.json({
+          items: [
+            {
+              id: "ooo",
+              summary: "private OOO",
+              eventType: "outOfOffice",
+              start: { date: "2030-01-06" },
+              end: { date: "2030-01-07" },
+            },
+            {
+              id: "meeting",
+              summary: "confidential corporate subject",
+              start: { dateTime: "2030-01-06T10:00:00+02:00" },
+              end: { dateTime: "2030-01-06T11:00:00+02:00" },
+            },
+          ],
+        });
+      if (init.method === "POST") {
+        posts++;
+        remote = {
+          ...JSON.parse(String(init.body)),
+          htmlLink: "https://calendar.google.com/event?eid=lesson",
+        };
+        throw new Error("Simulated connection loss after insert");
+      }
+      return remote ? Response.json(remote) : new Response("", { status: 404 });
+    };
+    const teacher = await f.claim("teacher@example.com", "teacher");
+    const availability = await f.call(
+      "/api/availability?date=2030-01-06&duration=45",
+      "GET",
+      undefined,
+      teacher,
+    );
+    const text = await availability.text();
+    assert.equal(availability.status, 200);
+    assert.equal(text.includes("confidential"), false);
+    assert.equal(text.includes("private-access"), false);
+    const slots = z
+      .object({ slots: z.array(z.number()) })
+      .parse(JSON.parse(text)).slots;
+    assert.equal(slots.includes(480), true);
+    assert.equal(slots.includes(600), false);
+    assert.equal(slots.includes(660), true);
+    const request = {
+      date: "2030-01-06",
+      start: 480,
+      duration: 45,
+      requestId: randomUUID(),
+    };
+    assert.equal(
+      (await f.call("/api/bookings", "POST", request, teacher)).status,
+      500,
+    );
+    const retry = await f.call("/api/bookings", "POST", request, teacher);
+    assert.equal(retry.status, 201);
+    const result = workspaceSchema.parse(await retry.json());
+    assert.equal(
+      result.state.lessons.filter(
+        (l) => l.date === "2030-01-06" && l.start === 480,
+      ).length,
+      1,
+    );
+    assert.equal(
+      (await f.call("/api/bookings", "POST", request, teacher)).status,
+      201,
+    );
+    assert.equal(posts, 1);
+    assert.equal(
+      (
+        await f.call(
+          "/api/bookings",
+          "POST",
+          { ...request, start: 660 },
+          teacher,
+        )
+      ).status,
+      409,
+    );
+  } finally {
+    await f.close();
+  }
+});
+test("calendar fixture pagination, multi-day conflicts, and partial failures never return invented slots", async () => {
+  const f = await fixture();
+  try {
+    f.config.googleClientId = "client";
+    f.config.googleClientSecret = "secret";
+    f.app.store.setSecret(
+      "google-refresh",
+      f.app.calendar.encrypt("server-refresh"),
+    );
+    let failSecondPage = false;
+    f.app.calendar.fetch = async (url) => {
+      if (url.includes("/token"))
+        return Response.json({ access_token: "access" });
+      if (url.includes("pageToken=second")) {
+        if (failSecondPage) return new Response("", { status: 503 });
+        return Response.json({
+          items: [
+            {
+              id: "overnight",
+              start: { dateTime: "2030-01-05T22:00:00+02:00" },
+              end: { dateTime: "2030-01-06T09:00:00+02:00" },
+            },
+          ],
+        });
+      }
+      return Response.json({
+        nextPageToken: "second",
+        items: [
+          {
+            id: "owner-ooo",
+            summary: "OOO",
+            organizer: { self: true },
+            start: { date: "2030-01-06" },
+            end: { date: "2030-01-07" },
+          },
+        ],
+      });
+    };
+    const slots = await f.app.calendar.slots("2030-01-06", 45);
+    assert.equal(slots.includes(480), false);
+    assert.equal(slots[0], 540);
+    failSecondPage = true;
+    await assert.rejects(
+      f.app.calendar.slots("2030-01-06", 45),
+      /Could not verify the work calendar/,
+    );
+  } finally {
+    await f.close();
+  }
+});
+test("calendar fixture synchronization retains notes and removes missing lessons without changing learning", async () => {
+  const f = await fixture();
+  try {
+    f.config.googleClientId = "client";
+    f.config.googleClientSecret = "secret";
+    f.app.store.setSecret("google-refresh", f.app.calendar.encrypt("refresh"));
+    const before = f.app.store.workspace();
+    const preserved = before.state.lessons.find(
+      (l) => l.origin.kind === "google",
+    );
+    assert.ok(preserved);
+    const origin = preserved.origin;
+    assert.equal(origin.kind, "google");
+    if (origin.kind !== "google") throw new Error("Expected source lesson");
+    f.app.store.save(
+      {
+        ...before.state,
+        lessons: before.state.lessons.map((l) =>
+          l.id === preserved.id
+            ? { ...l, notes: "Keep my association practice" }
+            : l,
+        ),
+      },
+      before.revision,
+    );
+    let events: unknown[] = [
+      {
+        id: origin.eventId,
+        summary: "Romanian studies",
+        start: {
+          dateTime: jerusalemTime(
+            preserved.date,
+            preserved.start,
+          ).toISOString(),
+        },
+        end: {
+          dateTime: jerusalemTime(
+            preserved.date,
+            preserved.start + preserved.duration,
+          ).toISOString(),
+        },
+        htmlLink: origin.url,
+      },
+    ];
+    f.app.calendar.fetch = async (url) =>
+      url.includes("/token")
+        ? Response.json({ access_token: "access" })
+        : Response.json({ items: events });
+    const synced = await f.app.calendar.sync();
+    assert.equal(
+      synced.state.lessons.find((l) => l.id === preserved.id)?.notes,
+      "Keep my association practice",
+    );
+    assert.deepEqual(synced.state.words, []);
+    events = [
+      {
+        id: "bad-duration",
+        summary: "Romanian Lesson",
+        start: { dateTime: jerusalemTime(preserved.date, 600).toISOString() },
+        end: { dateTime: jerusalemTime(preserved.date, 630).toISOString() },
+      },
+    ];
+    await assert.rejects(f.app.calendar.sync(), /unsupported duration/);
+    assert.equal(f.app.store.workspace().revision, synced.revision);
+    events = [];
+    const cancelled = await f.app.calendar.sync();
+    assert.equal(
+      cancelled.state.lessons.some((l) => l.id === preserved.id),
+      false,
+    );
+  } finally {
+    await f.close();
+  }
+});
+
+test("importing empty reviewed homework preserves a readable workspace", async () => {
+  const f = await fixture();
+  try {
+    const student = await f.claim("owner@example.com", "student");
+    const current = workspaceSchema.parse(
+      await (await f.call("/api/state", "GET", undefined, student)).json(),
+    );
+    const state = stateSchema.parse({
+      ...current.state,
+      homework: [
+        {
+          id: "empty-reviewed",
+          title: "Earlier assignment",
+          instructions: "",
+          minutes: 10,
+          due: "2026-11-02",
+          lessonTitle: "Earlier lesson",
+          work: { kind: "reviewed", text: "", feedback: "Earlier feedback" },
+        },
+      ],
+    });
+    const response = await f.call(
+      "/api/import",
+      "POST",
+      { state, revision: current.revision },
+      student,
+    );
+    assert.equal(response.status, 200);
+    const imported = workspaceSchema.parse(await response.json());
+    assert.deepEqual(imported.state.homework[0]?.work, {
+      kind: "todo",
+      draft: "",
+    });
+    const readable = await f.call("/api/state", "GET", undefined, student);
+    assert.equal(readable.status, 200);
+    assert.equal(
+      workspaceSchema.parse(await readable.json()).state.homework.length,
+      1,
+    );
+  } finally {
+    await f.close();
+  }
+});

@@ -1,0 +1,208 @@
+import { useEffect, useState } from "react";
+import { z } from "zod";
+import {
+  calendarStatusSchema,
+  request,
+  workspaceSchema,
+  type Workspace,
+} from "./api";
+import { stateSchema, type AppState } from "./model";
+
+export function SharedSettings({
+  role,
+  revision,
+  onWorkspace,
+  canChange,
+}: {
+  state: AppState;
+  role: "student" | "teacher";
+  revision: () => number;
+  onWorkspace: (workspace: Workspace) => void;
+  canChange: () => boolean;
+}) {
+  const [status, setStatus] = useState<z.infer<
+    typeof calendarStatusSchema
+  > | null>(null);
+  const [message, setMessage] = useState("");
+  const [email, setEmail] = useState("");
+  const [invite, setInvite] = useState("");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    void request("/api/calendar/status", calendarStatusSchema)
+      .then(setStatus)
+      .catch((error: unknown) =>
+        setMessage(
+          error instanceof Error
+            ? error.message
+            : "Calendar status unavailable.",
+        ),
+      );
+  }, []);
+  async function sync() {
+    if (!canChange()) {
+      setMessage("Save or discard your pending edit first.");
+      return;
+    }
+    setBusy(true);
+    try {
+      onWorkspace(await request("/api/calendar/sync", workspaceSchema, {}));
+      setMessage("Your lesson schedule is up to date.");
+    } catch (error) {
+      setMessage(
+        error instanceof Error ? error.message : "Calendar sync failed.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function createInvite() {
+    setBusy(true);
+    setInvite("");
+    try {
+      const result = await request("/api/invite", z.object({ url: z.url() }), {
+        email,
+      });
+      setInvite(result.url);
+      setMessage(
+        "Invitation created. Copy the private link and share it with Teacher. Bună has not sent an email.",
+      );
+    } catch (error) {
+      setMessage(
+        error instanceof Error ? error.message : "Could not create invitation.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function importData(file: File) {
+    if (!canChange()) {
+      setMessage("Save or discard your pending edit first.");
+      return;
+    }
+    setBusy(true);
+    try {
+      if (file.size > 1_000_000)
+        throw new Error("Choose an export smaller than 1 MB.");
+      const state = stateSchema.parse(JSON.parse(await file.text()));
+      onWorkspace(
+        await request("/api/import", workspaceSchema, {
+          state,
+          revision: revision(),
+        }),
+      );
+      setMessage(
+        "Learning data imported. Calendar bookings stay under calendar control.",
+      );
+    } catch (error) {
+      setMessage(
+        error instanceof Error ? error.message : "Could not import this file.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <section className="shared-settings settings-section">
+      <h2>Your shared connection</h2>
+      <p>
+        {status
+          ? status.connected
+            ? "Google Calendar is connected. Lesson availability is checked on the server."
+            : "Google Calendar is not connected yet. Booking stays unavailable until Snir connects it."
+          : "Checking the calendar connection…"}
+      </p>
+      {role === "student" && (
+        <>
+          {status?.configured ? (
+            <a className="button button-secondary" href="/api/calendar/connect">
+              {status.connected
+                ? "Reconnect Google Calendar"
+                : "Connect Google Calendar"}
+            </a>
+          ) : (
+            <p className="quiet">
+              Add the Google OAuth client ID and secret to the server
+              configuration to enable connection.
+            </p>
+          )}
+          {status?.connected && (
+            <>
+              <button
+                className="button button-secondary"
+                disabled={busy}
+                onClick={() => void sync()}
+              >
+                Sync lesson schedule
+              </button>
+              <p className="quiet">
+                Vacations calendar:{" "}
+                {status.vacationsConnected
+                  ? "found. OOO remains available."
+                  : "not found. Your OOO remains available; primary meetings still block."}
+              </p>
+            </>
+          )}
+          <h3>Invite Teacher</h3>
+          <p>
+            The invitation creates Teacher’s account using this email. She will
+            set her own password and can use Bună without a work account.
+          </p>
+          <form
+            className="invite-form"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void createInvite();
+            }}
+          >
+            <label>
+              Teacher’s email
+              <input
+                type="email"
+                value={email}
+                required
+                onChange={(event) => setEmail(event.target.value)}
+              />
+            </label>
+            <button className="button button-secondary" disabled={busy}>
+              Create private invitation
+            </button>
+          </form>
+          {invite && (
+            <label>
+              Private invitation link
+              <input
+                readOnly
+                value={invite}
+                onFocus={(event) => event.target.select()}
+              />
+              <small>
+                Treat this link as a password until Teacher claims it. Share it
+                privately.
+              </small>
+            </label>
+          )}
+          <h3>Bring your existing words</h3>
+          <p>
+            Export learning data from the original prototype’s settings, then
+            choose that JSON file here. This includes any personal word
+            connections you saved there.
+          </p>
+          <label className="import-label">
+            Import learning export
+            <input
+              type="file"
+              accept="application/json,.json"
+              disabled={busy}
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                if (file) void importData(file);
+                event.target.value = "";
+              }}
+            />
+          </label>
+        </>
+      )}
+      {message && <p role="status">{message}</p>}
+    </section>
+  );
+}

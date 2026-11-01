@@ -1,14 +1,13 @@
+import { calendarLessons, mergeCalendarLessons } from "../server/seed.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
   availableSlots,
-  calendarLessons,
   createLesson,
   createWord,
   formatTime,
   initialState,
   rateWord,
-  mergeCalendarLessons,
   stateSchema,
   studyWeekDates,
 } from "./model.ts";
@@ -86,9 +85,9 @@ test("a booked lesson prevents overlapping bookings", () => {
 test("a forgotten word returns today and a familiar word is scheduled later", () => {
   const word = initialState.words.find((entry) => entry.romanian === "mâine");
   assert.ok(word);
-  assert.equal(rateWord(word, "forgot").due, "2026-11-01");
+  assert.equal(rateWord(word, "forgot", "2026-11-01").due, "2026-11-01");
   assert.equal(rateWord(word, "forgot").stage, "learning");
-  assert.equal(rateWord(word, "easy").due, "2026-11-15");
+  assert.equal(rateWord(word, "easy", "2026-11-01").due, "2026-11-15");
 });
 
 test("saved words from before connections were added retain their existing content", () => {

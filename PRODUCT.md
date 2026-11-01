@@ -1,47 +1,25 @@
-# Product
+# Bună product contract
 
-<!-- impeccable:product-schema 1 -->
+Bună is a private Romanian learning space for Snir and Teacher. The application now includes an authenticated Node server and SQLite storage. Production hosting and real Google authorization are not yet completed.
 
-## Platform
+## Learning
 
-web
+Words have a Romanian spelling, meaning, optional example, and optional personal connection. A connection captures the first image, person, memory or association that comes to mind. It is separate from the meaning and can be shown as a practice hint. Teacher meaning checks survive connection-only edits and are invalidated when Snir changes spelling or meaning.
 
-## Stack
+Snir drafts and submits homework. Teacher creates assignments and reviews submitted work. Both can record lesson notes and vocabulary. Practice progress belongs to Snir. The server enforces these roles. Changes persist in a shared database, and revision checks prevent silent overwrites.
 
-React, explicitly chosen by the user. TypeScript and Vite are implementation choices for a maintainable interactive prototype. A production backend is outside this design pass.
+## Scheduling
 
-## Users
+Aim for four or five lessons a week. Offer new bookings Sunday through Thursday, 08:00 to 14:30, in Asia/Jerusalem, with 45, 60 or 90 minute durations and 15-minute start increments. Existing calendar lessons retain their actual times even outside those preferences.
 
-Snir studies Romanian with Teacher, a private teacher outside work. Both need to plan lessons and keep learning work organized. Snir captures unfamiliar words, meanings, and personal connections for further practice.
+The work calendar belongs to owner@example.com. Native OOO and exact owner-organized OOO titles stay available. Actual meetings block their times. The VACATIONS_CALENDAR_TITLE calendar is discovered through the owner's authorized calendar list. Its vacation entries do not block because Snir allows his own OOO and colleagues' vacations are irrelevant.
 
-## Product Purpose
+Teacher sees lessons and available slots without work meeting details or Google tokens. Calendar authorization belongs only to Snir. Booking checks live conflicts and creates a Google lesson event, with durable request IDs for retry. No calendar invitations or email are automatically sent. Change and cancel bookings in Google Calendar, then sync. There is no background sync job.
 
-Keep scheduling, lessons, homework, vocabulary capture, and practice connected so Snir can sustain four to five lessons per week.
+## Access and data
 
-## Operating Context
+Only an operator-created owner account and an invited teacher can sign in. One-use claim links are private bearer credentials, not independent proof of email ownership. Teacher does not need a work account. The app starts with the seven imported calendar lessons and empty learning lists. Import a JSON export to transfer personal data from the original prototype. Personal browser data stays on its original origin until explicitly imported.
 
-Work availability is on owner@example.com. A shared VACATIONS_CALENDAR_TITLE calendar may contain Snir's OOO. Lessons can happen Sunday through Thursday between 08:00 and 14:30, lasting 45, 60, or 90 minutes. Snir's OOO can remain available for lessons. Other people's vacations must not block Snir. The private teacher must not need work calendar access.
+## Remaining setup
 
-## Capabilities and Constraints
-
-- Capture Romanian words or phrases and their meanings. An optional connection records the first thing that comes to mind on seeing a word, separately from examples and notes. Connections can be edited and revealed as hints during practice. Review previously captured words.
-- Organize lesson records, homework, and practice. The teacher provides curriculum and corrections.
-- Student and teacher perspectives must distinguish private work scheduling from shared learning material.
-- This deliverable is an interactive design prototype. Seven events titled Romanian Lesson or Romanian studies were imported from owner@example.com on 2026-11-01. Vocabulary, homework, and new-booking availability still include clearly labeled sample content. No real invitations, emails, or calendar mutations.
-- Vocabulary, homework, and simulated bookings persist in this browser through local storage. This is not multi-user synchronization or authentication.
-- The calendar import is a saved snapshot, not continuous synchronization. Imported dates and times stay faithful to Google, including existing bookings outside preferred hours. Imported bookings link back to Google Calendar; their dates and times are not edited locally. Genuine teacher access and live synchronization require further implementation.
-
-## Open Decisions
-
-- Israel timezone is a working assumption based on the client's timezone, not an explicit user confirmation.
-- Romanian level, study goal, target date, teacher email, and teacher timezone remain unknown.
-- The shared vacation calendar ID and OOO convention need verification before integration.
-- Product name is a design proposal, not an established brand.
-
-## Product Principles
-
-- A new word should take seconds to capture.
-- Show the next useful action and keep the amount of daily work visible.
-- Preserve work privacy in the teacher-facing experience.
-- Treat OOO as separate from unavailability for lessons.
-- Make simulation and synchronization states clear.
+Confirm Teacher's email, choose and connect a hosting account, register the Google OAuth client, complete Snir's consent, and verify the real two-account deployment. Sites is disabled in the current workspace. The proposed Docker/Render configuration requires a persistent disk and one server instance. See docs/DEPLOYMENT.md for current evidence and setup steps.

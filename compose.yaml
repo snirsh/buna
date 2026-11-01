@@ -1,0 +1,13 @@
+services:
+  buna:
+    build: .
+    ports:
+      - "127.0.0.1:3000:3000"
+    env_file: .env
+    environment:
+      DATABASE_PATH: /data/buna.sqlite
+    volumes:
+      - buna-data:/data
+    restart: unless-stopped
+volumes:
+  buna-data:

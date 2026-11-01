@@ -8,13 +8,13 @@ import "@fontsource/figtree/latin-400.css";
 import "@fontsource/figtree/latin-500.css";
 import "@fontsource/figtree/latin-600.css";
 import "@fontsource/figtree/latin-700.css";
-import App from "./App";
+import Connection from "./Connection";
 import "./styles.css";
 
 const root = document.getElementById("root");
 if (root)
   ReactDOM.createRoot(root).render(
     <React.StrictMode>
-      <App />
+      <Connection />
     </React.StrictMode>,
   );

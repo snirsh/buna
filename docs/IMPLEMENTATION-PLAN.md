@@ -6,11 +6,11 @@ Done means the complete source and references are versioned locally, two authent
 
 - [x] Read workflow principles and inspect the current prototype.
 - [x] Copy all source and design references to ~/PrivateProjects/buna without removing the original.
-- [ ] Compare portable and managed backend designs and record the chosen contract.
-- [ ] Implement authenticated shared storage, role enforcement, conflict handling, and migration.
-- [ ] Implement owner-only Google authorization, sanitized availability, lesson sync and booking.
-- [ ] Verify unauthorized access, both roles, concurrent changes, and calendar failure behavior locally.
-- [ ] Package a reproducible deployment with persistent storage and document account-only steps.
+- [x] Compare portable and managed backend designs and record the chosen contract.
+- [x] Implement authenticated shared storage, role enforcement, conflict handling, and migration.
+- [x] Implement owner-only Google authorization, sanitized availability, lesson sync and booking.
+- [x] Verify unauthorized access, both roles, concurrent changes, and calendar failure behavior locally.
+- [x] Package a reproducible deployment with persistent storage and document account-only steps.
 - [ ] Deploy with an authorized hosting account, connect Snir's Google account, and grant Teacher access.
 
 ## Grounding and rigor

@@ -1,7 +1,14 @@
 import { z } from "zod";
-import importedCalendarData from "./calendar-lessons.json" with { type: "json" };
 
-export const DEMO_TODAY = "2026-11-01";
+export function todayInIsrael(now = new Date()): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Jerusalem",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(now);
+}
+export const TODAY = todayInIsrael();
 export const wordId = z.string().min(1).brand<"WordId">();
 export const taskId = z.string().min(1).brand<"TaskId">();
 export const lessonId = z.string().min(1).brand<"LessonId">();
@@ -66,60 +73,6 @@ const lessonSchema = z.object({
 });
 export type Lesson = z.infer<typeof lessonSchema>;
 
-export const calendarSnapshot = z
-  .object({
-    schemaVersion: z.literal(1),
-    calendarId: z.string().min(1),
-    timeZone: z.string().min(1),
-    importedOn: z.iso.date(),
-    importedAt: z.iso.datetime({ offset: true }),
-    windowStart: z.iso.datetime({ offset: true }),
-    windowEnd: z.iso.datetime({ offset: true }),
-    events: z.array(
-      z.object({
-        id: z.string().min(1),
-        title: z.string().min(1),
-        start: z.iso.datetime({ offset: true }),
-        end: z.iso.datetime({ offset: true }),
-        url: z.url(),
-      }),
-    ),
-  })
-  .parse(importedCalendarData);
-
-export const calendarLessons: Lesson[] = calendarSnapshot.events.map(
-  (event) => {
-    const parts = new Intl.DateTimeFormat("en-GB", {
-      timeZone: calendarSnapshot.timeZone,
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-      hour: "2-digit",
-      minute: "2-digit",
-      hourCycle: "h23",
-    }).formatToParts(new Date(event.start));
-    const part = (type: Intl.DateTimeFormatPartTypes) =>
-      parts.find((value) => value.type === type)?.value;
-    const date = `${part("year")}-${part("month")}-${part("day")}`;
-    return lessonSchema.parse({
-      id: `google:${calendarSnapshot.calendarId}:${event.id}`,
-      title: event.title,
-      date,
-      start: Number(part("hour")) * 60 + Number(part("minute")),
-      duration:
-        (new Date(event.end).getTime() - new Date(event.start).getTime()) /
-        60000,
-      status:
-        new Date(event.end).getTime() <=
-        new Date(calendarSnapshot.importedAt).getTime()
-          ? "completed"
-          : "booked",
-      notes: "",
-      origin: { kind: "google", eventId: event.id, url: event.url },
-    });
-  },
-);
-
 export const stateSchema = z.object({
   version: z.literal(1),
   words: z.array(wordSchema),
@@ -128,29 +81,6 @@ export const stateSchema = z.object({
   reviewCount: z.number().int().nonnegative(),
 });
 export type AppState = z.infer<typeof stateSchema>;
-const placeholderLessonIds = new Set(["l1", "l2", "l3", "l4"]);
-
-export function mergeCalendarLessons(state: AppState): AppState {
-  const existing = new Map(
-    state.lessons
-      .filter((lesson) => !placeholderLessonIds.has(lesson.id))
-      .map((lesson) => [lesson.id, lesson]),
-  );
-  for (const imported of calendarLessons) {
-    const saved = existing.get(imported.id);
-    existing.set(imported.id, {
-      ...imported,
-      notes: saved?.notes ?? imported.notes,
-    });
-  }
-  return {
-    ...state,
-    lessons: [...existing.values()].sort(
-      (a, b) => a.date.localeCompare(b.date) || a.start - b.start,
-    ),
-  };
-}
-
 export function studyWeekDates(date: string): string[] {
   const weekday = new Date(`${date}T12:00:00Z`).getUTCDay();
   return Array.from({ length: 5 }, (_, index) =>
@@ -190,7 +120,7 @@ export const initialState: AppState = stateSchema.parse({
       source: "lesson",
       reviewedByTeacher: true,
       stage: "learning",
-      due: DEMO_TODAY,
+      due: TODAY,
       successes: 1,
     },
     {
@@ -201,7 +131,7 @@ export const initialState: AppState = stateSchema.parse({
       source: "lesson",
       reviewedByTeacher: true,
       stage: "learning",
-      due: DEMO_TODAY,
+      due: TODAY,
       successes: 1,
     },
     {
@@ -212,7 +142,7 @@ export const initialState: AppState = stateSchema.parse({
       source: "self",
       reviewedByTeacher: false,
       stage: "new",
-      due: DEMO_TODAY,
+      due: TODAY,
       successes: 0,
     },
     {
@@ -234,7 +164,7 @@ export const initialState: AppState = stateSchema.parse({
       source: "self",
       reviewedByTeacher: false,
       stage: "new",
-      due: DEMO_TODAY,
+      due: TODAY,
       successes: 0,
     },
     {
@@ -245,7 +175,7 @@ export const initialState: AppState = stateSchema.parse({
       source: "lesson",
       reviewedByTeacher: true,
       stage: "learning",
-      due: DEMO_TODAY,
+      due: TODAY,
       successes: 1,
     },
     {
@@ -267,7 +197,7 @@ export const initialState: AppState = stateSchema.parse({
       source: "self",
       reviewedByTeacher: false,
       stage: "new",
-      due: DEMO_TODAY,
+      due: TODAY,
       successes: 0,
     },
   ],
@@ -308,7 +238,7 @@ export const initialState: AppState = stateSchema.parse({
       },
     },
   ],
-  lessons: calendarLessons,
+  lessons: [],
 });
 
 export function addDays(date: string, amount: number): string {
@@ -370,7 +300,11 @@ export function availableSlots({
   );
 }
 
-export function rateWord(word: Word, rating: Rating): Word {
+export function rateWord(
+  word: Word,
+  rating: Rating,
+  today = todayInIsrael(),
+): Word {
   const successes = rating === "easy" ? word.successes + 1 : 0;
   const stage = rating === "easy" && successes >= 3 ? "familiar" : "learning";
   const delay =
@@ -379,57 +313,7 @@ export function rateWord(word: Word, rating: Rating): Word {
       : rating === "difficult"
         ? 1
         : ([1, 3, 7, 14, 30][Math.min(successes - 1, 4)] ?? 1);
-  return { ...word, successes, stage, due: addDays(DEMO_TODAY, delay) };
-}
-
-const STORAGE_KEY = "buna-companion-v1";
-
-export function readState(): { state: AppState; message: string | null } {
-  try {
-    const stored = localStorage.getItem(STORAGE_KEY);
-    if (!stored) return { state: initialState, message: null };
-    const result = stateSchema.safeParse(JSON.parse(stored));
-    if (result.success) {
-      if (
-        result.data.lessons.some((lesson) =>
-          placeholderLessonIds.has(lesson.id),
-        )
-      ) {
-        try {
-          const backupKey = `${STORAGE_KEY}-before-calendar-import`;
-          if (!localStorage.getItem(backupKey))
-            localStorage.setItem(backupKey, stored);
-        } catch {
-          return {
-            state: mergeCalendarLessons(result.data),
-            message:
-              "Calendar lessons are loaded, but the earlier sample schedule could not be backed up because browser storage is unavailable.",
-          };
-        }
-      }
-      return { state: mergeCalendarLessons(result.data), message: null };
-    }
-    return {
-      state: initialState,
-      message:
-        "Saved practice data could not be read. Calendar lessons and sample practice content are shown; the saved copy has not been overwritten.",
-    };
-  } catch {
-    return {
-      state: initialState,
-      message:
-        "Browser storage is unavailable. You can explore, but changes may not survive a reload.",
-    };
-  }
-}
-
-export function writeState(state: AppState): boolean {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    return true;
-  } catch {
-    return false;
-  }
+  return { ...word, successes, stage, due: addDays(today, delay) };
 }
 
 export function createWord(fields: {
@@ -444,7 +328,7 @@ export function createWord(fields: {
     source: "self",
     reviewedByTeacher: false,
     stage: "new",
-    due: DEMO_TODAY,
+    due: TODAY,
     successes: 0,
   });
 }

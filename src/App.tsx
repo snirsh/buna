@@ -36,20 +36,14 @@ import {
 } from "lucide-react";
 import {
   addDays,
-  availableSlots,
-  createLesson,
   createWord,
-  calendarLessons,
-  calendarSnapshot,
   dateLabel,
-  DEMO_TODAY,
+  TODAY,
   durationSchema,
   formatTime,
   rateWord,
-  readState,
   studyWeekDates,
   taskId,
-  writeState,
   type AppState,
   type Duration,
   type Homework,
@@ -57,6 +51,16 @@ import {
   type Rating,
   type Word,
 } from "./model";
+
+import { z } from "zod";
+import {
+  ApiError,
+  request,
+  workspaceSchema,
+  type Session,
+  type Workspace,
+} from "./api";
+import { SharedSettings } from "./SharedSettings";
 
 type View =
   "today" | "lessons" | "homework" | "vocabulary" | "practice" | "settings";
@@ -71,7 +75,7 @@ const navigation: NavigationItem[] = [
   { id: "vocabulary", label: "Vocabulary", icon: BookOpen },
   { id: "practice", label: "Practice", icon: Headphones },
 ];
-const weekDates = studyWeekDates(DEMO_TODAY);
+const weekDates = studyWeekDates(TODAY);
 
 function currentView(): View {
   const name = window.location.hash.replace("#/", "");
@@ -170,13 +174,27 @@ function Empty({
   );
 }
 
-export default function App() {
-  const [loaded] = useState(readState);
-  const [state, setState] = useState(loaded.state);
+export default function App({
+  session,
+  workspace,
+  onLogout,
+}: {
+  session: Session;
+  workspace: Workspace;
+  onLogout: () => void;
+}) {
+  const [state, setState] = useState(workspace.state);
+  const revision = useRef(workspace.revision);
+  const saving = useRef(false);
+  const dirty = useRef(false);
+  const draft = useRef(workspace.state);
+  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [saveStatus, setSaveStatus] = useState("Shared space · Saved");
+  const [saveError, setSaveError] = useState(false);
   const [view, setView] = useState(currentView);
-  const [role, setRole] = useState<Role>("student");
+  const role = session.role;
   const [capture, setCapture] = useState<Capture>({ kind: "closed" });
-  const [toast, setToast] = useState<string | null>(loaded.message);
+  const [toast, setToast] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [lessonOpen, setLessonOpen] = useState<Lesson["id"] | null>(null);
 
@@ -194,13 +212,107 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [toast]);
 
-  function commit(next: AppState) {
-    setState(next);
-    if (!writeState(next))
-      setToast(
-        "Your changes are visible, but browser storage is full or unavailable. Export a copy from settings.",
+  async function persist(next: AppState) {
+    if (saving.current) return;
+    saving.current = true;
+    dirty.current = true;
+    setSaveStatus("Saving…");
+    setSaveError(false);
+    try {
+      const saved = await request(
+        "/api/state",
+        workspaceSchema,
+        { state: next, revision: revision.current },
+        "PUT",
       );
+      revision.current = saved.revision;
+      if (draft.current === next) {
+        setState(saved.state);
+        draft.current = saved.state;
+        dirty.current = false;
+        setSaveStatus("Shared space · Saved");
+      } else {
+        saveTimer.current = setTimeout(() => void persist(draft.current), 50);
+      }
+    } catch (error) {
+      setSaveStatus(
+        error instanceof Error
+          ? error.message
+          : "Your edit has not been saved.",
+      );
+      setSaveError(true);
+    } finally {
+      saving.current = false;
+    }
   }
+  function commit(next: AppState) {
+    draft.current = next;
+    setState(next);
+    dirty.current = true;
+    setSaveStatus("Unsaved changes…");
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+    saveTimer.current = setTimeout(() => void persist(draft.current), 600);
+  }
+  function receiveWorkspace(next: Workspace) {
+    if (dirty.current || saving.current) {
+      setToast("Save or discard your pending learning edit first.");
+      return;
+    }
+    revision.current = next.revision;
+    draft.current = next.state;
+    setState(next.state);
+  }
+  async function discardEdit() {
+    try {
+      const next = await request("/api/state", workspaceSchema);
+      revision.current = next.revision;
+      draft.current = next.state;
+      setState(next.state);
+      dirty.current = false;
+      setSaveError(false);
+      setSaveStatus("Shared space · Saved");
+    } catch (error) {
+      setToast(error instanceof Error ? error.message : "Could not reload.");
+    }
+  }
+  function exportPending() {
+    const url = URL.createObjectURL(
+      new Blob([JSON.stringify(state, null, 2)], { type: "application/json" }),
+    );
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = "buna-unsaved-data.json";
+    anchor.click();
+    URL.revokeObjectURL(url);
+  }
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (dirty.current || saving.current || document.hidden) return;
+      void request("/api/state", workspaceSchema)
+        .then((next) => {
+          if (
+            !dirty.current &&
+            !saving.current &&
+            next.revision > revision.current
+          ) {
+            revision.current = next.revision;
+            draft.current = next.state;
+            setState(next.state);
+          }
+        })
+        .catch(() =>
+          setSaveStatus("Connection interrupted. Your next save will retry."),
+        );
+    }, 10000);
+    return () => window.clearInterval(timer);
+  }, []);
+  useEffect(() => {
+    const protectDraft = (event: BeforeUnloadEvent) => {
+      if (dirty.current) event.preventDefault();
+    };
+    window.addEventListener("beforeunload", protectDraft);
+    return () => window.removeEventListener("beforeunload", protectDraft);
+  }, []);
   function go(next: View) {
     window.location.hash = `/${next}`;
     setView(next);
@@ -215,10 +327,10 @@ export default function App() {
     setLessonOpen(id);
     go("lessons");
   }
-  const dueWords = state.words.filter((word) => word.due <= DEMO_TODAY);
+  const dueWords = state.words.filter((word) => word.due <= TODAY);
   const pending = state.homework.filter((task) => task.work.kind === "todo");
   const nextLesson = state.lessons
-    .filter((lesson) => lesson.status === "booked" && lesson.date >= DEMO_TODAY)
+    .filter((lesson) => lesson.status === "booked" && lesson.date >= TODAY)
     .sort((a, b) => a.date.localeCompare(b.date) || a.start - b.start)[0];
   const agendaDates =
     state.lessons.some((lesson) => weekDates.includes(lesson.date)) ||
@@ -257,25 +369,21 @@ export default function App() {
             ))}
           </nav>
           <div className="profile">
-            <span className="prototype-badge">Prototype</span>
-            <label className="role-select">
-              <span className="sr-only">Preview perspective</span>
-              <select
-                value={role}
-                onChange={(event) => {
-                  setRole(
-                    event.target.value === "teacher" ? "teacher" : "student",
-                  );
+            <span className="account-name">{session.name}</span>
+            <button
+              className="text-button"
+              onClick={() => {
+                if (dirty.current) {
                   setToast(
-                    "Preview changed. Both views use the same sample data on this device.",
+                    "Save or export your pending edit before signing out.",
                   );
-                }}
-              >
-                <option value="student">Snir’s view</option>
-                <option value="teacher">Teacher’s preview</option>
-              </select>
-              <Icon icon={ChevronDown} size={14} />
-            </label>
+                  return;
+                }
+                onLogout();
+              }}
+            >
+              Sign out
+            </button>
             <div className="avatar" aria-hidden="true">
               {role === "student" ? "S" : "D"}
             </div>
@@ -309,7 +417,8 @@ export default function App() {
         <div className="workspace-toolbar">
           <span className="date-label">
             <Icon icon={Sun} size={17} />
-            Sunday, 1 November <span className="date-year">2026</span>
+            {dateLabel(TODAY, "long")}{" "}
+            <span className="date-year">{TODAY.slice(0, 4)}</span>
           </span>
           <div className="toolbar-actions">
             {role === "student" && (
@@ -326,12 +435,27 @@ export default function App() {
             </Button>
           </div>
         </div>
+        <div
+          className={`notice sync-status ${saveError ? "save-error" : ""}`}
+          role="status"
+        >
+          <span>{saveStatus}</span>
+          {saveError && (
+            <>
+              <button onClick={() => void persist(state)}>Retry save</button>
+              <button onClick={exportPending}>Export pending edit</button>
+              <button onClick={() => void discardEdit()}>
+                Discard and reload
+              </button>
+            </>
+          )}
+        </div>
         {role === "teacher" && (
           <div className="notice teacher-notice">
             <Icon icon={ShieldCheck} />
             <span>
-              Teacher’s preview. Shared learning and sample slots are visible
-              here. This switch demonstrates the design; it is not sign-in.
+              Teacher’s learning space. Words, homework and lesson notes are
+              shared with Snir.
             </span>
           </div>
         )}
@@ -504,8 +628,8 @@ export default function App() {
                         agendaDates.includes(lesson.date),
                       ).length
                     }{" "}
-                    lessons planned · {dateLabel(agendaDates[0] ?? DEMO_TODAY)}–
-                    {dateLabel(agendaDates[4] ?? DEMO_TODAY)}
+                    lessons planned · {dateLabel(agendaDates[0] ?? TODAY)}–
+                    {dateLabel(agendaDates[4] ?? TODAY)}
                   </p>
                   <div className="week-strip">
                     {agendaDates.map((date, index) => {
@@ -514,7 +638,7 @@ export default function App() {
                       );
                       return (
                         <button
-                          className={`week-day ${date === DEMO_TODAY ? "current" : ""} ${lesson?.status === "completed" ? "completed" : ""}`}
+                          className={`week-day ${date === TODAY ? "current" : ""} ${lesson?.status === "completed" ? "completed" : ""}`}
                           key={date}
                           onClick={() =>
                             lesson ? openLesson(lesson.id) : go("lessons")
@@ -593,9 +717,7 @@ export default function App() {
                     : item,
                 ),
               });
-              setToast(
-                "Meaning marked as checked by Teacher in this preview.",
-              );
+              setToast("Meaning marked as checked by Teacher.");
             }}
           />
         )}
@@ -633,17 +755,29 @@ export default function App() {
             onChange={(lessons) => commit({ ...state, lessons })}
             notify={setToast}
             onHomework={() => go("homework")}
+            onWorkspace={receiveWorkspace}
+            canChange={() => !dirty.current && !saving.current}
           />
         )}
-        {view === "settings" && <Settings state={state} role={role} />}
+        {view === "settings" && (
+          <>
+            <SharedSettings
+              state={state}
+              role={role}
+              revision={() => revision.current}
+              onWorkspace={receiveWorkspace}
+              canChange={() => !dirty.current && !saving.current}
+            />
+            <Settings state={state} role={role} />
+          </>
+        )}
         <footer className="app-footer">
           <span>
             <span className="small-dot" />
-            Calendar lessons imported · Sample practice content
+            Romanian, together.
           </span>
           <span>
-            Saved on this device <span aria-hidden="true">·</span> Calendar
-            snapshot, no live sync
+            Shared learning space <span aria-hidden="true">·</span> Israel time
           </span>
         </footer>
       </main>
@@ -851,7 +985,7 @@ function Vocabulary({
         .toLocaleLowerCase()
         .includes(query.toLocaleLowerCase()) &&
       (filter === "due"
-        ? word.due <= DEMO_TODAY
+        ? word.due <= TODAY
         : filter === "unchecked"
           ? !word.reviewedByTeacher
           : true),
@@ -875,7 +1009,7 @@ function Vocabulary({
             {
               id: "due",
               text: "Due today",
-              count: words.filter((word) => word.due <= DEMO_TODAY).length,
+              count: words.filter((word) => word.due <= TODAY).length,
             },
             {
               id: "unchecked",
@@ -949,7 +1083,7 @@ function Vocabulary({
                       : "Learning"}
                 </Status>
                 <small>
-                  {word.due <= DEMO_TODAY
+                  {word.due <= TODAY
                     ? "Review today"
                     : `Review ${dateLabel(word.due)}`}
                 </small>
@@ -1044,7 +1178,7 @@ function Practice({
   onAdd: () => void;
 }) {
   const [queue, setQueue] = useState(() =>
-    words.filter((word) => word.due <= DEMO_TODAY),
+    words.filter((word) => word.due <= TODAY),
   );
   const [index, setIndex] = useState(0);
   const [revealed, setRevealed] = useState(false);
@@ -1061,7 +1195,7 @@ function Practice({
     setConnectionShown(false);
   }
   function restart() {
-    setQueue(words.filter((item) => item.due <= DEMO_TODAY));
+    setQueue(words.filter((item) => item.due <= TODAY));
     setIndex(0);
     setRevealed(false);
     setMissed(0);
@@ -1084,7 +1218,7 @@ function Practice({
                   <Button variant="secondary" onClick={onVocabulary}>
                     Your vocabulary
                   </Button>
-                  {words.some((item) => item.due <= DEMO_TODAY) ? (
+                  {words.some((item) => item.due <= TODAY) ? (
                     <Button onClick={restart} icon={ArrowRight}>
                       Review remaining words
                     </Button>
@@ -1277,7 +1411,7 @@ function HomeworkView({
                 title,
                 instructions,
                 minutes: 15,
-                due: "2026-11-05",
+                due: addDays(TODAY, 1),
                 lessonTitle: "Romanian practice",
                 work: { kind: "todo", draft: "" },
               },
@@ -1285,7 +1419,7 @@ function HomeworkView({
             ]);
             setAdding(false);
             setFilter("todo");
-            notify("Homework added to the shared sample workspace.");
+            notify("Homework added to your shared workspace.");
           }}
         >
           <h2>New assignment</h2>
@@ -1399,7 +1533,7 @@ function HomeworkView({
                           });
                           setFilter("submitted");
                           notify(
-                            "Submitted in this prototype. Teacher can review it in Teacher’s preview.",
+                            "Submitted. Teacher can now review your homework.",
                           );
                         }}
                         icon={ArrowRight}
@@ -1449,9 +1583,7 @@ function HomeworkView({
                                 },
                               });
                               setFilter("reviewed");
-                              notify(
-                                "Feedback saved in the shared sample workspace.",
-                              );
+                              notify("Feedback saved for Snir.");
                             }}
                             icon={Check}
                           >
@@ -1462,7 +1594,7 @@ function HomeworkView({
                     ) : (
                       <p className="quiet">
                         Ready for Teacher’s review. No email is sent by this
-                        prototype.
+                        shared space.
                       </p>
                     )}
                   </>
@@ -1482,7 +1614,7 @@ function HomeworkView({
             }
           >
             {filter === "todo"
-              ? "Teacher can add your next assignment from Teacher’s preview."
+              ? "Teacher can add your next assignment from her account."
               : filter === "submitted"
                 ? "Submit a completed assignment and it will appear here for review."
                 : "Once Teacher reviews an assignment, you can return to their feedback here."}
@@ -1493,6 +1625,24 @@ function HomeworkView({
   );
 }
 
+const pendingBookingSchema = z.object({
+  date: z.iso.date(),
+  start: z.number().int(),
+  duration: durationSchema,
+  requestId: z.uuid(),
+});
+function readPendingBooking() {
+  try {
+    return pendingBookingSchema
+      .nullable()
+      .parse(
+        JSON.parse(sessionStorage.getItem("buna-pending-booking") ?? "null"),
+      );
+  } catch {
+    return null;
+  }
+}
+
 function Lessons({
   lessons,
   role,
@@ -1501,6 +1651,8 @@ function Lessons({
   onChange,
   notify,
   onHomework,
+  onWorkspace,
+  canChange,
 }: {
   lessons: Lesson[];
   role: Role;
@@ -1509,14 +1661,19 @@ function Lessons({
   onChange: (lessons: Lesson[]) => void;
   notify: (message: string) => void;
   onHomework: () => void;
+  onWorkspace: (workspace: Workspace) => void;
+  canChange: () => boolean;
 }) {
-  const [booking, setBooking] = useState(false);
-  const [rescheduling, setRescheduling] = useState<Lesson["id"] | null>(null);
-  const [cancelId, setCancelId] = useState<Lesson["id"] | null>(null);
+  const [pendingBooking, setPendingBooking] = useState(readPendingBooking);
+  const [booking, setBooking] = useState(() => readPendingBooking() !== null);
   const [weekOffset, setWeekOffset] = useState(0);
-  const [date, setDate] = useState("2026-11-05");
-  const [duration, setDuration] = useState<Duration>(45);
-  const [selected, setSelected] = useState<number | null>(null);
+  const [date, setDate] = useState(pendingBooking?.date ?? TODAY);
+  const [duration, setDuration] = useState<Duration>(
+    pendingBooking?.duration ?? 45,
+  );
+  const [selected, setSelected] = useState<number | null>(
+    pendingBooking?.start ?? null,
+  );
   const [error, setError] = useState("");
   const bookingRef = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -1529,49 +1686,97 @@ function Lessons({
     }
   }, [booking]);
   const dates = weekDates.map((value) => addDays(value, weekOffset * 7));
-  const available = availableSlots({
-    date,
-    duration,
-    lessons: lessons.filter((lesson) => lesson.id !== rescheduling),
-  });
+  const [available, setAvailable] = useState<number[]>([]);
+  const [loadingSlots, setLoadingSlots] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const requestId = useRef(pendingBooking?.requestId ?? crypto.randomUUID());
+  useEffect(() => {
+    if (!booking) return;
+    let active = true;
+    setLoadingSlots(true);
+    setAvailable([]);
+    setError("");
+    void request(
+      `/api/availability?date=${date}&duration=${duration}`,
+      z.object({ slots: z.array(z.number().int()) }),
+    )
+      .then((result) => {
+        if (active) setAvailable(result.slots);
+      })
+      .catch((failure: unknown) => {
+        if (active)
+          setError(
+            failure instanceof Error
+              ? failure.message
+              : "Calendar availability is unavailable.",
+          );
+      })
+      .finally(() => {
+        if (active) setLoadingSlots(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [booking, date, duration]);
   function chooseDate(value: string) {
     setDate(value);
     setSelected(null);
     setError("");
   }
-  function startBooking(id: Lesson["id"] | null = null) {
-    setRescheduling(id);
-    setBooking(true);
-    setSelected(null);
-    setError("");
-  }
-  function confirm() {
-    if (selected === null) return;
-    if (
-      !availableSlots({
-        date,
-        duration,
-        lessons: lessons.filter((lesson) => lesson.id !== rescheduling),
-      }).includes(selected)
-    ) {
-      setError("That time is no longer available. Choose another slot.");
+  function startBooking() {
+    if (!canChange()) {
+      notify("Wait for your learning edits to save before booking.");
       return;
     }
-    const existing = lessons.find((lesson) => lesson.id === rescheduling);
-    const next = existing
-      ? { ...existing, date, start: selected, duration }
-      : createLesson({ date, start: selected, duration });
-    onChange(
-      existing
-        ? lessons.map((lesson) => (lesson.id === existing.id ? next : lesson))
-        : [...lessons, next],
-    );
-    setBooking(false);
-    setRescheduling(null);
-    onOpen(next.id);
-    notify(
-      `${existing ? "Rescheduled" : "Booked"} in this prototype for ${dateLabel(date)} at ${formatTime(selected)}. No calendar event or invitation was created.`,
-    );
+    if (!pendingBooking) requestId.current = crypto.randomUUID();
+    setBooking(true);
+    if (!pendingBooking) setSelected(null);
+    setError("");
+  }
+  async function confirm() {
+    if (selected === null || confirming) return;
+    if (!canChange()) {
+      setError("Save or discard your pending learning edit before booking.");
+      return;
+    }
+    setConfirming(true);
+    setError("");
+    try {
+      const input = {
+        date,
+        start: selected,
+        duration,
+        requestId: requestId.current,
+      };
+      sessionStorage.setItem("buna-pending-booking", JSON.stringify(input));
+      setPendingBooking(input);
+      const saved = await request("/api/bookings", workspaceSchema, input);
+      sessionStorage.removeItem("buna-pending-booking");
+      setPendingBooking(null);
+      onWorkspace(saved);
+      setBooking(false);
+      notify(
+        `Lesson booked in Google Calendar for ${dateLabel(date)} at ${formatTime(selected)}.`,
+      );
+    } catch (failure) {
+      if (
+        failure instanceof ApiError &&
+        (failure.status === 400 ||
+          failure.status === 409 ||
+          failure.status === 422)
+      ) {
+        sessionStorage.removeItem("buna-pending-booking");
+        setPendingBooking(null);
+        setSelected(null);
+      }
+      setError(
+        failure instanceof Error
+          ? failure.message
+          : "Booking could not be confirmed. Retry this same request.",
+      );
+    } finally {
+      setConfirming(false);
+    }
   }
   return (
     <>
@@ -1589,10 +1794,8 @@ function Lessons({
       <div className="notice calendar-import-notice">
         <Icon icon={CalendarDays} />
         <span>
-          {calendarLessons.length} lessons imported from Google Calendar on{" "}
-          {dateLabel(calendarSnapshot.importedOn, "long")},{" "}
-          {calendarSnapshot.importedOn.slice(0, 4)}. Times are shown in Israel
-          time. Existing bookings retain their calendar times.
+          Your shared lesson schedule. Times are shown in Israel time. Existing
+          bookings keep their original calendar times.
         </span>
       </div>
       <div className="lessons-layout">
@@ -1688,50 +1891,7 @@ function Lessons({
                             <ArrowRight size={15} />
                           </a>
                         )}
-                      {lesson.status === "booked" &&
-                        lesson.origin.kind === "local" && (
-                          <>
-                            <button
-                              className="text-link"
-                              onClick={() => startBooking(lesson.id)}
-                            >
-                              Reschedule
-                            </button>
-                            <button
-                              className="text-link quiet-link"
-                              onClick={() => setCancelId(lesson.id)}
-                            >
-                              Cancel lesson
-                            </button>
-                          </>
-                        )}
                     </div>
-                    {cancelId === lesson.id && (
-                      <div className="notice">
-                        <span>Remove this sample booking?</span>
-                        <Button
-                          variant="text"
-                          onClick={() => setCancelId(null)}
-                        >
-                          Keep it
-                        </Button>
-                        <Button
-                          variant="secondary"
-                          onClick={() => {
-                            onChange(
-                              lessons.filter((item) => item.id !== lesson.id),
-                            );
-                            setCancelId(null);
-                            onOpen(null);
-                            notify(
-                              "Sample booking removed. No real calendar was changed.",
-                            );
-                          }}
-                        >
-                          Remove booking
-                        </Button>
-                      </div>
-                    )}
                   </div>
                 )}
               </article>
@@ -1758,11 +1918,20 @@ function Lessons({
             Work event details stay private.
           </div>
           <p className="sample-caption">
-            This prototype uses sample conflicts. Live calendars are not
-            connected.
+            Slots come from live calendar checks. Booking stays unavailable when
+            the calendar cannot be checked.
           </p>
         </aside>
       </div>
+      {pendingBooking && !booking && (
+        <div className="notice">
+          <span>
+            A booking is awaiting confirmation. Retry it before choosing another
+            time.
+          </span>
+          <Button onClick={() => startBooking()}>Resume booking</Button>
+        </div>
+      )}
       {booking && (
         <section
           ref={bookingRef}
@@ -1772,14 +1941,9 @@ function Lessons({
         >
           <div className="section-title">
             <div>
-              <h2 id="booking-title">
-                {rescheduling
-                  ? "Choose a new lesson time"
-                  : "Find your next lesson time"}
-              </h2>
+              <h2 id="booking-title">Find your next lesson time</h2>
               <p className="quiet">
-                Sample availability · Israel time · Every lesson finishes by
-                14:30
+                Live availability · Israel time · Every lesson finishes by 14:30
               </p>
             </div>
             <button
@@ -1790,10 +1954,17 @@ function Lessons({
               <Icon icon={X} />
             </button>
           </div>
+          {pendingBooking && (
+            <p className="notice" role="status">
+              This booking is awaiting confirmation. Retry the same request so
+              Bună can check whether Google created it.
+            </p>
+          )}
           <div className="booking-controls">
             <div className="segmented" aria-label="Lesson duration">
               {[45, 60, 90].map((value) => (
                 <button
+                  disabled={pendingBooking !== null || confirming}
                   className={duration === value ? "selected" : ""}
                   aria-pressed={duration === value}
                   key={value}
@@ -1814,23 +1985,36 @@ function Lessons({
             <div className="week-switch">
               <button
                 className="icon-button"
-                aria-label="Previous sample week"
-                disabled={weekOffset === 0}
+                aria-label="Previous week"
+                disabled={
+                  weekOffset === 0 || pendingBooking !== null || confirming
+                }
                 onClick={() => {
-                  setWeekOffset(0);
-                  chooseDate("2026-11-05");
+                  setWeekOffset(Math.max(0, weekOffset - 1));
+                  chooseDate(
+                    addDays(
+                      weekDates[0] ?? TODAY,
+                      Math.max(0, weekOffset - 1) * 7,
+                    ),
+                  );
                 }}
               >
                 <Icon icon={ChevronLeft} />
               </button>
-              <span>{weekOffset === 0 ? "1–5 November" : "8–12 November"}</span>
+              <span>
+                {dateLabel(dates[0] ?? TODAY)} – {dateLabel(dates[4] ?? TODAY)}
+              </span>
               <button
                 className="icon-button"
-                aria-label="Next sample week"
-                disabled={weekOffset === 1}
+                aria-label="Next week"
+                disabled={
+                  weekOffset >= 12 || pendingBooking !== null || confirming
+                }
                 onClick={() => {
-                  setWeekOffset(1);
-                  chooseDate("2026-11-08");
+                  setWeekOffset(weekOffset + 1);
+                  chooseDate(
+                    addDays(weekDates[0] ?? TODAY, (weekOffset + 1) * 7),
+                  );
                 }}
               >
                 <Icon icon={ChevronRight} />
@@ -1840,6 +2024,7 @@ function Lessons({
           <div className="booking-days">
             {dates.map((value) => (
               <button
+                disabled={pendingBooking !== null || confirming}
                 className={date === value ? "selected" : ""}
                 aria-pressed={date === value}
                 onClick={() => chooseDate(value)}
@@ -1855,17 +2040,10 @@ function Lessons({
               </button>
             ))}
           </div>
-          {date === "2026-11-05" && (
-            <p className="availability-note">
-              <Icon icon={Check} size={16} />
-              {role === "student"
-                ? "Sample OOO day. Lessons remain available; the 12:00 meeting still blocks its time."
-                : "Lesson times are available on this day."}
-            </p>
-          )}
           <div className="time-slots" aria-label="Available lesson times">
             {available.map((start) => (
               <button
+                disabled={pendingBooking !== null || confirming}
                 className={selected === start ? "selected" : ""}
                 aria-pressed={selected === start}
                 onClick={() => setSelected(start)}
@@ -1875,7 +2053,8 @@ function Lessons({
               </button>
             ))}
           </div>
-          {!available.length && (
+          {loadingSlots && <p role="status">Checking your calendars…</p>}
+          {!available.length && !loadingSlots && !error && (
             <p>
               No slots fit this duration. Try another day or a shorter lesson.
             </p>
@@ -1890,12 +2069,21 @@ function Lessons({
               {selected === null
                 ? "Choose a time to continue."
                 : `${dateLabel(date)} · ${formatTime(selected)}–${formatTime(selected + duration)} · ${duration} minutes`}
-              <small>Prototype only. No invitations will be sent.</small>
+              <small>
+                A confirmed booking creates a real calendar event. Invitations
+                are not sent automatically.
+              </small>
             </p>
-            <Button disabled={selected === null} onClick={confirm} icon={Check}>
-              {rescheduling
-                ? "Confirm sample change"
-                : "Confirm sample booking"}
+            <Button
+              disabled={selected === null || confirming || loadingSlots}
+              onClick={() => void confirm()}
+              icon={Check}
+            >
+              {confirming
+                ? "Booking…"
+                : pendingBooking
+                  ? "Confirm booking status"
+                  : "Book lesson"}
             </Button>
           </div>
         </section>
@@ -1904,7 +2092,7 @@ function Lessons({
   );
 }
 
-function Settings({ state, role }: { state: AppState; role: Role }) {
+function Settings({ state }: { state: AppState; role: Role }) {
   function exportData() {
     const blob = new Blob([JSON.stringify(state, null, 2)], {
       type: "application/json",
@@ -1954,58 +2142,14 @@ function Settings({ state, role }: { state: AppState; role: Role }) {
           </dl>
         </section>
         <section className="settings-section">
-          <h2>Calendar connections</h2>
-          <div className="connection-row">
-            <Icon icon={CalendarDays} size={21} />
-            <div>
-              <strong>
-                {role === "student"
-                  ? calendarSnapshot.calendarId
-                  : "Romanian lessons"}
-              </strong>
-              <span>
-                {calendarLessons.length} lesson entries imported ·{" "}
-                {dateLabel(calendarSnapshot.importedOn)}
-              </span>
-            </div>
-            <Status tone="blue">Snapshot imported</Status>
-          </div>
-          {role === "student" && (
-            <div className="connection-row">
-              <Icon icon={CalendarDays} size={21} />
-              <div>
-                <strong>VACATIONS_CALENDAR_TITLE</strong>
-                <span>Calendar ID and OOO format need verification</span>
-              </div>
-              <Status>Not connected</Status>
-            </div>
-          )}
-          <p className="quiet connection-explanation">
-            Your existing lesson dates and times have been imported. This is a
-            saved snapshot, not continuous calendar synchronization. New booking
-            availability still uses sample conflicts; no invitations are sent.
-          </p>
-        </section>
-        <section className="settings-section">
           <h2>Your data</h2>
           <p>
-            Words, drafts, feedback, and sample bookings save in this browser.
-            Export a copy before moving devices.
+            Words, drafts, feedback, and lesson notes save in your shared
+            workspace. Export a copy for your own backup.
           </p>
           <Button variant="secondary" onClick={exportData} icon={Download}>
             Export learning data
           </Button>
-        </section>
-        <section className="settings-section">
-          <h2>Before the first real lesson</h2>
-          <p>
-            Agree on your Romanian level and goal, confirm both timezones,
-            connect the calendars, and give Teacher her own sign-in.
-          </p>
-          <p className="quiet">
-            Teacher’s preview demonstrates shared workflows. It does not
-            provide authentication or cross-device access.
-          </p>
         </section>
       </div>
     </>
