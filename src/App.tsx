@@ -1998,30 +1998,33 @@ function Lessons({
                     {lesson.origin.kind === "google" &&
                       lesson.status === "booked" && (
                         <>
-                          <button
-                            className="button button-secondary"
-                            onClick={() =>
-                              setProposing(
-                                proposing === lesson.id ? null : lesson.id,
-                              )
-                            }
-                          >
-                            {proposing === lesson.id
-                              ? "Close suggestion"
-                              : "Suggest another time"}
-                          </button>
-                          <CancelLesson
-                            notify={notify}
-                            onRefresh={() =>
-                              setProposalRefresh((value) => value + 1)
-                            }
-                            lesson={lesson}
-                            canChange={canChange}
-                            onComplete={(saved) => {
-                              onWorkspace(saved);
-                              setProposalRefresh((value) => value + 1);
-                            }}
-                          />
+                          <div className="lesson-booking-actions">
+                            <button
+                              className="button button-secondary"
+                              aria-expanded={proposing === lesson.id}
+                              onClick={() =>
+                                setProposing(
+                                  proposing === lesson.id ? null : lesson.id,
+                                )
+                              }
+                            >
+                              {proposing === lesson.id
+                                ? "Close suggestion"
+                                : "Suggest another time"}
+                            </button>
+                            <CancelLesson
+                              notify={notify}
+                              onRefresh={() =>
+                                setProposalRefresh((value) => value + 1)
+                              }
+                              lesson={lesson}
+                              canChange={canChange}
+                              onComplete={(saved) => {
+                                onWorkspace(saved);
+                                setProposalRefresh((value) => value + 1);
+                              }}
+                            />
+                          </div>
                           {proposing === lesson.id && (
                             <ProposalComposer
                               lesson={lesson}

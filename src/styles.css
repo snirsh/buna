@@ -2606,3 +2606,128 @@
     gap: 8px;
   }
 }
+
+/* Expanded lessons keep notes, booking actions and time selection distinct. */
+.lesson-details > label {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-weight: 600;
+}
+.lesson-details > label textarea {
+  min-height: 104px;
+  font-weight: 400;
+}
+.lesson-booking-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px 24px;
+  margin: 20px 0 0;
+}
+.lesson-booking-actions > .cancel-lesson {
+  margin: 0 0 0 auto;
+}
+.lesson-booking-actions .cancel-link {
+  min-height: 44px;
+}
+.lesson-booking-actions > .cancel-lesson:has(.cancel-form) {
+  flex-basis: 100%;
+  margin: 8px 0 0;
+}
+.lesson-details .proposal-composer {
+  margin: 28px 0 0;
+  padding: 28px 0 0;
+  border-bottom: 0;
+}
+.proposal-composer h3 {
+  font-size: 22px;
+  line-height: 1.3;
+  letter-spacing: -0.025em;
+}
+.proposal-composer > p {
+  margin: 12px 0 24px;
+}
+.proposal-composer .proposal-fields {
+  max-width: 600px;
+  grid-template-columns: 1.25fr 1fr;
+  gap: 16px;
+  margin: 0 0 16px;
+}
+.proposal-composer > p.quiet {
+  margin: 0 0 24px;
+}
+.suggested-time-groups {
+  display: grid;
+  gap: 24px;
+}
+.suggested-time-group {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+.suggested-time-group legend {
+  padding: 0;
+  margin-bottom: 12px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.suggested-time-group .time-slots {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(80px, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+.suggested-time-group .time-slots button {
+  min-height: 44px;
+}
+.proposal-submit {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 20px;
+  margin-top: 28px;
+  padding: 20px 0;
+  border-top: 1px solid var(--line);
+}
+.proposal-selection {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.proposal-selection strong {
+  font-size: 15px;
+  font-weight: 600;
+}
+.proposal-selection span {
+  font-size: 13px;
+  color: var(--muted);
+  line-height: 1.5;
+}
+.proposal-submit > .button {
+  flex-shrink: 0;
+}
+.lesson-details .lesson-detail-actions {
+  margin-top: 24px;
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
+  gap: 12px 24px;
+}
+@media (max-width: 540px) {
+  .proposal-composer .proposal-fields {
+    grid-template-columns: 1fr;
+  }
+  .proposal-submit {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 16px;
+  }
+  .suggested-time-group .time-slots {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .lesson-booking-actions {
+    gap: 8px 16px;
+  }
+}

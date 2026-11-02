@@ -278,19 +278,34 @@ export function ProposalComposer({
         Sunday–Thursday, 08:00–15:30 Israel time. The current lesson does not
         block its own change. Any extra time must be free on both calendars.
       </p>
-      <div className="time-slots" aria-label="Available suggested times">
-        {slots.map((start) => (
-          <button
-            key={start}
-            disabled={busy}
-            className={selected === start ? "selected" : ""}
-            aria-pressed={selected === start}
-            onClick={() => setSelected(start)}
-          >
-            {String(Math.floor(start / 60)).padStart(2, "0")}:
-            {String(start % 60).padStart(2, "0")}
-          </button>
-        ))}
+      <div
+        className="suggested-time-groups"
+        aria-label="Available suggested times"
+      >
+        {[
+          { label: "Morning", times: slots.filter((time) => time < 720) },
+          { label: "Afternoon", times: slots.filter((time) => time >= 720) },
+        ]
+          .filter((group) => group.times.length > 0)
+          .map((group) => (
+            <fieldset key={group.label} className="suggested-time-group">
+              <legend>{group.label}</legend>
+              <div className="time-slots">
+                {group.times.map((start) => (
+                  <button
+                    key={start}
+                    disabled={busy}
+                    className={selected === start ? "selected" : ""}
+                    aria-pressed={selected === start}
+                    onClick={() => setSelected(start)}
+                  >
+                    {String(Math.floor(start / 60)).padStart(2, "0")}:
+                    {String(start % 60).padStart(2, "0")}
+                  </button>
+                ))}
+              </div>
+            </fieldset>
+          ))}
       </div>
       {loading && <p role="status">Checking both calendars…</p>}
       {!loading && !slots.length && !error && (
@@ -301,13 +316,25 @@ export function ProposalComposer({
           {error}
         </p>
       )}
-      <button
-        className="button button-primary"
-        disabled={busy || selected === null || loading}
-        onClick={() => void create()}
-      >
-        {busy ? "Saving suggestion…" : "Create review link"}
-      </button>
+      <div className="proposal-submit">
+        <div className="proposal-selection" role="status">
+          <strong>
+            {selected === null ? "Choose a start time" : "Suggested lesson"}
+          </strong>
+          <span>
+            {selected === null
+              ? "Select an available time above to continue."
+              : `${scheduleLabel({ date, start: selected, duration })} · Israel time`}
+          </span>
+        </div>
+        <button
+          className="button button-primary"
+          disabled={busy || selected === null || loading}
+          onClick={() => void create()}
+        >
+          {busy ? "Saving suggestion…" : "Create review link"}
+        </button>
+      </div>
     </section>
   );
 }

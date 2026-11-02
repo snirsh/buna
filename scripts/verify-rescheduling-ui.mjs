@@ -138,6 +138,8 @@ try {
     exact: true,
   });
   await composer.getByRole("button", { name: "08:00", exact: true }).click();
+  await capture("reschedule-composer-desktop.jpg", 1280, 900);
+  await capture("reschedule-composer-mobile.jpg", 402, 874);
   await composer
     .getByRole("button", { name: "Create review link", exact: true })
     .click();
