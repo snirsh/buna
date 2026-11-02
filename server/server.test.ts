@@ -6,8 +6,8 @@ import { join } from "node:path";
 import { randomBytes, randomUUID } from "node:crypto";
 import { z } from "zod";
 import { createApplication, type Config } from "./index.ts";
-import { Store } from "./store.ts";
-import { jerusalemTime } from "./calendar.ts";
+import { Store, ApiError } from "./store.ts";
+import { Calendar, jerusalemTime } from "./calendar.ts";
 import { stateSchema, createWord } from "../src/model.ts";
 const workspaceSchema = z.object({ state: stateSchema, revision: z.number() });
 function settings(path: string): Config {
@@ -19,6 +19,8 @@ function settings(path: string): Config {
     googleClientSecret: "",
     encryptionKey: randomBytes(32).toString("base64"),
     databasePath: path,
+    databaseUrl: null,
+    vercel: false,
     port: 0,
     production: false,
   };
@@ -26,7 +28,7 @@ function settings(path: string): Config {
 async function fixture() {
   const dir = await mkdtemp(join(tmpdir(), "buna-test-"));
   const config = settings(join(dir, "buna.sqlite")),
-    app = createApplication(config);
+    app = await createApplication(config);
   await new Promise<void>((resolve) =>
     app.server.listen(0, "127.0.0.1", resolve),
   );
@@ -53,7 +55,7 @@ async function fixture() {
   }
   async function claim(email: string, role: "student" | "teacher") {
     const response = await call("/api/claim", "POST", {
-      token: app.store.invite(email, role),
+      token: await app.store.invite(email, role),
       password: "long-enough-password",
     });
     assert.equal(response.status, 200);
@@ -68,7 +70,7 @@ async function fixture() {
       await new Promise<void>((resolve, reject) =>
         app.server.close((error) => (error ? reject(error) : resolve())),
       );
-      app.store.close();
+      await app.store.close();
       await rm(dir, { recursive: true, force: true });
     },
   };
@@ -77,7 +79,7 @@ test("real HTTP sessions, single-use invites, shared state, roles, conflicts and
   const f = await fixture();
   try {
     assert.equal((await f.call("/api/state")).status, 401);
-    const token = f.app.store.invite("owner@example.com", "student");
+    const token = await f.app.store.invite("owner@example.com", "student");
     assert.equal(
       (
         await f.call(
@@ -254,9 +256,12 @@ test("real HTTP sessions, single-use invites, shared state, roles, conflicts and
       ).status,
       403,
     );
-    const reader = new Store(f.config.databasePath);
-    assert.equal(reader.workspace().state.words[0]?.connection, "my family");
-    reader.close();
+    const reader = await Store.open(f.config.databasePath);
+    assert.equal(
+      (await reader.workspace()).state.words[0]?.connection,
+      "my family",
+    );
+    await reader.close();
     assert.equal(
       (
         await f.call(
@@ -331,7 +336,7 @@ test("calendar adapter fixtures filter OOO and private details and reconcile an 
   try {
     f.config.googleClientId = "test-client";
     f.config.googleClientSecret = "test-secret";
-    f.app.store.setSecret(
+    await f.app.store.setSecret(
       "google-refresh",
       f.app.calendar.encrypt("refresh-only-server"),
     );
@@ -429,7 +434,7 @@ test("calendar fixture pagination, multi-day conflicts, and partial failures nev
   try {
     f.config.googleClientId = "client";
     f.config.googleClientSecret = "secret";
-    f.app.store.setSecret(
+    await f.app.store.setSecret(
       "google-refresh",
       f.app.calendar.encrypt("server-refresh"),
     );
@@ -479,8 +484,11 @@ test("calendar fixture synchronization retains notes and removes missing lessons
   try {
     f.config.googleClientId = "client";
     f.config.googleClientSecret = "secret";
-    f.app.store.setSecret("google-refresh", f.app.calendar.encrypt("refresh"));
-    const before = f.app.store.workspace();
+    await f.app.store.setSecret(
+      "google-refresh",
+      f.app.calendar.encrypt("refresh"),
+    );
+    const before = await f.app.store.workspace();
     const preserved = before.state.lessons.find(
       (l) => l.origin.kind === "google",
     );
@@ -488,7 +496,7 @@ test("calendar fixture synchronization retains notes and removes missing lessons
     const origin = preserved.origin;
     assert.equal(origin.kind, "google");
     if (origin.kind !== "google") throw new Error("Expected source lesson");
-    f.app.store.save(
+    await f.app.store.save(
       {
         ...before.state,
         lessons: before.state.lessons.map((l) =>
@@ -537,7 +545,7 @@ test("calendar fixture synchronization retains notes and removes missing lessons
       },
     ];
     await assert.rejects(f.app.calendar.sync(), /unsupported duration/);
-    assert.equal(f.app.store.workspace().revision, synced.revision);
+    assert.equal((await f.app.store.workspace()).revision, synced.revision);
     events = [];
     const cancelled = await f.app.calendar.sync();
     assert.equal(
@@ -586,6 +594,221 @@ test("importing empty reviewed homework preserves a readable workspace", async (
     assert.equal(readable.status, 200);
     assert.equal(
       workspaceSchema.parse(await readable.json()).state.homework.length,
+      1,
+    );
+  } finally {
+    await f.close();
+  }
+});
+
+test("independent calendar instances share the booking lock and auth limits", async () => {
+  const f = await fixture();
+  const second = await Store.open(f.config.databasePath);
+  try {
+    f.config.googleClientId = "client";
+    f.config.googleClientSecret = "secret";
+    await f.app.store.setSecret(
+      "google-refresh",
+      f.app.calendar.encrypt("refresh"),
+    );
+    const calendar = new Calendar(second, f.config);
+    const remote = new Map<string, unknown>();
+    let posts = 0;
+    const fetchFixture: Calendar["fetch"] = async (url, init = {}) => {
+      if (url.includes("/token"))
+        return Response.json({ access_token: "test-access" });
+      if (init.method === "POST") {
+        const value = z
+          .object({ id: z.string() })
+          .passthrough()
+          .parse(JSON.parse(String(init.body)));
+        posts++;
+        remote.set(value.id, value);
+        return Response.json(value);
+      }
+      if (url.includes("/events?"))
+        return Response.json({ items: [...remote.values()] });
+      const value = remote.get(url.split("/").at(-1) ?? "");
+      return value ? Response.json(value) : new Response("", { status: 404 });
+    };
+    f.app.calendar.fetch = fetchFixture;
+    calendar.fetch = fetchFixture;
+    const firstRequest = {
+      date: "2030-01-06",
+      start: 480,
+      duration: 45,
+      requestId: randomUUID(),
+    } satisfies Parameters<Calendar["book"]>[0];
+    const results = await Promise.allSettled([
+      f.app.calendar.book(firstRequest),
+      calendar.book({ ...firstRequest, requestId: randomUUID() }),
+    ]);
+    assert.equal(results.filter((r) => r.status === "fulfilled").length, 1);
+    assert.equal(posts, 1);
+    const failed = results.find((r) => r.status === "rejected");
+    assert.ok(failed && failed.status === "rejected");
+    assert.equal(failed.reason.status, 409);
+    for (let i = 0; i < 20; i++)
+      await (i % 2 ? second : f.app.store).consumeAuthAttempt(
+        "shared-limit-test",
+      );
+    await assert.rejects(
+      second.consumeAuthAttempt("shared-limit-test"),
+      /Too many attempts/,
+    );
+  } finally {
+    await second.close();
+    await f.close();
+  }
+});
+
+test("Vercel parsed JSON bodies use the same authenticated handler boundary", async () => {
+  const f = await fixture();
+  try {
+    await f.claim("owner@example.com", "student");
+    let parsed: unknown = {
+      email: "owner@example.com",
+      password: "long-enough-password",
+    };
+    f.app.server.removeAllListeners("request");
+    f.app.server.on("request", (request, response) => {
+      Object.defineProperty(request, "body", { value: parsed });
+      void f.app.handler(request, response);
+    });
+    assert.equal((await f.call("/api/login", "POST", {})).status, 200);
+    parsed = JSON.stringify({
+      email: "owner@example.com",
+      password: "long-enough-password",
+    });
+    assert.equal((await f.call("/api/login", "POST", {})).status, 200);
+    parsed = { email: "x".repeat(1024 * 1024 + 1) };
+    assert.equal((await f.call("/api/login", "POST", {})).status, 413);
+  } finally {
+    await f.close();
+  }
+});
+
+test("a deferred calendar sync cannot erase a concurrently requested booking", async () => {
+  const f = await fixture();
+  const secondStore = await Store.open(f.config.databasePath);
+  try {
+    f.config.googleClientId = "client";
+    f.config.googleClientSecret = "secret";
+    await f.app.store.setSecret(
+      "google-refresh",
+      f.app.calendar.encrypt("refresh"),
+    );
+    const other = new Calendar(secondStore, f.config);
+    let release: () => void = () => {};
+    const paused = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let listingStarted: () => void = () => {};
+    const started = new Promise<void>((resolve) => {
+      listingStarted = resolve;
+    });
+    let firstListing = true,
+      posts = 0;
+    const remote = new Map<string, unknown>();
+    const fetchFixture: Calendar["fetch"] = async (url, init = {}) => {
+      if (url.includes("/token"))
+        return Response.json({ access_token: "test" });
+      if (init.method === "POST") {
+        const event = z
+          .object({ id: z.string() })
+          .passthrough()
+          .parse(JSON.parse(String(init.body)));
+        remote.set(event.id, event);
+        posts++;
+        return Response.json(event);
+      }
+      if (url.includes("/events?")) {
+        if (firstListing) {
+          firstListing = false;
+          listingStarted();
+          await paused;
+        }
+        return Response.json({ items: [...remote.values()] });
+      }
+      const event = remote.get(url.split("/").at(-1) ?? "");
+      return event ? Response.json(event) : new Response("", { status: 404 });
+    };
+    f.app.calendar.fetch = fetchFixture;
+    other.fetch = fetchFixture;
+    const sync = f.app.calendar.sync();
+    await started;
+    const booking = other.book({
+      date: "2030-01-06",
+      start: 480,
+      duration: 45,
+      requestId: randomUUID(),
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(posts, 0, "Booking must wait for the in-flight sync lock.");
+    release();
+    await sync;
+    await booking;
+    const final = await f.app.store.workspace();
+    assert.equal(
+      final.state.lessons.filter(
+        (l) => l.date === "2030-01-06" && l.start === 480,
+      ).length,
+      1,
+    );
+    assert.equal(posts, 1);
+  } finally {
+    await secondStore.close();
+    await f.close();
+  }
+});
+
+test("a post-Google persistence conflict remains retryable without another event", async () => {
+  const f = await fixture();
+  try {
+    f.config.googleClientId = "client";
+    f.config.googleClientSecret = "secret";
+    await f.app.store.setSecret(
+      "google-refresh",
+      f.app.calendar.encrypt("refresh"),
+    );
+    let remote: unknown = null,
+      posts = 0;
+    f.app.calendar.fetch = async (url, init = {}) => {
+      if (url.includes("/token"))
+        return Response.json({ access_token: "test" });
+      if (init.method === "POST") {
+        posts++;
+        remote = JSON.parse(String(init.body));
+        return Response.json(remote);
+      }
+      if (url.includes("/events?"))
+        return Response.json({ items: remote ? [remote] : [] });
+      return remote ? Response.json(remote) : new Response("", { status: 404 });
+    };
+    const input = {
+      date: "2030-01-06",
+      start: 480,
+      duration: 45,
+      requestId: randomUUID(),
+    } satisfies Parameters<Calendar["book"]>[0];
+    const originalSave = f.app.store.save.bind(f.app.store);
+    f.app.store.save = async () => {
+      throw new ApiError(409, "Simulated competing learning save");
+    };
+    await assert.rejects(
+      f.app.calendar.book(input),
+      (error: unknown) =>
+        error instanceof ApiError &&
+        error.status === 503 &&
+        error.message.includes("Retry this same booking"),
+    );
+    f.app.store.save = originalSave;
+    const recovered = await f.app.calendar.book(input);
+    assert.equal(posts, 1);
+    assert.equal(
+      recovered.state.lessons.filter(
+        (l) => l.date === input.date && l.start === input.start,
+      ).length,
       1,
     );
   } finally {

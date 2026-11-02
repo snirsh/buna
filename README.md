@@ -2,11 +2,11 @@
 
 A private Romanian learning companion for Snir and Teacher. Capture words, meanings and personal connections, practice recall, exchange homework and feedback, and keep lesson notes together.
 
-This repository is local at `~/PrivateProjects/buna`. It includes the full React source, server, imported lesson snapshot, design decisions, references, and earlier screenshots. The original prototype remains in the Codex workspace. No remote repository has been created.
+This repository is local at `~/PrivateProjects/buna`. It includes the full React source, server, imported lesson snapshot, design decisions, references, and earlier screenshots. The original prototype remains in the Codex workspace. The private source repository is [snirsh/buna](https://github.com/snirsh/buna). Vercel is the selected host; account reauthorization and production provisioning are pending.
 
 ## Run locally
 
-Use Node 26 or later.
+Use Node 24, matching the Vercel runtime.
 
 ```sh
 npm ci
@@ -18,7 +18,9 @@ npm start
 
 The bootstrap command prints a private, one-use account link. Open it to choose Snir's password, then use [Bună locally](http://127.0.0.1:3000). The link expires after seven days. Running bootstrap again revokes older unused owner links and can reset the owner's password after claiming the new link.
 
-`npm run setup` creates a private `.env` and an ignored `data/` directory. It never replaces an existing encryption key. Keep `.env`, database files, backups and invitation links out of Git. The server starts with the seven imported lessons and empty vocabulary and homework lists.
+`npm run setup` creates a private `.env` and an ignored `data/` directory. Local persistence uses PGlite, a PostgreSQL engine; production uses a remote PostgreSQL database. It never replaces an existing encryption key. Keep `.env`, database files, backups and invitation links out of Git. The server starts with the seven imported lessons and empty vocabulary and homework lists. Existing SQLite data can be preserved with `npm run migrate:sqlite`; see the deployment guide before changing an existing database.
+
+Local PGlite must be opened by one process at a time. Stop `npm start` before running a local bootstrap, backup, or migration command. Production PostgreSQL supports concurrent serverless connections.
 
 For frontend development, run `npm start` and `npm run dev` in separate terminals. Vite proxies `/api` to the local server. The built server URL is the simplest route for everyday local use. `npm run preview` previews assets only; it is not the shared application server.
 
@@ -54,20 +56,20 @@ Booking requests have stable IDs and retry recovery. Google does not provide an 
 npm run verify
 ```
 
-This runs model tests, real HTTP tests with temporary SQLite databases, calendar adapter tests with fixtures, TypeScript, a production build, and a check that imported calendar IDs and timestamps are absent from unauthenticated HTML. Calendar fixtures do not verify a real Google account. Earlier visual evidence in `.impeccable/review/` belongs to the prototype; the authenticated UI has not been browser-verified because local browser use is disabled in Work settings.
+This runs model tests, real HTTP tests with temporary PostgreSQL databases, calendar adapter tests with fixtures, TypeScript, a production build, and a check that imported calendar IDs and timestamps are absent from unauthenticated HTML. Calendar fixtures do not verify a real Google account. Earlier visual evidence in `.impeccable/review/` belongs to the prototype; the authenticated UI has not been browser-verified because local browser use is disabled in Work settings.
 
 ## Repository map
 
 | Path | Contents |
 | --- | --- |
 | `src/` | React UI, API client, shared Zod learning schemas and rules |
-| `server/` | Sessions, permissions, SQLite storage, Google adapter, private lesson seed and HTTP tests |
+| `server/` | Sessions, permissions, PostgreSQL storage, Google adapter, private lesson seed and HTTP tests |
 | `scripts/` | Local setup, owner bootstrap, backup and package verification |
 | `docs/DEPLOYMENT.md` | Hosting, Google consent, deployment gates and operations |
 | `docs/ARCHITECTURE.md` | Chosen design and tradeoffs |
 | `docs/decisions.tsv` | Decision and verification trail |
 | `DESIGN.md`, `.impeccable/` | Full design system, references, decisions and historical review evidence |
-| `Dockerfile`, `compose.yaml`, `render.yaml` | Portable container and proposed Render service |
+| `api/index.ts`, `vercel.json` | Vercel function entry point and deployment routing |
 | `server/calendar-lessons.json` | Seven authorized lesson records, kept out of the frontend bundle |
 
 See `THIRD-PARTY-LICENSES.txt` for bundled library and Figtree licenses. Regenerate `dist/index.html` from source. Never edit the build directly.

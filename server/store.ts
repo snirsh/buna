@@ -1,6 +1,4 @@
-import { DatabaseSync } from "node:sqlite";
-import { mkdirSync } from "node:fs";
-import { dirname } from "node:path";
+import { Database } from "./database.ts";
 import {
   createHash,
   randomBytes,
@@ -35,44 +33,65 @@ const credentialSchema = actorSchema.extend({ password: z.string() });
 const invitationSchema = z.object({
   email: z.email(),
   role: z.enum(["student", "teacher"]),
-  expires: z.number(),
+  expires: z.coerce.number(),
 });
-const workspaceSchema = z.object({ body: z.string(), revision: z.number() });
+const workspaceSchema = z.object({
+  body: z.string(),
+  revision: z.coerce.number(),
+});
 export class Store {
-  db: DatabaseSync;
-  constructor(path: string) {
-    mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-    this.db = new DatabaseSync(path);
-    this.db.exec(`PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;
+  db: Database;
+  private constructor(db: Database) {
+    this.db = db;
+  }
+  static async open(path: string, url: string | null = null) {
+    const db = await Database.open(url, path);
+    const store = new Store(db);
+    try {
+      await db.bookingLock(async () => {
+        await db.exec(`
       CREATE TABLE IF NOT EXISTS users(email TEXT PRIMARY KEY,role TEXT NOT NULL,name TEXT NOT NULL,password TEXT NOT NULL);
       CREATE UNIQUE INDEX IF NOT EXISTS one_user_per_role ON users(role);
-      CREATE TABLE IF NOT EXISTS sessions(hash TEXT PRIMARY KEY,email TEXT REFERENCES users(email),expires INTEGER NOT NULL);
-      CREATE TABLE IF NOT EXISTS invitations(hash TEXT PRIMARY KEY,email TEXT NOT NULL,role TEXT NOT NULL,expires INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS sessions(hash TEXT PRIMARY KEY,email TEXT REFERENCES users(email),expires BIGINT NOT NULL);
+      CREATE TABLE IF NOT EXISTS invitations(hash TEXT PRIMARY KEY,email TEXT NOT NULL,role TEXT NOT NULL,expires BIGINT NOT NULL);
+      CREATE UNIQUE INDEX IF NOT EXISTS one_invite_per_role ON invitations(role);
       CREATE TABLE IF NOT EXISTS workspace(id INTEGER PRIMARY KEY CHECK(id=1),body TEXT NOT NULL,revision INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS secrets(key TEXT PRIMARY KEY,value TEXT NOT NULL);
-      CREATE TABLE IF NOT EXISTS oauth(state TEXT PRIMARY KEY,session_hash TEXT NOT NULL,verifier TEXT NOT NULL,expires INTEGER NOT NULL);
-      CREATE TABLE IF NOT EXISTS bookings(request_id TEXT PRIMARY KEY,body TEXT NOT NULL,result TEXT);`);
-    this.db.prepare("INSERT OR IGNORE INTO workspace VALUES(1,?,0)").run(
-      JSON.stringify({
-        version: 1,
-        words: [],
-        homework: [],
-        lessons: calendarLessons,
-        reviewCount: 0,
-      }),
-    );
+      CREATE TABLE IF NOT EXISTS oauth(state TEXT PRIMARY KEY,session_hash TEXT NOT NULL,verifier TEXT NOT NULL,expires BIGINT NOT NULL);
+      CREATE TABLE IF NOT EXISTS bookings(request_id TEXT PRIMARY KEY,body TEXT NOT NULL,result TEXT);
+      CREATE TABLE IF NOT EXISTS auth_attempts(address TEXT PRIMARY KEY,count INTEGER NOT NULL,expires BIGINT NOT NULL);
+    `);
+        await db
+          .prepare("INSERT INTO workspace VALUES(1,?,0) ON CONFLICT DO NOTHING")
+          .run(
+            JSON.stringify({
+              version: 1,
+              words: [],
+              homework: [],
+              lessons: calendarLessons,
+              reviewCount: 0,
+            }),
+          );
+      });
+    } catch (error) {
+      await db.close().catch(() => undefined);
+      throw error;
+    }
+    return store;
   }
-  workspace(): Workspace {
+  async workspace(): Promise<Workspace> {
     const row = workspaceSchema.parse(
-      this.db.prepare("SELECT body,revision FROM workspace WHERE id=1").get(),
+      await this.db
+        .prepare("SELECT body,revision FROM workspace WHERE id=1")
+        .get(),
     );
     return {
       state: stateSchema.parse(JSON.parse(row.body)),
       revision: row.revision,
     };
   }
-  save(state: AppState, revision: number): Workspace {
-    const result = this.db
+  async save(state: AppState, revision: number): Promise<Workspace> {
+    const result = await this.db
       .prepare(
         "UPDATE workspace SET body=?,revision=revision+1 WHERE id=1 AND revision=?",
       )
@@ -84,17 +103,18 @@ export class Store {
       );
     return { state, revision: revision + 1 };
   }
-  invite(email: string, role: Actor["role"]) {
+  async invite(email: string, role: Actor["role"]) {
     const token = secret();
-    this.db.prepare("DELETE FROM invitations WHERE role=?").run(role);
-    this.db
-      .prepare("INSERT INTO invitations VALUES(?,?,?,?)")
+    await this.db
+      .prepare(
+        "INSERT INTO invitations(hash,email,role,expires) VALUES(?,?,?,?) ON CONFLICT(role) DO UPDATE SET hash=excluded.hash,email=excluded.email,expires=excluded.expires",
+      )
       .run(digest(token), email, role, Date.now() + 7 * 86400000);
     return token;
   }
-  claim(token: string, password: string): Actor {
+  async claim(token: string, password: string): Promise<Actor> {
     const row = invitationSchema.safeParse(
-      this.db
+      await this.db
         .prepare("SELECT email,role,expires FROM invitations WHERE hash=?")
         .get(digest(token)),
     );
@@ -110,29 +130,26 @@ export class Store {
       role: row.data.role,
       name: row.data.role === "student" ? "Snir" : "Teacher",
     };
-    this.db.exec("BEGIN IMMEDIATE");
-    try {
-      const consumed = this.db
+    return this.db.transaction(async () => {
+      const consumed = await this.db
         .prepare("DELETE FROM invitations WHERE hash=?")
         .run(digest(token));
       if (consumed.changes !== 1)
         throw new ApiError(400, "Invitation already used.");
-      this.db
+      await this.db
         .prepare(
           "INSERT INTO users VALUES(?,?,?,?) ON CONFLICT(email) DO UPDATE SET password=excluded.password",
         )
         .run(actor.email, actor.role, actor.name, hash);
-      this.db.prepare("DELETE FROM sessions WHERE email=?").run(actor.email);
-      this.db.exec("COMMIT");
+      await this.db
+        .prepare("DELETE FROM sessions WHERE email=?")
+        .run(actor.email);
       return actor;
-    } catch (error) {
-      this.db.exec("ROLLBACK");
-      throw error;
-    }
+    });
   }
-  login(email: string, password: string): Actor {
+  async login(email: string, password: string): Promise<Actor> {
     const row = credentialSchema.safeParse(
-      this.db.prepare("SELECT * FROM users WHERE email=?").get(email),
+      await this.db.prepare("SELECT * FROM users WHERE email=?").get(email),
     );
     const salt = row.success
       ? (row.data.password.split(":")[0] ?? "invalid")
@@ -150,17 +167,19 @@ export class Store {
       throw new ApiError(401, "Email or password is incorrect.");
     return actorSchema.parse(row.data);
   }
-  session(actor: Actor) {
+  async session(actor: Actor) {
     const token = secret();
-    this.db.prepare("DELETE FROM sessions WHERE expires<?").run(Date.now());
-    this.db
+    await this.db
+      .prepare("DELETE FROM sessions WHERE expires<?")
+      .run(Date.now());
+    await this.db
       .prepare("INSERT INTO sessions VALUES(?,?,?)")
       .run(digest(token), actor.email, Date.now() + 14 * 86400000);
     return token;
   }
-  actor(token: string): Actor {
+  async actor(token: string): Promise<Actor> {
     const row = actorSchema.safeParse(
-      this.db
+      await this.db
         .prepare(
           "SELECT u.email,u.role,u.name FROM users u JOIN sessions s ON s.email=u.email WHERE s.hash=? AND s.expires>?",
         )
@@ -170,22 +189,53 @@ export class Store {
       throw new ApiError(401, "Sign in to your learning space.");
     return row.data;
   }
-  getSecret(key: string) {
+  async getSecret(key: string) {
     const row = z
       .object({ value: z.string() })
       .safeParse(
-        this.db.prepare("SELECT value FROM secrets WHERE key=?").get(key),
+        await this.db.prepare("SELECT value FROM secrets WHERE key=?").get(key),
       );
     return row.success ? row.data.value : null;
   }
-  setSecret(key: string, value: string) {
-    this.db
+  async setSecret(key: string, value: string) {
+    await this.db
       .prepare(
         "INSERT INTO secrets VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
       )
       .run(key, value);
   }
-  close() {
-    this.db.close();
+  async logout(token: string) {
+    await this.db
+      .prepare("DELETE FROM sessions WHERE hash=?")
+      .run(digest(token));
+  }
+  async teacherEmail() {
+    const row = z
+      .object({ email: z.string() })
+      .safeParse(
+        await this.db
+          .prepare("SELECT email FROM users WHERE role='teacher'")
+          .get(),
+      );
+    return row.success ? row.data.email : null;
+  }
+  async consumeAuthAttempt(address: string) {
+    const now = Date.now();
+    const row = z.object({ count: z.number() }).parse(
+      (
+        await this.db.query(
+          `INSERT INTO auth_attempts(address,count,expires) VALUES($1,1,$2)
+      ON CONFLICT(address) DO UPDATE SET count=CASE WHEN auth_attempts.expires<$3 THEN 1 ELSE auth_attempts.count+1 END,
+      expires=CASE WHEN auth_attempts.expires<$3 THEN $2 ELSE auth_attempts.expires END RETURNING count`,
+          [digest(address), now + 15 * 60000, now],
+        )
+      ).rows[0],
+    );
+    if (row.count > 20)
+      throw new ApiError(429, "Too many attempts. Try again in 15 minutes.");
+    await this.db.prepare("DELETE FROM auth_attempts WHERE expires<?").run(now);
+  }
+  async close() {
+    await this.db.close();
   }
 }

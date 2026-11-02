@@ -1,0 +1,98 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import { mkdtemp, rm, readFile, readdir } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { randomBytes } from "node:crypto";
+import { Store } from "./store.ts";
+import { createWord } from "../src/model.ts";
+const execute = promisify(execFile);
+test("legacy SQLite migration preserves accounts and learning and refuses to overwrite the destination", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "buna-migration-"));
+  const source = join(directory, "original.sqlite"),
+    destination = join(directory, "postgres");
+  const sqlite = new DatabaseSync(source);
+  sqlite.exec(`CREATE TABLE users(email TEXT PRIMARY KEY,role TEXT,name TEXT,password TEXT);
+    CREATE TABLE sessions(hash TEXT,email TEXT,expires INTEGER);
+    CREATE TABLE invitations(hash TEXT,email TEXT,role TEXT,expires INTEGER);
+    CREATE TABLE workspace(id INTEGER,body TEXT,revision INTEGER);
+    CREATE TABLE secrets(key TEXT,value TEXT);
+    CREATE TABLE oauth(state TEXT,session_hash TEXT,verifier TEXT,expires INTEGER);
+    CREATE TABLE bookings(request_id TEXT,body TEXT,result TEXT);`);
+  const word = createWord({
+    romanian: "acasă",
+    meaning: "home",
+    example: "",
+    connection: "family",
+  });
+  const state = {
+    version: 1,
+    words: [word],
+    homework: [],
+    lessons: [],
+    reviewCount: 3,
+  };
+  sqlite
+    .prepare("INSERT INTO users VALUES(?,?,?,?)")
+    .run("owner@example.com", "student", "Snir", "original-salted-password-hash");
+  sqlite
+    .prepare("INSERT INTO workspace VALUES(1,?,12)")
+    .run(JSON.stringify(state));
+  sqlite
+    .prepare("INSERT INTO secrets VALUES(?,?)")
+    .run("google-refresh", "original-encrypted-token");
+  sqlite.close();
+  const environment = {
+    ...process.env,
+    NODE_ENV: "test",
+    VERCEL: "",
+    DATABASE_URL: "",
+    DATABASE_PATH: destination,
+    SQLITE_SOURCE: source,
+    APP_ORIGIN: "http://127.0.0.1:3000",
+    TOKEN_ENCRYPTION_KEY: randomBytes(32).toString("base64"),
+  };
+  const migrate = fileURLToPath(
+    new URL("../scripts/migrate-sqlite.ts", import.meta.url),
+  );
+  try {
+    const result = await execute(process.execPath, [migrate], {
+      env: environment,
+    });
+    assert.match(result.stdout, /Migrated existing SQLite records/);
+    const store = await Store.open(destination);
+    assert.deepEqual((await store.workspace()).state, state);
+    assert.equal((await store.workspace()).revision, 12);
+    assert.equal(
+      await store.getSecret("google-refresh"),
+      "original-encrypted-token",
+    );
+    assert.deepEqual(
+      (await store.db.query("SELECT password FROM users")).rows,
+      [{ password: "original-salted-password-hash" }],
+    );
+    await store.close();
+    await assert.rejects(
+      execute(process.execPath, [migrate], { env: environment }),
+      /Destination already contains user data/,
+    );
+    const backupDirectory = join(directory, "exported");
+    await execute(
+      process.execPath,
+      [fileURLToPath(new URL("../scripts/backup.ts", import.meta.url))],
+      { env: { ...environment, BACKUP_DIRECTORY: backupDirectory } },
+    );
+    const filename = (await readdir(backupDirectory))[0];
+    assert.ok(filename);
+    const text = await readFile(join(backupDirectory, filename), "utf8");
+    assert.match(text, /buna-postgres-v1/);
+    assert.match(text, /original-encrypted-token/);
+    assert.match(text, /family/);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});

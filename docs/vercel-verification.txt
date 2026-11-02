@@ -1,0 +1,56 @@
+v24.22.0
+
+> buna-romanian-companion@0.1.0 verify
+> npm test && npm run build && node scripts/verify-package.mjs
+
+
+> buna-romanian-companion@0.1.0 test
+> node --test src/model.test.ts server/*.test.ts
+
+✔ legacy SQLite migration preserves accounts and learning and refuses to overwrite the destination (1695.21225ms)
+✔ real HTTP sessions, single-use invites, shared state, roles, conflicts and persistence (927.3295ms)
+✔ Israel conversion follows summer and winter offsets (0.419417ms)
+✔ calendar adapter fixtures filter OOO and private details and reconcile an uncertain booking (645.549208ms)
+✔ calendar fixture pagination, multi-day conflicts, and partial failures never return invented slots (563.2495ms)
+✔ calendar fixture synchronization retains notes and removes missing lessons without changing learning (542.095333ms)
+✔ importing empty reviewed homework preserves a readable workspace (579.253ms)
+✔ independent calendar instances share the booking lock and auth limits (561.125959ms)
+✔ Vercel parsed JSON bodies use the same authenticated handler boundary (609.988417ms)
+✔ a deferred calendar sync cannot erase a concurrently requested booking (556.940083ms)
+✔ a post-Google persistence conflict remains retryable without another event (547.733791ms)
+✔ an OOO day remains bookable while an overlapping real meeting stays blocked (0.482875ms)
+✔ a colleague vacation does not remove lesson availability (0.06025ms)
+✔ each allowed duration finishes by 14:30 (0.065666ms)
+✔ Friday and Saturday offer no lessons (0.264292ms)
+✔ a booked lesson prevents overlapping bookings (1.484042ms)
+✔ a forgotten word returns today and a familiar word is scheduled later (0.265625ms)
+✔ saved words from before connections were added retain their existing content (0.15925ms)
+✔ a personal connection survives saving and a practice rating (0.190625ms)
+✔ the calendar snapshot includes both studies and lesson titles with their exact times (0.101334ms)
+✔ calendar import replaces sample lessons once and preserves words, custom bookings, and imported lesson notes (0.722292ms)
+✔ the upcoming lesson week shows the actual November 8–12 dates (0.064958ms)
+ℹ tests 22
+ℹ suites 0
+ℹ pass 22
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 5675.701875
+
+> buna-romanian-companion@0.1.0 build
+> tsc -b && vite build
+
+vite v8.3.4 building client environment for production...
+transforming...
+✓ 2028 modules transformed.
+rendering chunks...
+[plugin vite:singlefile] 
+
+[plugin vite:singlefile] Inlining: index-B0Rk1EBb.js
+[plugin vite:singlefile] Inlining: style-Y-_QYczd.css
+computing gzip size...
+dist/index.html  618.57 kB │ gzip: 283.25 kB
+
+✓ built in 91ms
+Verified: private calendar snapshot is absent from the frontend bundle.

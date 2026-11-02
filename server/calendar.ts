@@ -112,7 +112,6 @@ export class Calendar {
   store: Store;
   config: CalendarConfig;
   key: Buffer;
-  queue: Promise<unknown> = Promise.resolve();
   constructor(store: Store, config: CalendarConfig) {
     this.store = store;
     this.config = config;
@@ -125,11 +124,11 @@ export class Calendar {
   configured() {
     return !!(this.config.googleClientId && this.config.googleClientSecret);
   }
-  status() {
+  async status() {
     return {
       configured: this.configured(),
-      connected: !!this.store.getSecret("google-refresh"),
-      vacationsConnected: !!this.store.getSecret("vacations-calendar"),
+      connected: !!(await this.store.getSecret("google-refresh")),
+      vacationsConnected: !!(await this.store.getSecret("vacations-calendar")),
     };
   }
   encrypt(value: string) {
@@ -178,7 +177,7 @@ export class Calendar {
     return tokensSchema.parse(await response.json());
   }
   async token() {
-    const encrypted = this.store.getSecret("google-refresh");
+    const encrypted = await this.store.getSecret("google-refresh");
     if (!encrypted || !this.configured())
       throw new ApiError(
         503,
@@ -191,7 +190,7 @@ export class Calendar {
       })
     ).access_token;
   }
-  begin(session: string) {
+  async begin(session: string) {
     if (!this.configured())
       throw new ApiError(
         503,
@@ -199,8 +198,10 @@ export class Calendar {
       );
     const state = secret(),
       verifier = secret();
-    this.store.db.prepare("DELETE FROM oauth WHERE expires<?").run(Date.now());
-    this.store.db
+    await this.store.db
+      .prepare("DELETE FROM oauth WHERE expires<?")
+      .run(Date.now());
+    await this.store.db
       .prepare("INSERT INTO oauth VALUES(?,?,?,?)")
       .run(digest(state), digest(session), verifier, Date.now() + 600000);
     return (
@@ -227,16 +228,15 @@ export class Calendar {
       .object({
         session_hash: z.string(),
         verifier: z.string(),
-        expires: z.number(),
+        expires: z.coerce.number(),
       })
       .safeParse(
-        this.store.db
+        await this.store.db
           .prepare(
-            "SELECT session_hash,verifier,expires FROM oauth WHERE state=?",
+            "DELETE FROM oauth WHERE state=? RETURNING session_hash,verifier,expires",
           )
           .get(digest(state)),
       );
-    this.store.db.prepare("DELETE FROM oauth WHERE state=?").run(digest(state));
     if (
       !row.success ||
       row.data.session_hash !== digest(session) ||
@@ -270,7 +270,10 @@ export class Calendar {
         400,
         "Google did not grant offline access. Reconnect and allow the requested access.",
       );
-    this.store.setSecret("google-refresh", this.encrypt(tokens.refresh_token));
+    await this.store.setSecret(
+      "google-refresh",
+      this.encrypt(tokens.refresh_token),
+    );
     let page = "";
     do {
       const response = await this.fetch(
@@ -297,7 +300,8 @@ export class Calendar {
       const vacations = data.items.find(
         (x) => x.summary?.toLowerCase() === "VACATIONS_CALENDAR_TITLE",
       );
-      if (vacations) this.store.setSecret("vacations-calendar", vacations.id);
+      if (vacations)
+        await this.store.setSecret("vacations-calendar", vacations.id);
       page = data.nextPageToken ?? "";
     } while (page);
   }
@@ -393,7 +397,10 @@ export class Calendar {
       origin: { kind: "google", eventId: event.id, url: link },
     });
   }
-  async sync(): Promise<Workspace> {
+  sync(): Promise<Workspace> {
+    return this.store.db.bookingLock(() => this.syncLocked());
+  }
+  private async syncLocked(): Promise<Workspace> {
     const today = jerusalemDate(),
       from = addDays(today, -90),
       to = addDays(today, 180);
@@ -403,7 +410,7 @@ export class Calendar {
         jerusalemTime(to, 0).toISOString(),
       )
     ).filter((e) => e.status !== "cancelled" && isLesson(e));
-    const current = this.store.workspace();
+    const current = await this.store.workspace();
     const imported = events.map((e) =>
       this.lesson(
         e,
@@ -425,15 +432,23 @@ export class Calendar {
       current.revision,
     );
   }
-  book(input: {
+  async book(input: {
     date: string;
     start: number;
     duration: Duration;
     requestId: string;
   }) {
-    const run = this.queue.then(() => this.bookLocked(input));
-    this.queue = run.catch(() => undefined);
-    return run;
+    await this.store.db
+      .prepare("INSERT INTO bookings VALUES(?,?,NULL) ON CONFLICT DO NOTHING")
+      .run(
+        input.requestId,
+        JSON.stringify({
+          date: input.date,
+          start: input.start,
+          duration: input.duration,
+        }),
+      );
+    return this.store.db.bookingLock(() => this.bookLocked(input));
   }
   async bookLocked(input: {
     date: string;
@@ -449,7 +464,7 @@ export class Calendar {
     const row = z
       .object({ body: z.string(), result: z.string().nullable() })
       .safeParse(
-        this.store.db
+        await this.store.db
           .prepare("SELECT body,result FROM bookings WHERE request_id=?")
           .get(input.requestId),
       );
@@ -482,8 +497,8 @@ export class Calendar {
         409,
         "That time is no longer available. Choose another slot.",
       );
-    this.store.db
-      .prepare("INSERT OR IGNORE INTO bookings VALUES(?,?,NULL)")
+    await this.store.db
+      .prepare("INSERT INTO bookings VALUES(?,?,NULL) ON CONFLICT DO NOTHING")
       .run(input.requestId, body);
     const event = {
       id: eventId,
@@ -518,34 +533,36 @@ export class Calendar {
       eventSchema.parse(await response.json()),
     );
   }
-  finishBooking(requestId: string, event: GoogleEvent) {
-    const current = this.store.workspace(),
+  async finishBooking(requestId: string, event: GoogleEvent) {
+    const current = await this.store.workspace(),
       lesson = this.lesson(
         event,
         current.state.lessons.find(
           (l) => l.origin.kind === "google" && l.origin.eventId === event.id,
         )?.notes,
       );
-    this.store.db.exec("BEGIN IMMEDIATE");
     try {
-      const result = this.store.save(
-        {
-          ...current.state,
-          lessons: [
-            ...current.state.lessons.filter((l) => l.id !== lesson.id),
-            lesson,
-          ].sort((a, b) => a.date.localeCompare(b.date) || a.start - b.start),
-        },
-        current.revision,
+      return await this.store.db.transaction(async () => {
+        const result = await this.store.save(
+          {
+            ...current.state,
+            lessons: [
+              ...current.state.lessons.filter((l) => l.id !== lesson.id),
+              lesson,
+            ].sort((a, b) => a.date.localeCompare(b.date) || a.start - b.start),
+          },
+          current.revision,
+        );
+        await this.store.db
+          .prepare("UPDATE bookings SET result=? WHERE request_id=?")
+          .run(JSON.stringify(lesson), requestId);
+        return result;
+      });
+    } catch {
+      throw new ApiError(
+        503,
+        "Google may have created this lesson, but Bună could not save the confirmation. Retry this same booking request to recover its result.",
       );
-      this.store.db
-        .prepare("UPDATE bookings SET result=? WHERE request_id=?")
-        .run(JSON.stringify(lesson), requestId);
-      this.store.db.exec("COMMIT");
-      return result;
-    } catch (error) {
-      this.store.db.exec("ROLLBACK");
-      throw error;
     }
   }
 }

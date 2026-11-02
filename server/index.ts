@@ -7,19 +7,26 @@ import { readFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 import { z } from "zod";
 import { stateSchema, durationSchema } from "../src/model.ts";
-import { Store, ApiError, digest, type Actor } from "./store.ts";
+import { Store, ApiError, type Actor } from "./store.ts";
 import { Calendar, type CalendarConfig } from "./calendar.ts";
 import { authorizeSave } from "./policy.ts";
 export type Config = CalendarConfig & {
   teacherEmail: string | null;
   databasePath: string;
+  databaseUrl: string | null;
+  vercel: boolean;
   port: number;
   production: boolean;
 };
 export function configuration(env = process.env): Config {
   const origin = z
     .url()
-    .parse(env.APP_ORIGIN ?? "http://127.0.0.1:3000")
+    .parse(
+      env.APP_ORIGIN ??
+        (env.VERCEL_PROJECT_PRODUCTION_URL
+          ? `https://${env.VERCEL_PROJECT_PRODUCTION_URL}`
+          : "http://127.0.0.1:3000"),
+    )
     .replace(/\/$/, "");
   const url = new URL(origin),
     production = env.NODE_ENV === "production";
@@ -33,6 +40,11 @@ export function configuration(env = process.env): Config {
     throw new Error("APP_ORIGIN must be a bare origin.");
   if (production && url.protocol !== "https:")
     throw new Error("Production APP_ORIGIN must use HTTPS.");
+  const databaseUrl = env.DATABASE_URL ?? null;
+  if ((production || env.VERCEL) && !databaseUrl)
+    throw new Error(
+      "DATABASE_URL is required in production. Local files are not durable on Vercel.",
+    );
   return {
     origin,
     ownerEmail: z
@@ -45,7 +57,9 @@ export function configuration(env = process.env): Config {
     googleClientId: env.GOOGLE_CLIENT_ID ?? "",
     googleClientSecret: env.GOOGLE_CLIENT_SECRET ?? "",
     encryptionKey: env.TOKEN_ENCRYPTION_KEY ?? "",
-    databasePath: env.DATABASE_PATH ?? "./data/buna.sqlite",
+    databasePath: env.DATABASE_PATH ?? "./data/postgres",
+    databaseUrl,
+    vercel: env.VERCEL === "1",
     port: z.coerce
       .number()
       .int()
@@ -73,6 +87,21 @@ const bookingSchema = z.object({
 async function body(request: IncomingMessage): Promise<unknown> {
   if (!request.headers["content-type"]?.startsWith("application/json"))
     throw new ApiError(415, "Send JSON.");
+  if ("body" in request && request.body !== undefined) {
+    try {
+      const encoded =
+        typeof request.body === "string"
+          ? request.body
+          : JSON.stringify(request.body);
+      if (typeof encoded !== "string") throw new ApiError(400, "Invalid JSON.");
+      if (Buffer.byteLength(encoded) > 1024 * 1024)
+        throw new ApiError(413, "This request is too large.");
+      return JSON.parse(encoded);
+    } catch (error) {
+      if (error instanceof ApiError) throw error;
+      throw new ApiError(400, "Invalid JSON.");
+    }
+  }
   let size = 0;
   const chunks: Buffer[] = [];
   for await (const chunk of request) {
@@ -106,31 +135,33 @@ function json(response: ServerResponse, status: number, value: unknown) {
   });
   response.end(JSON.stringify(value));
 }
-export function createApplication(config: Config) {
-  const store = new Store(config.databasePath),
+export async function createApplication(config: Config) {
+  const store = await Store.open(config.databasePath, config.databaseUrl);
+  let calendar: Calendar;
+  try {
     calendar = new Calendar(store, config);
-  const attempts = new Map<string, { count: number; until: number }>();
-  function authRateLimit(request: IncomingMessage) {
-    const address = request.socket.remoteAddress ?? "unknown";
-    const old = attempts.get(address),
-      now = Date.now();
-    const entry =
-      old && old.until > now ? old : { count: 0, until: now + 15 * 60000 };
-    entry.count++;
-    attempts.set(address, entry);
-    if (attempts.size > 1000)
-      for (const [key, value] of attempts)
-        if (value.until < now) attempts.delete(key);
-    if (entry.count > 20)
-      throw new ApiError(429, "Too many attempts. Try again in 15 minutes.");
+  } catch (error) {
+    await store.close().catch(() => undefined);
+    throw error;
   }
-  function setSession(response: ServerResponse, actor: Actor) {
-    response.setHeader(
-      "Set-Cookie",
-      `buna_session=${store.session(actor)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=1209600${config.production ? "; Secure" : ""}`,
+  async function authRateLimit(request: IncomingMessage) {
+    const forwarded = config.vercel ? request.headers["x-real-ip"] : undefined;
+    await store.consumeAuthAttempt(
+      typeof forwarded === "string"
+        ? forwarded
+        : (request.socket.remoteAddress ?? "unknown"),
     );
   }
-  const server = createServer(async (request, response) => {
+  async function setSession(response: ServerResponse, actor: Actor) {
+    response.setHeader(
+      "Set-Cookie",
+      `buna_session=${await store.session(actor)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=1209600${config.production ? "; Secure" : ""}`,
+    );
+  }
+  const handler = async (
+    request: IncomingMessage,
+    response: ServerResponse,
+  ) => {
     response.setHeader("Cache-Control", "no-store");
     response.setHeader("X-Content-Type-Options", "nosniff");
     response.setHeader("X-Frame-Options", "DENY");
@@ -156,35 +187,33 @@ export function createApplication(config: Config) {
       if (url.pathname === "/api/health")
         return json(response, 200, { ok: true });
       if (url.pathname === "/api/login" && method === "POST") {
-        authRateLimit(request);
+        await authRateLimit(request);
         const input = z
           .object({ email: emailSchema, password: z.string().max(256) })
           .parse(await body(request));
-        const actor = store.login(input.email, input.password);
-        setSession(response, actor);
+        const actor = await store.login(input.email, input.password);
+        await setSession(response, actor);
         return json(response, 200, actor);
       }
       if (url.pathname === "/api/claim" && method === "POST") {
-        authRateLimit(request);
+        await authRateLimit(request);
         const input = z
           .object({
             token: z.string().min(32).max(128),
             password: passwordSchema,
           })
           .parse(await body(request));
-        const actor = store.claim(input.token, input.password);
-        setSession(response, actor);
+        const actor = await store.claim(input.token, input.password);
+        await setSession(response, actor);
         return json(response, 200, actor);
       }
       if (url.pathname.startsWith("/api/")) {
         const token = cookieToken(request),
-          actor = store.actor(token);
+          actor = await store.actor(token);
         if (url.pathname === "/api/session" && method === "GET")
           return json(response, 200, actor);
         if (url.pathname === "/api/logout" && method === "POST") {
-          store.db
-            .prepare("DELETE FROM sessions WHERE hash=?")
-            .run(digest(token));
+          await store.logout(token);
           response.setHeader(
             "Set-Cookie",
             `buna_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0${config.production ? "; Secure" : ""}`,
@@ -192,22 +221,26 @@ export function createApplication(config: Config) {
           return json(response, 200, { ok: true });
         }
         if (url.pathname === "/api/state" && method === "GET")
-          return json(response, 200, store.workspace());
+          return json(response, 200, await store.workspace());
         if (url.pathname === "/api/state" && method === "PUT") {
           const input = saveSchema.parse(await body(request)),
-            current = store.workspace();
+            current = await store.workspace();
           if (input.revision !== current.revision)
             throw new ApiError(
               409,
               "The workspace changed. Your draft has not overwritten the newer version.",
             );
           authorizeSave(actor, current.state, input.state);
-          return json(response, 200, store.save(input.state, input.revision));
+          return json(
+            response,
+            200,
+            await store.save(input.state, input.revision),
+          );
         }
         if (url.pathname === "/api/import" && method === "POST") {
           owner(actor);
           const input = saveSchema.parse(await body(request)),
-            current = store.workspace();
+            current = await store.workspace();
           if (input.revision !== current.revision)
             throw new ApiError(409, "Reload the workspace before importing.");
           const words = new Map(current.state.words.map((x) => [x.id, x])),
@@ -229,7 +262,7 @@ export function createApplication(config: Config) {
           return json(
             response,
             200,
-            store.save(
+            await store.save(
               {
                 ...current.state,
                 words: [...words.values()],
@@ -260,14 +293,8 @@ export function createApplication(config: Config) {
             );
           if (input.email === config.ownerEmail)
             throw new ApiError(400, "Use Teacher’s email, not your own.");
-          const teacher = z
-            .object({ email: z.string() })
-            .safeParse(
-              store.db
-                .prepare("SELECT email FROM users WHERE role='teacher'")
-                .get(),
-            );
-          if (teacher.success && teacher.data.email !== input.email)
+          const teacher = await store.teacherEmail();
+          if (teacher && teacher !== input.email)
             throw new ApiError(
               409,
               "A teacher account already exists. Remove it through the server before changing the teacher.",
@@ -276,14 +303,14 @@ export function createApplication(config: Config) {
             url:
               config.origin +
               "/#/claim?token=" +
-              store.invite(input.email, "teacher"),
+              (await store.invite(input.email, "teacher")),
           });
         }
         if (url.pathname === "/api/calendar/status" && method === "GET")
-          return json(response, 200, calendar.status());
+          return json(response, 200, await calendar.status());
         if (url.pathname === "/api/calendar/connect" && method === "GET") {
           owner(actor);
-          response.writeHead(302, { Location: calendar.begin(token) });
+          response.writeHead(302, { Location: await calendar.begin(token) });
           return response.end();
         }
         if (url.pathname === "/api/calendar/callback" && method === "GET") {
@@ -347,15 +374,16 @@ export function createApplication(config: Config) {
               : "The server could not complete this request.",
       });
     }
-  });
-  return { server, store, calendar };
+  };
+  const server = createServer(handler);
+  return { server, store, calendar, handler };
 }
 if (
   process.argv[1] &&
   import.meta.url === pathToFileURL(process.argv[1]).href
 ) {
   const config = configuration(),
-    app = createApplication(config);
+    app = await createApplication(config);
   app.server.listen(
     config.port,
     config.production ? "0.0.0.0" : "127.0.0.1",
@@ -363,8 +391,8 @@ if (
       process.stdout.write(`Bună server listening on port ${config.port}\n`),
   );
   process.on("SIGTERM", () =>
-    app.server.close(() => {
-      app.store.close();
+    app.server.close(async () => {
+      await app.store.close();
       process.exit(0);
     }),
   );

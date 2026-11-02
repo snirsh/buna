@@ -1,59 +1,76 @@
-# Deploy Bună and connect both accounts
+# Deploy Bună on Vercel
 
-The app is prepared for one Node process with a persistent SQLite disk. Sites returned `sites_access_disabled` in this workspace. No hosting account is connected, no remote repository exists, and no production URL has been deployed.
+Source repository: https://github.com/snirsh/buna. It is private. The user selected their existing Vercel account for the frontend and API. Saved Vercel credentials were rejected; a new CLI device sign-in is pending. No Vercel project or production URL has been verified yet.
 
-## Deployment route
+## Architecture
 
-Render is a proposed host because it supports Docker and persistent disks. `render.yaml` declares a paid starter web service and a 1 GB persistent disk. Check current pricing in your account before provisioning. Nothing has been purchased. Render requires a Git source repository or a published container image; this local repository has neither. Keep a source remote private because its history contains personal lesson metadata and references.
+Vercel serves the Vite build and routes `/api/*` to `api/index.ts`. The API uses PostgreSQL for learning data, accounts, sessions, OAuth state, encrypted Google credentials, rate limits and booking requests. Production requires `DATABASE_URL` and never stores shared data on a function's temporary filesystem.
 
-References: [Render Docker](https://render.com/docs/docker), [persistent disks](https://render.com/docs/disks), [Blueprints](https://render.com/docs/blueprint-spec), [environment variables](https://render.com/docs/configure-environment-variables).
+Neon through Vercel Marketplace is the intended database. Confirm the available free plan before provisioning. Nothing has been purchased. PGlite provides a local PostgreSQL engine for development and tests. The earlier SQLite implementation remains in Git history, and a migration script preserves existing local data.
 
-1. Connect your hosting account and choose a private source repository or container registry. The existing local Git repository can be uploaded after that destination is chosen.
-2. Create the web service using `render.yaml`, or use any Docker host with HTTPS and a persistent `/data` volume. Set the health check to `/api/health`.
-3. Set `APP_ORIGIN` to the actual HTTPS origin, without a path or trailing slash. Keep `OWNER_EMAIL=owner@example.com`. Set `TEACHER_EMAIL=set-in-vercel-env-TEACHER_EMAIL`; invitations to other addresses are rejected by the server.
-4. Generate `TOKEN_ENCRYPTION_KEY` with `node -e "console.log(require('node:crypto').randomBytes(32).toString('base64'))"`. Store it as a secret on the host. Never reuse the local example or commit a real key.
-5. Set the Google credentials described below. The container supplies `PORT=3000`, `NODE_ENV=production` and `DATABASE_PATH=/data/buna.sqlite`.
-6. Deploy, verify `/api/health`, and run `node scripts/bootstrap.ts` in the deployed service shell. Open the resulting private claim link to choose Snir's password.
-7. Connect Google in Settings and sync. Create Teacher's invitation for the confirmed address `set-in-vercel-env-TEACHER_EMAIL`. Copy the link to her privately. The app does not send mail.
+References: [Vercel storage integrations](https://vercel.com/docs/marketplace-storage), [Node runtimes](https://vercel.com/docs/functions/runtimes/node-js/node-js-versions), [system environment variables](https://vercel.com/docs/environment-variables/system-environment-variables).
 
-The Dockerfile has not been executed on this Mac because Docker is not installed. The same Node server and built frontend are tested locally. Keep a single service instance; SQLite and the booking queue are not designed for horizontal scaling.
+## Provision and deploy
 
-## Google OAuth setup
+1. Complete Vercel CLI sign-in, then verify the authenticated username and available teams. Use Snir's personal/default scope unless a different scope is selected explicitly.
+2. Create and link a Vercel project named `buna`. Connect it to the private GitHub repository. Keep automatic deployment disconnected until production secrets and the database are configured.
+3. Add the Neon Marketplace integration, choose an appropriate confirmed free plan, and connect it to the **production** environment. Do not share the production database with preview deployments by default. The integration supplies `DATABASE_URL`.
+4. Set production environment variables:
+
+| Variable | Value |
+| --- | --- |
+| `OWNER_EMAIL` | `owner@example.com` |
+| `TEACHER_EMAIL` | `set-in-vercel-env-TEACHER_EMAIL` |
+| `TOKEN_ENCRYPTION_KEY` | 32 random bytes encoded as base64, held as a secret |
+| `APP_ORIGIN` | The verified canonical HTTPS production origin, once known |
+| `GOOGLE_CLIENT_ID` | Google web OAuth client, when registered |
+| `GOOGLE_CLIENT_SECRET` | Google web OAuth secret, when registered |
+
+The API can derive its canonical origin from Vercel's trusted `VERCEL_PROJECT_PRODUCTION_URL` before an explicit `APP_ORIGIN` is configured. It never trusts the request Host header or a preview deployment URL for account links. Production cookies are Secure and HttpOnly, and mutations require the canonical Origin.
+
+5. Pull production variables into an ignored private environment file when running migration or account bootstrap from this Mac. Never replace the local `.env` accidentally or print database URLs and keys.
+6. Run `npm run verify`, commit the exact source, push it to GitHub, and deploy that source with `vercel --prod`. `vercel.json` runs verification before building the deployment.
+7. Confirm the deployment status, actual HTTPS domain, `/api/health`, anonymous `/api/state` returning 401, and API routing. Verify the deployment commit matches GitHub `main`.
+8. Bootstrap the owner account against the production database and canonical origin, then open the private claim link to choose Snir's password. Create Teacher's account invitation at the same origin after owner sign-in. Share the link privately. Bună sends no email.
+9. Connect Vercel's Git integration so future pushes to `main` deploy automatically. Confirm that connection rather than assuming a CLI deployment created it.
+
+The local Vercel device URL is short-lived. If it expires, run `vercel login` again. Never put Vercel access tokens in source, shell arguments, or the application environment.
+
+## Existing local data
+
+Stop the old SQLite server before migration. Keep `data/buna.sqlite` and its backups. Set `DATABASE_PATH=./data/postgres` for a local PostgreSQL target, or supply the remote `DATABASE_URL` for a cloud target. Keep the existing `TOKEN_ENCRYPTION_KEY` when migrating encrypted Google credentials.
+
+Run `npm run migrate:sqlite`. The script first creates a consistent backup of the SQLite database, copies account and learning records transactionally, and refuses a destination that already contains user data or has already been migrated. It retains the original file. Do not run an owner bootstrap before this migration if you intend to migrate old accounts.
+
+Browser-only learning data from the original prototype still needs its separate JSON export/import. Repository and database migration cannot read another browser origin's localStorage.
+
+## Google Calendar
 
 1. Create or select an appropriate Google Cloud project and enable Google Calendar API.
-2. Configure the OAuth consent screen. Snir authorizes the app as `owner@example.com`; Teacher never authorizes the corporate calendar. An internal work OAuth app can be sufficient for the calendar connection because only Snir needs that flow. work administrators may need to permit the app's requested scopes.
-3. Create an OAuth client of type **Web application**. Set its authorized redirect URI to `https://YOUR_ACTUAL_ORIGIN/api/calendar/callback`. For local testing, separately add `http://127.0.0.1:3000/api/calendar/callback`.
-4. Add `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` to the service's secrets. Restart the service after changing configuration.
-5. In Bună, sign in as Snir, open Settings and choose **Connect Google Calendar**. Consent must return to the exact origin configured above. The server verifies the Google identity belongs to Snir before saving an encrypted refresh token.
-6. Sync and confirm the seven existing lesson records. Check the discovered vacations-calendar status. Vacation entries do not remove availability under the agreed rule.
+2. Configure OAuth consent for Snir's `owner@example.com` account. Only Snir authorizes the work calendar; Teacher never needs work access. work administrators may need to permit the requested scopes.
+3. Create a **Web application** OAuth client. Add the verified production URI `https://ACTUAL_PRODUCTION_HOST/api/calendar/callback`. Optionally add `http://127.0.0.1:3000/api/calendar/callback` for local testing.
+4. Store the client ID and secret in Vercel production variables and redeploy. Sign in as Snir, choose **Connect Google Calendar** in Settings, complete consent, then sync.
+5. Confirm both Romanian Lesson and Romanian studies records and the discovered vacations calendar. Own OOO remains available; real meetings block their times.
 
-The app requests `openid`, `email`, `calendar.events`, and `calendar.calendarlist.readonly`. Google Calendar's events scope is broader than lesson-only writes; the server confines its writes to the primary calendar and its own booking operation. Do not copy credentials from Codex or put Google client secrets in Vite environment variables.
+Requested scopes are `openid`, `email`, `calendar.events`, and `calendar.calendarlist.readonly`. The events scope is broader than lesson-only writes, so the server confines writes to its primary-calendar lesson booking operation. Refresh tokens stay encrypted in PostgreSQL; the encryption key remains in Vercel secrets. External testing consent configurations can expire refresh tokens, so confirm the project's publishing state and work policy before relying on continuous use.
 
-Offline OAuth can depend on the consent screen's publishing state and organizational policy. External testing configurations may expire refresh credentials. Confirm the Google project's appropriate publishing setup before relying on continuous use.
+References: [Google web-server OAuth](https://developers.google.com/identity/protocols/oauth2/web-server), [event listing](https://developers.google.com/workspace/calendar/api/v3/reference/events/list), [event creation](https://developers.google.com/workspace/calendar/api/v3/reference/events/insert).
 
-References: [Google web-server OAuth](https://developers.google.com/identity/protocols/oauth2/web-server), [Calendar event listing](https://developers.google.com/workspace/calendar/api/v3/reference/events/list), [Calendar event creation](https://developers.google.com/workspace/calendar/api/v3/reference/events/insert).
+## Verification gates
 
-## Verification before regular use
+- Anonymous requests cannot retrieve learning data; public HTML contains no imported lesson IDs or timestamps.
+- Separate student and teacher sessions share a word and personal connection across reloads and independent server instances.
+- Teacher access cannot manage Google authorization or retrieve work meeting details.
+- Stale edits return conflicts with an exportable pending draft.
+- Cross-instance booking attempts serialize through PostgreSQL. Uncertain Google outcomes retain their request IDs and reconcile before another insert.
+- Failed Google requests prevent booking. After explicit approval of a test booking, confirm exactly one actual calendar event appears and sync handles its later removal.
 
-- An anonymous request to `/api/state` returns 401 and the unauthenticated page contains no lesson snapshot.
-- Snir signs in from one browser and Teacher from another. A newly captured word and connection appear in the other browser, survive a reload and survive a server restart.
-- Teacher cannot open calendar authorization, create invitations, retrieve tokens or see work event names.
-- Overlapping edits produce a conflict with an exportable pending draft.
-- Google sync keeps exact existing times and recognizes both lesson titles.
-- Native OOO and exact owner-organized OOO titles remain available while an overlapping real meeting blocks the affected slot.
-- After explicit approval of a test booking, confirm exactly one event appears on Google and repeating its request does not duplicate it. Delete the test event in Google and sync.
-- A failed Google request prevents booking instead of showing sample availability.
+PGlite tests prove SQL behavior locally. They do not prove the real Neon network, Vercel deployment routing or real Google consent. Those require deployment checks. Browser automation is disabled in Work settings, so authenticated visual checks remain open.
 
-Live Google verification, container execution, authenticated browser checks, and production deployment remain open. The implementation test suite uses calendar fixtures and real local HTTP, not a real Google account.
+## Backup and recovery
 
-## Backups and recovery
+For local PGlite, stop the app server before running bootstrap, backup or migration commands; do not open the same local database from two processes. Production PostgreSQL supports concurrent connections.
 
-Run `npm run backup` on the server to write a consistent SQLite snapshot under `data/backups` or the persistent database directory's `backups` folder. Download those files to a private backup destination. Database backups include personal learning data, password hashes and encrypted Google credentials. Retain the encryption key separately in your password manager; losing it requires reconnecting Google.
+Run `npm run backup` with the intended database environment. It writes a private JSON snapshot under `data/backups` in one repeatable-read transaction. The backup contains personal data, password hashes, hashed sessions and encrypted Google credentials. Retain the encryption key separately. Use the database provider's managed backup and restore tools for production point-in-time recovery; do not describe the JSON export as a tested full restore procedure.
 
-To restore, stop the service, preserve its current database and WAL files, copy a verified backup to `DATABASE_PATH`, keep the same encryption key, and restart. Test restoration against a separate environment before replacing production data. There is no automatic backup schedule in this repository.
-
-Run the bootstrap command in the service shell to recover Snir's account. A fresh teacher invitation to the same email can reset Teacher's password. Claiming a replacement link revokes that account's existing sessions. Invitation links expire after seven days and are one-use bearer secrets.
-
-## Confirmed access details
-
-Teacher will use `set-in-vercel-env-TEACHER_EMAIL`. The local private configuration has this address. Hosting will use an existing account, but the provider and project are still pending. No teacher invitation has been created or sent.
+Run the owner bootstrap against the production database to recover Snir's account. A fresh invitation to Teacher's configured email can reset her password. Claiming a replacement link revokes the account's sessions. Links expire after seven days and are one-use bearer secrets, not independent proof of email ownership.
