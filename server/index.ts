@@ -11,6 +11,7 @@ import { Store, ApiError, digest, type Actor } from "./store.ts";
 import { Calendar, type CalendarConfig } from "./calendar.ts";
 import { authorizeSave } from "./policy.ts";
 export type Config = CalendarConfig & {
+  teacherEmail: string | null;
   databasePath: string;
   port: number;
   production: boolean;
@@ -38,6 +39,9 @@ export function configuration(env = process.env): Config {
       .email()
       .parse(env.OWNER_EMAIL ?? "owner@example.com")
       .toLowerCase(),
+    teacherEmail: env.TEACHER_EMAIL
+      ? z.email().parse(env.TEACHER_EMAIL).toLowerCase()
+      : null,
     googleClientId: env.GOOGLE_CLIENT_ID ?? "",
     googleClientSecret: env.GOOGLE_CLIENT_SECRET ?? "",
     encryptionKey: env.TOKEN_ENCRYPTION_KEY ?? "",
@@ -244,6 +248,16 @@ export function createApplication(config: Config) {
           const input = z
             .object({ email: emailSchema })
             .parse(await body(request));
+          if (!config.teacherEmail)
+            throw new ApiError(
+              503,
+              "Configure Teacher’s email on the server before creating an invitation.",
+            );
+          if (input.email !== config.teacherEmail)
+            throw new ApiError(
+              403,
+              "Invitations are restricted to Teacher’s configured email.",
+            );
           if (input.email === config.ownerEmail)
             throw new ApiError(400, "Use Teacher’s email, not your own.");
           const teacher = z

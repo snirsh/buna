@@ -24,7 +24,7 @@ For frontend development, run `npm start` and `npm run dev` in separate terminal
 
 ## Give Teacher access
 
-Sign in as Snir, open Settings, enter Teacher's exact email, and create a private invitation. Share the link directly with her. Bună does not send an email. Whoever holds an unused claim link can activate its account, so share it privately. Teacher chooses her own password and signs in without a work account. Roles come from the server, and the role preview selector has been removed.
+Sign in as Snir, open Settings, enter Teacher's confirmed email, and create a private invitation. The server permits only the address configured in `TEACHER_EMAIL`. Share the link directly with her. Bună does not send an email. Whoever holds an unused claim link can activate its account, so share it privately. Teacher chooses her own password and signs in without a work account. Roles come from the server, and the role preview selector has been removed.
 
 Teacher can add and check words, set homework and review submitted work. Snir can capture words, record personal connections, practice, draft and submit homework. Both can write lesson notes and request a booking. Teacher accounts cannot access the Google connection controls or tokens.
 

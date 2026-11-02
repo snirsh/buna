@@ -10,11 +10,11 @@ References: [Render Docker](https://render.com/docs/docker), [persistent disks](
 
 1. Connect your hosting account and choose a private source repository or container registry. The existing local Git repository can be uploaded after that destination is chosen.
 2. Create the web service using `render.yaml`, or use any Docker host with HTTPS and a persistent `/data` volume. Set the health check to `/api/health`.
-3. Set `APP_ORIGIN` to the actual HTTPS origin, without a path or trailing slash. Keep `OWNER_EMAIL=owner@example.com`.
+3. Set `APP_ORIGIN` to the actual HTTPS origin, without a path or trailing slash. Keep `OWNER_EMAIL=owner@example.com`. Set `TEACHER_EMAIL=set-in-vercel-env-TEACHER_EMAIL`; invitations to other addresses are rejected by the server.
 4. Generate `TOKEN_ENCRYPTION_KEY` with `node -e "console.log(require('node:crypto').randomBytes(32).toString('base64'))"`. Store it as a secret on the host. Never reuse the local example or commit a real key.
 5. Set the Google credentials described below. The container supplies `PORT=3000`, `NODE_ENV=production` and `DATABASE_PATH=/data/buna.sqlite`.
 6. Deploy, verify `/api/health`, and run `node scripts/bootstrap.ts` in the deployed service shell. Open the resulting private claim link to choose Snir's password.
-7. Connect Google in Settings and sync. Create Teacher's invitation only after her exact email is known. Copy the link to her privately. The app does not send mail.
+7. Connect Google in Settings and sync. Create Teacher's invitation for the confirmed address `set-in-vercel-env-TEACHER_EMAIL`. Copy the link to her privately. The app does not send mail.
 
 The Dockerfile has not been executed on this Mac because Docker is not installed. The same Node server and built frontend are tested locally. Keep a single service instance; SQLite and the booking queue are not designed for horizontal scaling.
 
@@ -53,3 +53,7 @@ Run `npm run backup` on the server to write a consistent SQLite snapshot under `
 To restore, stop the service, preserve its current database and WAL files, copy a verified backup to `DATABASE_PATH`, keep the same encryption key, and restart. Test restoration against a separate environment before replacing production data. There is no automatic backup schedule in this repository.
 
 Run the bootstrap command in the service shell to recover Snir's account. A fresh teacher invitation to the same email can reset Teacher's password. Claiming a replacement link revokes that account's existing sessions. Invitation links expire after seven days and are one-use bearer secrets.
+
+## Confirmed access details
+
+Teacher will use `set-in-vercel-env-TEACHER_EMAIL`. The local private configuration has this address. Hosting will use an existing account, but the provider and project are still pending. No teacher invitation has been created or sent.

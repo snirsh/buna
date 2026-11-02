@@ -14,6 +14,7 @@ function settings(path: string): Config {
   return {
     origin: "http://127.0.0.1",
     ownerEmail: "owner@example.com",
+    teacherEmail: "teacher@example.com",
     googleClientId: "",
     googleClientSecret: "",
     encryptionKey: randomBytes(32).toString("base64"),
@@ -107,6 +108,17 @@ test("real HTTP sessions, single-use invites, shared state, roles, conflicts and
         })
       ).status,
       400,
+    );
+    assert.equal(
+      (
+        await f.call(
+          "/api/invite",
+          "POST",
+          { email: "other@example.com" },
+          student,
+        )
+      ).status,
+      403,
     );
     const invite = await f.call(
       "/api/invite",
