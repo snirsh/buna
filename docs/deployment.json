@@ -17,5 +17,5 @@
     "environment": "production"
   },
   "access": "Buna account required for data; canonical login page available without a Vercel account",
-  "googleOAuth": "In production, unverified personal-use app; owner connected, post-publication reconnection pending"
+  "googleOAuth": "In production, unverified personal-use app; owner reconnected after publishing; live Calendar sync and availability verified"
 }
