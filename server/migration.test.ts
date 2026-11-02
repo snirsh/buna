@@ -110,6 +110,43 @@ test("legacy SQLite migration preserves accounts and learning and refuses to ove
         Date.now() + 600000,
         "unknown",
       );
+    await store.db
+      .prepare(
+        "INSERT INTO lesson_cancellations(id,event_id,actor,actor_name,recipient,body,status,created,email_state) VALUES(?,?,?,?,?,?,?,?,?)",
+      )
+      .run(
+        "b1111111-1111-4111-8111-111111111111",
+        "cancelled-source",
+        "owner@example.com",
+        "Snir",
+        "teacher@example.com",
+        JSON.stringify({
+          request: {
+            requestId: "b1111111-1111-4111-8111-111111111111",
+            lessonId: "google:owner@example.com:cancelled-source",
+            expected: { date: "2030-01-06", start: 840, duration: 60 },
+            note: "Saved cancellation reason",
+          },
+          lesson: {
+            id: "google:owner@example.com:cancelled-source",
+            title: "Romanian Lesson",
+            date: "2030-01-06",
+            start: 840,
+            duration: 60,
+            status: "booked",
+            notes: "Preserved notes",
+            origin: {
+              kind: "google",
+              eventId: "cancelled-source",
+              url: "https://calendar.google.com",
+            },
+          },
+          etag: '"cancel-etag"',
+        }),
+        "cancelled",
+        Date.now(),
+        "unknown",
+      );
     await store.close();
     await assert.rejects(
       execute(process.execPath, [migrate], { env: environment }),
@@ -130,6 +167,8 @@ test("legacy SQLite migration preserves accounts and learning and refuses to ove
     assert.match(text, /reschedule_proposals/);
     assert.match(text, /a1111111-1111-4111-8111-111111111111/);
     assert.match(text, /unknown/);
+    assert.match(text, /lesson_cancellations/);
+    assert.match(text, /Saved cancellation reason/);
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

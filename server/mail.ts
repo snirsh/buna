@@ -31,8 +31,22 @@ export function renderProposalEmail(input: ProposalMail) {
   return { subject, text, html };
 }
 export function gmailRaw(input: ProposalMail, sender: string, id: string) {
-  const mail = renderProposalEmail(input),
-    boundary = `buna-${id}`;
+  return mimeRaw(
+    renderProposalEmail(input),
+    sender,
+    input.recipient,
+    input.proposer,
+    id,
+  );
+}
+function mimeRaw(
+  mail: { subject: string; text: string; html: string },
+  sender: string,
+  recipient: string,
+  replyTo: string,
+  id: string,
+) {
+  const boundary = `buna-${id}`;
   const encodedSubject = Buffer.from(mail.subject).toString("base64");
   const encodePart = (value: string) =>
     Buffer.from(value)
@@ -41,8 +55,8 @@ export function gmailRaw(input: ProposalMail, sender: string, id: string) {
       ?.join("\r\n") ?? "";
   const mime = [
     `From: Buna <${sender}>`,
-    `To: ${input.recipient}`,
-    `Reply-To: ${input.proposer}`,
+    `To: ${recipient}`,
+    `Reply-To: ${replyTo}`,
     `Subject: =?UTF-8?B?${encodedSubject}?=`,
     `Message-ID: <buna-proposal-${id}@${sender.split("@")[1]}>`,
     `Date: ${new Date().toUTCString()}`,
@@ -63,4 +77,33 @@ export function gmailRaw(input: ProposalMail, sender: string, id: string) {
     "",
   ].join("\r\n");
   return Buffer.from(mime).toString("base64url");
+}
+
+export type CancellationMail = {
+  by: string;
+  byName: string;
+  recipient: string;
+  schedule: Schedule;
+  note: string;
+  url: string;
+};
+export function renderCancellationEmail(input: CancellationMail) {
+  const subject = "Your Romanian lesson has been cancelled";
+  const when = scheduleLabel(input.schedule);
+  const text = `${input.byName} cancelled the Romanian lesson.\n\n${when} (Israel time)\n\nCancellation note:\n${input.note}\n\nView your lessons: ${input.url}`;
+  const html = `<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>${subject}</title></head><body style="margin:0;background:#f5f6f7;color:#242b30;font-family:Arial,sans-serif"><table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr><td align="center" style="padding:24px 12px"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:580px;background:#fff;border:1px solid #e0e4e6;border-radius:10px"><tr><td style="padding:24px 28px;background:#f1d044;font-size:32px;font-weight:700">bună.</td></tr><tr><td style="padding:32px 28px"><h1 style="font-size:28px;line-height:1.2;margin:0 0 20px">This lesson is cancelled.</h1><p style="font-size:16px;line-height:1.6">${escape(input.byName)} cancelled the Romanian lesson.</p><p style="font-size:18px;line-height:1.6;font-weight:700;padding:18px 0;border-top:1px solid #e0e4e6;border-bottom:1px solid #e0e4e6">${escape(when)}<br><span style="font-size:14px;font-weight:400;color:#637078">Israel time</span></p><h2 style="font-size:18px;margin:28px 0 12px">Cancellation note</h2><p style="font-size:16px;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word">${escape(input.note)}</p><a href="${escape(input.url)}" style="display:inline-block;margin-top:20px;background:#242b30;color:#fff;text-decoration:none;padding:15px 22px;border-radius:6px;font-size:16px;font-weight:700">Open Lessons</a><p style="font-size:14px;line-height:1.6;color:#637078;margin-top:28px">The note is saved in Bună’s cancellation history. You can reply to this email to contact ${escape(input.byName)}.</p></td></tr></table></td></tr></table></body></html>`;
+  return { subject, text, html };
+}
+export function gmailCancellationRaw(
+  input: CancellationMail,
+  sender: string,
+  id: string,
+) {
+  return mimeRaw(
+    renderCancellationEmail(input),
+    sender,
+    input.recipient,
+    input.by,
+    `cancel-${id}`,
+  );
 }

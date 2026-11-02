@@ -1,0 +1,13 @@
+# Agreed lesson time and cancellation notes
+
+The current lesson's exact interval is agreed time for its rescheduling. Exclude that owner event and subtract only that interval from teacher busy periods. Preserve busy time before/after it, other owner meetings, and normal new-booking conflict checks. The user explicitly accepted existing-time authority on 2 November 2026; this replaces the former conservative self-conflict rule without wider Google permissions.
+
+Cancellation uses Calendar.cancelLesson(actor,{requestId,lessonId,expected,note}), retryCancellation(actor,id), and read-only cancellations(actor). Either participant can cancel an upcoming owner-organized Romanian instance with a required trimmed note, explicit final action and matching displayed schedule. A separate lesson_cancellations ledger holds the original lesson/notes, source ETag, immutable requester/note, outcome and email attempt. Backup/import include it; old backups default empty. Keep cancellations out of upcoming lesson arrays and show history separately. A restored Google event can receive a newly validated cancellation request.
+
+Under bookingLock, claim and commit applying before conditional DELETE with If-Match/sendUpdates=all. Cancellation claims reject applying reschedules; proposing/approval reject applying cancellations. Retry GETs the exact event before another delete. A 404/410 response or a cancelled event/cancelled confirms the intended event is gone without another notification; a changed ETag becomes stale. Unknown outcomes stay applying. Finish removes only that lesson, preserves latest notes in history, and invalidates pending proposals atomically.
+
+After confirmation, separately commit one Gmail note attempt and send to the fixed opposite participant with the requester as Reply-To. Calendar guest notifications and application note emails are distinct; delivery is provider-controlled. Missing or uncertain Gmail does not undo cancellation or lose the note, and attempted/unknown sends never auto-repeat. No real cancellation/email is created during verification.
+
+Architect candidates compared conditional DELETE+ledger against cancelled variants in the shared lesson model with PATCH. Independent judge selected A (25/25) versus B (23/25). Use A's smaller ledger boundary and graft B's protected history, latest notes preservation, distinct delivery states and restored-event handling. Configured aliases unavailable; inherited model roles, no cross-family review claimed. Private working artifacts remain under data/.
+
+References: [Google event deletion](https://developers.google.com/workspace/calendar/api/v3/reference/events/delete), [conditional modifications](https://developers.google.com/workspace/calendar/api/guides/version-resources).

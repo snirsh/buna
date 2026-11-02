@@ -9,6 +9,7 @@ import { z } from "zod";
 import { stateSchema, durationSchema, bookingWindow } from "../src/model.ts";
 import { Store, ApiError, type Actor } from "./store.ts";
 import { Calendar, type CalendarConfig } from "./calendar.ts";
+import { cancelRequestSchema } from "../src/cancellations.ts";
 import { renderProposalEmail } from "./mail.ts";
 import { authorizeSave } from "./policy.ts";
 export type Config = CalendarConfig & {
@@ -364,6 +365,31 @@ export async function createApplication(config: Config) {
             slots: await calendar.slots(input.date, input.duration),
           });
         }
+        if (url.pathname === "/api/cancellations" && method === "GET")
+          return json(response, 200, {
+            cancellations: await calendar.cancellations(actor),
+          });
+        if (url.pathname === "/api/cancellations" && method === "POST")
+          return json(
+            response,
+            200,
+            await calendar.cancelLesson(
+              actor,
+              cancelRequestSchema.parse(await body(request)),
+            ),
+          );
+        const cancellationRoute = /^\/api\/cancellations\/([^/]+)\/retry$/.exec(
+          url.pathname,
+        );
+        if (cancellationRoute && method === "POST")
+          return json(
+            response,
+            200,
+            await calendar.retryCancellation(
+              actor,
+              z.uuid().parse(cancellationRoute[1]),
+            ),
+          );
         if (url.pathname === "/api/proposals" && method === "GET")
           return json(response, 200, {
             proposals: await calendar.proposals(actor),

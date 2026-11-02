@@ -1,0 +1,13 @@
+# Agreed intervals and cancellation verification
+
+2 November 2026. All 49 local tests pass. Tests cover extending an agreed 14:00–15:00 lesson to 15:30, preserving merged teacher busy intervals outside it, retaining other owner meetings, and rejecting invalid or reversed credit timestamps from a separate list response. New bookings get no credit.
+
+Cancellation tests use real HTTP sessions and PGlite with a synthetic Google boundary. They cover required notes, stale displayed times, fixed recipient/Reply-To, same-event conditional deletion, pending proposal invalidation, cancellation/move mutual exclusion, concurrent requests, lost delete responses, local save failure after deletion, cancellation history after sync, and replay after Google restoration. Cancellation and email outcomes are independent; an unknown Gmail attempt is not repeated. The SQLite migration/backup check now exports the cancellation ledger and saved reason. Remote backup restoration and real Google notification delivery were not tested.
+
+The isolated Playwright browser check passed at 1280×900 and 402×874. It follows an overlapping extension through sign-in/review/approval, creates a suggestion, submits a simulated email, opens cancellation, keeps the lesson once, then confirms cancellation with a note and checks history. It also renders the actual cancellation HTML email. External browser requests are blocked and the preview Calendar adapter rejects live Google operations. These are Chrome viewport/email-HTML checks, not an iPhone, iOS Safari, Gmail or Outlook client certification.
+
+Valid captures are under .impeccable/review/cancellation-{form,history,email}-{desktop,mobile}.jpg. Parent inspection corrected missing immediate cancellation feedback; the final flow shows a toast and empty-list guidance. Independent Impeccable finish review returned ship after a finite/ordered interval validation fix and regression test. The documenter found no design-system changes needed. No detector ran because the context launcher was unavailable earlier in the session. Existing yellow/charcoal/Figtree world is preserved, with dark red for the destructive action and Arial fallback in email.
+
+Run npm run preview:teacher, then npm run verify:rescheduling in another terminal. Restart the disposable preview before repeating the full scenario. No actual Calendar event or email was changed by agent verification.
+
+Before deployment, a read-only Google check found all seven Romanian lesson events in the next two-week query belong to the configured owner, so their upcoming instances meet the cancellation ownership rule. A private production backup was saved before deployment. No lesson was modified by this check.

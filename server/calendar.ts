@@ -6,7 +6,13 @@ import {
   scheduleSchema,
   type Proposal,
 } from "../src/proposals.ts";
-import { gmailRaw } from "./mail.ts";
+import {
+  cancelRequestSchema,
+  cancellationSchema,
+  type CancelRequest,
+  type Cancellation,
+} from "../src/cancellations.ts";
+import { gmailCancellationRaw, gmailRaw } from "./mail.ts";
 const proposalBodySchema = z.object({
   request: z.string(),
   title: z.string(),
@@ -28,6 +34,24 @@ const proposalRowSchema = z.object({
   email_state: proposalSchema.shape.email,
 });
 type ProposalRow = z.infer<typeof proposalRowSchema>;
+const cancellationBodySchema = z.object({
+  request: cancelRequestSchema,
+  lesson: stateSchema.shape.lessons.element,
+  etag: z.string(),
+});
+const cancellationRowSchema = z.object({
+  id: z.uuid(),
+  event_id: z.string(),
+  actor: z.email(),
+  actor_name: z.string(),
+  recipient: z.email(),
+  body: z.string(),
+  status: cancellationSchema.shape.status,
+  created: z.coerce.number(),
+  email_state: cancellationSchema.shape.email,
+});
+type CancellationRow = z.infer<typeof cancellationRowSchema>;
+
 import {
   addDays,
   bookingWindow,
@@ -587,10 +611,46 @@ export class Calendar {
   async slots(date: string, duration: Duration, excludeEventId?: string) {
     const start = jerusalemTime(date, 0).toISOString(),
       end = jerusalemTime(addDays(date, 1), 0).toISOString();
-    const [events, teacherBusy] = await Promise.all([
+    const [events, reportedTeacherBusy] = await Promise.all([
       this.events(start, end),
       this.teacherBusy(start, end),
     ]);
+    // The existing lesson is agreed time. Credit only its exact interval, never added time.
+    const original = excludeEventId
+      ? events.find(
+          (event) =>
+            event.id === excludeEventId &&
+            event.status !== "cancelled" &&
+            isLesson(event),
+        )
+      : undefined;
+    const credit = original
+      ? { start: eventTime(original.start), end: eventTime(original.end) }
+      : null;
+    if (
+      credit &&
+      (!Number.isFinite(credit.start) ||
+        !Number.isFinite(credit.end) ||
+        credit.end <= credit.start)
+    )
+      throw new ApiError(
+        503,
+        "Google returned an invalid lesson interval. Availability cannot be verified; try syncing the schedule.",
+      );
+    const teacherBusy = credit
+      ? reportedTeacherBusy.flatMap((interval) => {
+          if (interval.end <= credit.start || interval.start >= credit.end)
+            return [interval];
+          return [
+            ...(interval.start < credit.start
+              ? [{ start: interval.start, end: credit.start }]
+              : []),
+            ...(interval.end > credit.end
+              ? [{ start: credit.end, end: interval.end }]
+              : []),
+          ];
+        })
+      : reportedTeacherBusy;
     const day = new Date(date + "T12:00:00Z").getUTCDay();
     if (day === 5 || day === 6) return [];
     const blockers = events.filter(
@@ -883,7 +943,12 @@ export class Calendar {
     duration: Duration,
   ) {
     this.accountFor(actor);
-    return this.slots(date, duration, await this.lessonSource(lessonId));
+    const eventId = await this.lessonSource(lessonId);
+    const { event } = await this.sourceEvent(eventId);
+    this.validSource(event);
+    if (eventTime(event.start) <= Date.now())
+      throw new ApiError(409, "Only upcoming lessons can be rescheduled.");
+    return this.slots(date, duration, eventId);
   }
   private async proposalRow(actor: Actor, id: string) {
     this.accountFor(actor);
@@ -979,6 +1044,7 @@ export class Calendar {
         return this.proposalView(actor, row);
       }
       const eventId = await this.lessonSource(input.lessonId);
+      await this.requireNoCancellation(eventId);
       const { event } = await this.sourceEvent(eventId),
         original = this.validSource(event);
       const originalStart = eventTime(event.start),
@@ -1091,6 +1157,7 @@ export class Calendar {
             "Only the recipient can approve this proposal.",
           );
         if (row.status !== "pending" || row.expires <= Date.now()) return false;
+        await this.requireNoCancellation(row.event_id);
         const body = proposalBodySchema.parse(JSON.parse(row.body));
         const { event } = await this.sourceEvent(row.event_id);
         if (
@@ -1140,6 +1207,7 @@ export class Calendar {
           409,
           "A calendar update is being confirmed. The recipient must check its outcome before another decision.",
         );
+      await this.requireNoCancellation(row.event_id);
       const { event, token, endpoint } = await this.sourceEvent(row.event_id);
       const targetStart = jerusalemTime(
         body.suggested.date,
@@ -1309,27 +1377,7 @@ export class Calendar {
     });
     if (claim) {
       try {
-        const token = await this.token("mail");
-        const response = await this.fetch(
-          "https://gmail.googleapis.com/gmail/v1/users/me/messages/send",
-          {
-            method: "POST",
-            headers: {
-              Authorization: `Bearer ${token}`,
-              "Content-Type": "application/json",
-            },
-            body: JSON.stringify({
-              raw: gmailRaw(claim, this.config.ownerEmail, id),
-            }),
-          },
-        );
-        if (
-          !response.ok ||
-          !z
-            .object({ id: z.string() })
-            .safeParse(await response.json().catch(() => null)).success
-        )
-          throw new Error("Unconfirmed send");
+        await this.sendEmail(gmailRaw(claim, this.config.ownerEmail, id));
         await this.store.db
           .prepare(
             "UPDATE reschedule_proposals SET email_state='sent' WHERE id=?",
@@ -1344,5 +1392,309 @@ export class Calendar {
       }
     }
     return this.proposal(actor, id);
+  }
+  private async requireNoCancellation(eventId: string) {
+    if (
+      await this.store.db
+        .prepare(
+          "SELECT id FROM lesson_cancellations WHERE event_id=? AND status='applying'",
+        )
+        .get(eventId)
+    )
+      throw new ApiError(
+        409,
+        "A cancellation is being confirmed for this lesson. Check its outcome before changing the time.",
+      );
+  }
+  private async cancellationRow(actor: Actor, id: string) {
+    this.accountFor(actor);
+    const parsed = cancellationRowSchema.safeParse(
+      await this.store.db
+        .prepare("SELECT * FROM lesson_cancellations WHERE id=?")
+        .get(id),
+    );
+    if (
+      !parsed.success ||
+      (parsed.data.actor !== actor.email &&
+        parsed.data.recipient !== actor.email)
+    )
+      throw new ApiError(404, "This cancellation could not be found.");
+    return parsed.data;
+  }
+  private cancellationView(actor: Actor, row: CancellationRow): Cancellation {
+    const body = cancellationBodySchema.parse(JSON.parse(row.body));
+    return {
+      id: row.id,
+      title: body.lesson.title,
+      schedule: {
+        date: body.lesson.date,
+        start: body.lesson.start,
+        duration: body.lesson.duration,
+      },
+      by: row.actor,
+      byName: row.actor_name,
+      note: body.request.note,
+      created: row.created,
+      status: row.status,
+      email: row.email_state,
+      canRetry: row.actor === actor.email && row.status === "applying",
+    };
+  }
+  async cancellations(actor: Actor) {
+    this.accountFor(actor);
+    const rows = await this.store.db
+      .prepare(
+        "SELECT * FROM lesson_cancellations WHERE actor=? OR recipient=? ORDER BY created DESC LIMIT 100",
+      )
+      .all(actor.email, actor.email);
+    return rows.map((row) =>
+      this.cancellationView(actor, cancellationRowSchema.parse(row)),
+    );
+  }
+  async cancelLesson(actor: Actor, input: CancelRequest) {
+    this.accountFor(actor);
+    const recipient =
+      actor.role === "student"
+        ? this.config.teacherEmail
+        : this.config.ownerEmail;
+    if (!recipient)
+      throw new ApiError(
+        503,
+        "Configure both participants before cancelling a lesson.",
+      );
+    await this.store.db.bookingLock(async () => {
+      const existing = await this.store.db
+        .prepare("SELECT * FROM lesson_cancellations WHERE id=?")
+        .get(input.requestId);
+      if (existing) {
+        const row = cancellationRowSchema.parse(existing),
+          body = cancellationBodySchema.parse(JSON.parse(row.body));
+        if (
+          row.actor !== actor.email ||
+          JSON.stringify(body.request) !== JSON.stringify(input)
+        )
+          throw new ApiError(
+            409,
+            "This cancellation request was already used. Retry the original note and lesson.",
+          );
+        return;
+      }
+      const eventId = await this.lessonSource(input.lessonId);
+      await this.requireNoCancellation(eventId);
+      if (
+        await this.store.db
+          .prepare(
+            "SELECT id FROM reschedule_proposals WHERE event_id=? AND status='applying'",
+          )
+          .get(eventId)
+      )
+        throw new ApiError(
+          409,
+          "A lesson change is being confirmed. Check its outcome before cancelling.",
+        );
+      const { event } = await this.sourceEvent(eventId),
+        actual = this.validSource(event);
+      if (jerusalemTime(actual.date, actual.start).getTime() <= Date.now())
+        throw new ApiError(409, "Only upcoming lessons can be cancelled here.");
+      if (
+        actual.date !== input.expected.date ||
+        actual.start !== input.expected.start ||
+        actual.duration !== input.expected.duration
+      )
+        throw new ApiError(
+          409,
+          "The lesson time changed. Sync the schedule and review its current time before cancelling.",
+        );
+      const saved = (await this.store.workspace()).state.lessons.find(
+        (l) => l.id === input.lessonId,
+      );
+      const body = cancellationBodySchema.parse({
+        request: input,
+        lesson: { ...actual, notes: saved?.notes ?? "" },
+        etag: event.etag,
+      });
+      await this.store.db
+        .prepare(
+          "INSERT INTO lesson_cancellations(id,event_id,actor,actor_name,recipient,body,status,created,email_state) VALUES(?,?,?,?,?,?,'applying',?,'unsent')",
+        )
+        .run(
+          input.requestId,
+          eventId,
+          actor.email,
+          actor.name,
+          recipient,
+          JSON.stringify(body),
+          Date.now(),
+        );
+    });
+    return this.retryCancellation(actor, input.requestId);
+  }
+  private async finishCancellation(row: CancellationRow) {
+    const current = await this.store.workspace();
+    const old = current.state.lessons.find(
+      (l) => l.origin.kind === "google" && l.origin.eventId === row.event_id,
+    );
+    const body = cancellationBodySchema.parse(JSON.parse(row.body));
+    if (old) {
+      await this.store.save(
+        {
+          ...current.state,
+          lessons: current.state.lessons.filter((l) => l.id !== old.id),
+        },
+        current.revision,
+      );
+      body.lesson.notes = old.notes;
+    }
+    await this.store.db
+      .prepare(
+        "UPDATE lesson_cancellations SET status='cancelled',body=? WHERE id=?",
+      )
+      .run(JSON.stringify(body), row.id);
+    await this.store.db
+      .prepare(
+        "UPDATE reschedule_proposals SET status='stale' WHERE event_id=? AND status='pending'",
+      )
+      .run(row.event_id);
+  }
+  async retryCancellation(actor: Actor, id: string) {
+    await this.store.db.bookingLock(async () => {
+      const row = await this.cancellationRow(actor, id);
+      if (row.actor !== actor.email)
+        throw new ApiError(
+          403,
+          "Only the person who requested this cancellation can retry it.",
+        );
+      if (row.status !== "applying") return;
+      if (
+        await this.store.db
+          .prepare(
+            "SELECT id FROM reschedule_proposals WHERE event_id=? AND status='applying'",
+          )
+          .get(row.event_id)
+      )
+        throw new ApiError(
+          409,
+          "A lesson change is still being confirmed. Try again after it completes.",
+        );
+      const body = cancellationBodySchema.parse(JSON.parse(row.body)),
+        token = await this.token("owner");
+      const endpoint = `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(this.config.ownerEmail)}/events/${encodeURIComponent(row.event_id)}`;
+      const check = await this.fetch(endpoint, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (check.status === 404 || check.status === 410) {
+        await this.finishCancellation(row);
+        return;
+      }
+      if (!check.ok)
+        throw new ApiError(
+          503,
+          "The cancellation could not be checked. Retry this same cancellation from its history.",
+        );
+      const event = eventSchema.parse(await check.json());
+      if (event.status === "cancelled") {
+        await this.finishCancellation(row);
+        return;
+      }
+      if (event.etag !== body.etag) {
+        await this.store.db
+          .prepare("UPDATE lesson_cancellations SET status='stale' WHERE id=?")
+          .run(id);
+        return;
+      }
+      this.validSource(event);
+      const response = await this.fetch(endpoint + "?sendUpdates=all", {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${token}`, "If-Match": body.etag },
+      });
+      if (response.status === 412) {
+        await this.store.db
+          .prepare("UPDATE lesson_cancellations SET status='stale' WHERE id=?")
+          .run(id);
+        return;
+      }
+      if (!response.ok && response.status !== 404 && response.status !== 410)
+        throw new ApiError(
+          503,
+          "Google did not confirm cancellation. Retry this same cancellation from its history.",
+        );
+      await this.finishCancellation(row);
+    });
+    await this.emailCancellation(actor, id);
+    return {
+      workspace: await this.store.workspace(),
+      cancellation: this.cancellationView(
+        actor,
+        await this.cancellationRow(actor, id),
+      ),
+    };
+  }
+  private async sendEmail(raw: string) {
+    const token = await this.token("mail");
+    const response = await this.fetch(
+      "https://gmail.googleapis.com/gmail/v1/users/me/messages/send",
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ raw }),
+      },
+    );
+    if (
+      !response.ok ||
+      !z
+        .object({ id: z.string() })
+        .safeParse(await response.json().catch(() => null)).success
+    )
+      throw new ApiError(503, "Email submission could not be confirmed.");
+  }
+  private async emailCancellation(actor: Actor, id: string) {
+    const claim = await this.store.db.bookingLock(async () => {
+      const row = await this.cancellationRow(actor, id);
+      if (
+        row.status !== "cancelled" ||
+        row.email_state !== "unsent" ||
+        !(await this.storedRefresh("mail"))
+      )
+        return null;
+      await this.store.db
+        .prepare(
+          "UPDATE lesson_cancellations SET email_state='attempted' WHERE id=?",
+        )
+        .run(id);
+      const body = cancellationBodySchema.parse(JSON.parse(row.body));
+      return {
+        by: row.actor,
+        byName: row.actor_name,
+        recipient: row.recipient,
+        schedule: {
+          date: body.lesson.date,
+          start: body.lesson.start,
+          duration: body.lesson.duration,
+        },
+        note: body.request.note,
+        url: this.config.origin + "/#/lessons",
+      };
+    });
+    if (claim) {
+      try {
+        await this.sendEmail(
+          gmailCancellationRaw(claim, this.config.ownerEmail, id),
+        );
+        await this.store.db
+          .prepare(
+            "UPDATE lesson_cancellations SET email_state='sent' WHERE id=?",
+          )
+          .run(id);
+      } catch {
+        await this.store.db
+          .prepare(
+            "UPDATE lesson_cancellations SET email_state='unknown' WHERE id=?",
+          )
+          .run(id);
+      }
+    }
   }
 }

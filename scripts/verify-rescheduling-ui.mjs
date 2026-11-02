@@ -158,8 +158,68 @@ try {
       { exact: true },
     )
     .waitFor();
+  await page
+    .getByRole("button", { name: "Cancel lesson", exact: true })
+    .click();
+  const cancellationNote =
+    "A work appointment came up. Let’s plan another lesson this week.";
+  await page
+    .getByLabel("Cancellation note", { exact: true })
+    .fill(cancellationNote);
+  await capture("cancellation-form-desktop.jpg", 1280, 900);
+  await capture("cancellation-form-mobile.jpg", 402, 874);
+  await page.getByRole("button", { name: "Keep lesson", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Cancel lesson", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "Cancel lesson and notify", exact: true })
+    .click();
+  const history = page.getByRole("region", {
+    name: "Cancellation history",
+    exact: true,
+  });
+  await history.getByText(cancellationNote, { exact: true }).waitFor();
+  await history
+    .getByText(
+      "The cancellation note was submitted to Google for email delivery.",
+      { exact: true },
+    )
+    .waitFor();
+  assert.equal(
+    await page
+      .getByRole("region", { name: "Your lessons", exact: true })
+      .getByRole("button")
+      .count(),
+    0,
+  );
+  await page
+    .getByText(
+      "Lesson cancelled. Your note is saved in cancellation history.",
+      { exact: true },
+    )
+    .waitFor({ state: "hidden" });
+  await capture("cancellation-history-desktop.jpg", 1280, 900);
+  await capture("cancellation-history-mobile.jpg", 402, 874);
+  const { renderCancellationEmail } = await import("../server/mail.ts");
+  const { cancellationSchema } = await import("../src/cancellations.ts");
+  const records = await (
+    await page.request.get(origin + "/api/cancellations")
+  ).json();
+  const record = cancellationSchema.parse(records.cancellations[0]);
+  const mail = renderCancellationEmail({
+    by: record.by,
+    byName: record.byName,
+    recipient: "learner@example.com",
+    schedule: record.schedule,
+    note: record.note,
+    url: origin + "/#/lessons",
+  });
+  await page.setContent(mail.html);
+  await capture("cancellation-email-desktop.jpg", 1280, 900);
+  await capture("cancellation-email-mobile.jpg", 402, 874);
   console.log(
-    "Verified isolated rescheduling UI: sign-in deep link, review, same-event approval, composer, share URL and simulated email. Captured desktop and 402×874 screenshots. No external requests allowed.",
+    "Verified isolated rescheduling UI: sign-in deep link, review, same-event approval, composer, share URL, cancellation with note/history and simulated emails. Captured desktop and 402×874 screenshots. No external requests allowed.",
   );
 } finally {
   await browser.close();

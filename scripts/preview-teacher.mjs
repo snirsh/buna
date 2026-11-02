@@ -39,7 +39,7 @@ function event(id, summary, start, duration) {
   };
 }
 const events = [
-  event("preview-lesson", "Romanian Lesson", 510, 60),
+  event("preview-lesson", "Romanian Lesson", 840, 60),
   event("preview-meeting", "Example private meeting", 600, 60),
   {
     id: "preview-ooo",
@@ -69,7 +69,17 @@ app.calendar.fetch = async (value, init = {}) => {
               start: jerusalemTime(day, 720).toISOString(),
               end: jerusalemTime(day, 780).toISOString(),
             },
-          ],
+            ...events
+              .filter((item) => item.summary === "Romanian Lesson")
+              .map((item) => ({
+                start: item.start.dateTime,
+                end: item.end.dateTime,
+              })),
+          ].filter(
+            (interval) =>
+              Date.parse(interval.end) > Date.parse(range.timeMin) &&
+              Date.parse(interval.start) < Date.parse(range.timeMax),
+          ),
         },
       },
     });
@@ -91,6 +101,10 @@ app.calendar.fetch = async (value, init = {}) => {
       (item) =>
         item.id === decodeURIComponent(url.pathname.slice(base.length + 1)),
     );
+    if (found && init.method === "DELETE") {
+      events.splice(events.indexOf(found), 1);
+      return new Response(null, { status: 204 });
+    }
     if (found && init.method === "PATCH") {
       const changes = JSON.parse(String(init.body));
       Object.assign(found, changes, { etag: '"updated-preview"' });

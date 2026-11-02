@@ -275,9 +275,8 @@ export function ProposalComposer({
         </label>
       </div>
       <p className="quiet">
-        Sunday–Thursday, 08:00–15:30 Israel time. Times overlapping the current
-        lesson may stay unavailable because Google reports Teacher’s lesson as
-        busy.
+        Sunday–Thursday, 08:00–15:30 Israel time. The current lesson does not
+        block its own change. Any extra time must be free on both calendars.
       </p>
       <div className="time-slots" aria-label="Available suggested times">
         {slots.map((start) => (

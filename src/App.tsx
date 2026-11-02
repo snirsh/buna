@@ -60,6 +60,7 @@ import {
   type Session,
   type Workspace,
 } from "./api";
+import { CancelLesson, CancellationHistory } from "./CancellationControls";
 import { ProposalComposer, ProposalInbox } from "./Rescheduling";
 import { CalendarConnection } from "./CalendarConnection";
 import { SharedSettings } from "./SharedSettings";
@@ -1916,6 +1917,11 @@ function Lessons({
       />
       <div className="lessons-layout">
         <section className="lesson-list" aria-label="Your lessons">
+          {lessons.length === 0 && (
+            <p className="quiet">
+              Your lesson list is empty. Book a lesson when you’re ready.
+            </p>
+          )}
           {[...lessons]
             .sort((a, b) => a.date.localeCompare(b.date) || a.start - b.start)
             .map((lesson) => (
@@ -2004,6 +2010,18 @@ function Lessons({
                               ? "Close suggestion"
                               : "Suggest another time"}
                           </button>
+                          <CancelLesson
+                            notify={notify}
+                            onRefresh={() =>
+                              setProposalRefresh((value) => value + 1)
+                            }
+                            lesson={lesson}
+                            canChange={canChange}
+                            onComplete={(saved) => {
+                              onWorkspace(saved);
+                              setProposalRefresh((value) => value + 1);
+                            }}
+                          />
                           {proposing === lesson.id && (
                             <ProposalComposer
                               lesson={lesson}
@@ -2063,6 +2081,14 @@ function Lessons({
           </p>
         </aside>
       </div>
+      <CancellationHistory
+        refresh={proposalRefresh}
+        canChange={canChange}
+        onComplete={(saved) => {
+          onWorkspace(saved);
+          setProposalRefresh((value) => value + 1);
+        }}
+      />
       {pendingBooking && !booking && (
         <div className="notice">
           <span>

@@ -9,6 +9,7 @@ import { createApplication, type Config } from "./index.ts";
 import { Store, ApiError, digest } from "./store.ts";
 import { Calendar, jerusalemTime } from "./calendar.ts";
 import { stateSchema, createWord } from "../src/model.ts";
+import { cancellationSchema } from "../src/cancellations.ts";
 import { proposalSchema } from "../src/proposals.ts";
 import { signOut } from "../src/api.ts";
 const workspaceSchema = z.object({ state: stateSchema, revision: z.number() });
@@ -1254,7 +1255,7 @@ test("live booking accepts 14:00–15:30 and the last 45-minute slot, while reje
   }
 });
 
-async function rescheduleFixture() {
+async function rescheduleFixture({ start = 600, duration = 60 } = {}) {
   const f = await fixture();
   f.config.googleClientId = "client";
   f.config.googleClientSecret = "secret";
@@ -1269,12 +1270,20 @@ async function rescheduleFixture() {
     summary: "Romanian Lesson",
     description: "Keep this description",
     organizer: { self: true, email: f.config.ownerEmail },
-    start: { dateTime: "2030-01-06T10:00:00+02:00" },
-    end: { dateTime: "2030-01-06T11:00:00+02:00" },
+    start: { dateTime: jerusalemTime("2030-01-06", start).toISOString() },
+    end: {
+      dateTime: jerusalemTime("2030-01-06", start + duration).toISOString(),
+    },
     attendees: [{ email: "other@example.com", responseStatus: "accepted" }],
     extendedProperties: { private: { keep: "preserved", bunaProposalId: "" } },
   };
   let remote = { ...original };
+  let teacherIntervals: { start: string; end: string }[] = [];
+  let deleted = false,
+    deletes = 0,
+    loseDelete = false,
+    deleteStale = false,
+    ownerBlocked = false;
   let patches = 0,
     sends = 0,
     losePatch = false,
@@ -1310,8 +1319,18 @@ async function rescheduleFixture() {
                 end: "2030-01-07T09:00:00+02:00",
               },
             ]
-          : [],
+          : teacherIntervals,
       );
+    if (init.method === "DELETE") {
+      deletes++;
+      assert.equal(new URL(url).searchParams.get("sendUpdates"), "all");
+      assert.equal(new Headers(init.headers).get("If-Match"), remote.etag);
+      if (deleteStale) return new Response(null, { status: 412 });
+      deleted = true;
+      if (loseDelete)
+        throw new ApiError(503, "Simulated lost cancellation response");
+      return new Response(null, { status: 204 });
+    }
     if (init.method === "PATCH") {
       patches++;
       assert.equal(new URL(url).searchParams.get("sendUpdates"), "all");
@@ -1344,8 +1363,24 @@ async function rescheduleFixture() {
       if (losePatch) throw new Error("Lost PATCH response");
       return Response.json(remote);
     }
-    if (url.includes("/events?")) return Response.json({ items: [remote] });
-    return Response.json(remote);
+    if (url.includes("/events?"))
+      return Response.json({
+        items: [
+          ...(deleted ? [] : [remote]),
+          ...(ownerBlocked
+            ? [
+                {
+                  id: "other-owner-meeting",
+                  start: { dateTime: "2030-01-06T14:30:00+02:00" },
+                  end: { dateTime: "2030-01-06T15:00:00+02:00" },
+                },
+              ]
+            : []),
+        ],
+      });
+    return deleted
+      ? new Response(null, { status: 404 })
+      : Response.json(remote);
   };
   const ownerCookie = await f.claim(f.config.ownerEmail, "student"),
     teacherCookie = await f.claim(f.config.teacherEmail ?? "", "teacher");
@@ -1365,6 +1400,39 @@ async function rescheduleFixture() {
     original,
     get remote() {
       return remote;
+    },
+    get teacherIntervals() {
+      return teacherIntervals;
+    },
+    set teacherIntervals(value: { start: string; end: string }[]) {
+      teacherIntervals = value;
+    },
+    get deleted() {
+      return deleted;
+    },
+    set deleted(value: boolean) {
+      deleted = value;
+    },
+    get deletes() {
+      return deletes;
+    },
+    get loseDelete() {
+      return loseDelete;
+    },
+    set loseDelete(value: boolean) {
+      loseDelete = value;
+    },
+    get deleteStale() {
+      return deleteStale;
+    },
+    set deleteStale(value: boolean) {
+      deleteStale = value;
+    },
+    get ownerBlocked() {
+      return ownerBlocked;
+    },
+    set ownerBlocked(value: boolean) {
+      ownerBlocked = value;
     },
     get patches() {
       return patches;
@@ -1398,6 +1466,9 @@ async function rescheduleFixture() {
     },
     set stale(value: boolean) {
       stale = value;
+    },
+    get externalEtag() {
+      return remote.etag;
     },
     set externalEtag(value: string) {
       remote = { ...remote, etag: value };
@@ -1947,6 +2018,530 @@ test("a fresh claimant cannot release another caller's uncertain in-flight Calen
   } finally {
     release();
     await second.close();
+    await f.close();
+  }
+});
+
+test("an agreed 14:00–15:00 lesson can extend to 15:30 without its own teacher busy time blocking it", async () => {
+  const f = await rescheduleFixture({ start: 840, duration: 60 });
+  try {
+    f.teacherIntervals = [
+      { start: "2030-01-06T14:00:00+02:00", end: "2030-01-06T15:00:00+02:00" },
+    ];
+    const actor = {
+      name: "Snir",
+      role: "student",
+      email: f.config.ownerEmail,
+    } satisfies Parameters<Calendar["rescheduleSlots"]>[0];
+    assert.equal(
+      (await f.app.calendar.slots("2030-01-06", 90)).includes(840),
+      false,
+      "Normal new booking must still see the lesson as busy",
+    );
+    assert.equal(
+      (
+        await f.app.calendar.rescheduleSlots(
+          actor,
+          f.lesson.id,
+          "2030-01-06",
+          90,
+        )
+      ).includes(840),
+      true,
+    );
+    f.teacherIntervals = [
+      { start: "2030-01-06T13:30:00+02:00", end: "2030-01-06T15:15:00+02:00" },
+    ];
+    assert.equal(
+      (
+        await f.app.calendar.rescheduleSlots(
+          actor,
+          f.lesson.id,
+          "2030-01-06",
+          90,
+        )
+      ).includes(840),
+      false,
+      "Merged busy time beyond the original end must still block the extension",
+    );
+    f.teacherIntervals = [
+      { start: "2030-01-06T14:00:00+02:00", end: "2030-01-06T15:00:00+02:00" },
+    ];
+    const input = {
+      ...f.proposalInput,
+      date: "2030-01-06",
+      start: 840,
+      duration: 90,
+    };
+    const p = proposalSchema.parse(
+      await (
+        await f.call("/api/proposals", "POST", input, f.ownerCookie)
+      ).json(),
+    );
+    assert.equal(
+      (
+        await f.call(
+          `/api/proposals/${p.id}/decision`,
+          "POST",
+          { action: "accept" },
+          f.teacherCookie,
+        )
+      ).status,
+      200,
+    );
+    assert.equal(f.patches, 1);
+    assert.equal(f.remote.start.dateTime, "2030-01-06T12:00:00.000Z");
+    assert.equal(f.remote.end.dateTime, "2030-01-06T13:30:00.000Z");
+  } finally {
+    await f.close();
+  }
+});
+
+const cancellationResultSchema = z.object({
+  workspace: workspaceSchema,
+  cancellation: cancellationSchema,
+});
+function cancellationInput(f: Awaited<ReturnType<typeof rescheduleFixture>>) {
+  return {
+    requestId: randomUUID(),
+    lessonId: f.lesson.id,
+    expected: {
+      date: f.lesson.date,
+      start: f.lesson.start,
+      duration: f.lesson.duration,
+    },
+    note: "I need to move a work commitment. Let's find another time.",
+  };
+}
+test("cancelling requires a note and a current schedule, removes only the source, and retains the note after sync", async () => {
+  const f = await rescheduleFixture();
+  try {
+    const input = cancellationInput(f);
+    assert.equal(
+      (await f.call("/api/cancellations", "POST", input)).status,
+      401,
+    );
+    assert.equal(
+      (
+        await f.call(
+          "/api/cancellations",
+          "POST",
+          { ...input, note: "   " },
+          f.ownerCookie,
+        )
+      ).status,
+      400,
+    );
+    assert.equal(
+      (
+        await f.call(
+          "/api/cancellations",
+          "POST",
+          { ...input, expected: { ...input.expected, start: 480 } },
+          f.ownerCookie,
+        )
+      ).status,
+      409,
+    );
+    assert.equal(f.deletes, 0);
+    await f.app.store.setSecret(
+      `google-mail-refresh:${f.config.ownerEmail}`,
+      f.app.calendar.encrypt("mail-refresh"),
+    );
+    const proposal = proposalSchema.parse(
+      await (
+        await f.call("/api/proposals", "POST", f.proposalInput, f.ownerCookie)
+      ).json(),
+    );
+    const result = await f.call(
+      "/api/cancellations",
+      "POST",
+      input,
+      f.ownerCookie,
+    );
+    assert.equal(result.status, 200);
+    const saved = cancellationResultSchema.parse(await result.json());
+    assert.equal(saved.cancellation.status, "cancelled");
+    assert.equal(saved.cancellation.note, input.note);
+    assert.equal(saved.cancellation.email, "sent");
+    assert.equal(saved.workspace.state.lessons.length, 0);
+    assert.equal(f.deletes, 1);
+    assert.equal(f.sends, 1);
+    assert.equal(
+      proposalSchema.parse(
+        await (
+          await f.call(
+            `/api/proposals/${proposal.id}`,
+            "GET",
+            undefined,
+            f.teacherCookie,
+          )
+        ).json(),
+      ).status,
+      "stale",
+    );
+    const mime = Buffer.from(f.rawMail, "base64url").toString();
+    assert.ok(mime.includes(`To: ${f.config.teacherEmail}`));
+    const htmlPart =
+      mime
+        .split("Content-Type: text/html; charset=UTF-8")[1]
+        ?.split("\r\n\r\n")[1]
+        ?.split("\r\n--")[0] ?? "";
+    const html = Buffer.from(
+      htmlPart.replaceAll("\r\n", ""),
+      "base64",
+    ).toString();
+    assert.ok(html.includes("work commitment"));
+    await f.app.calendar.sync();
+    const history = z
+      .object({ cancellations: z.array(cancellationSchema) })
+      .parse(
+        await (
+          await f.call("/api/cancellations", "GET", undefined, f.teacherCookie)
+        ).json(),
+      );
+    assert.equal(history.cancellations[0]?.note, input.note);
+    assert.equal(
+      (await f.call("/api/cancellations", "POST", input, f.ownerCookie)).status,
+      200,
+    );
+    assert.equal(f.deletes, 1);
+    assert.equal(f.sends, 1);
+    assert.equal(
+      (
+        await f.call(
+          "/api/cancellations",
+          "POST",
+          { ...input, note: "Different reason" },
+          f.ownerCookie,
+        )
+      ).status,
+      409,
+    );
+    assert.equal(
+      (
+        await f.call(
+          `/api/cancellations/${input.requestId}/retry`,
+          "POST",
+          {},
+          f.teacherCookie,
+        )
+      ).status,
+      403,
+    );
+    const row = z
+      .object({ body: z.string() })
+      .parse(
+        await f.app.store.db
+          .prepare("SELECT body FROM lesson_cancellations WHERE id=?")
+          .get(input.requestId),
+      );
+    assert.ok(row.body.includes("Keep my lesson notes"));
+  } finally {
+    await f.close();
+  }
+});
+test("a lost cancellation response recovers after sync without deleting or emailing twice", async () => {
+  const f = await rescheduleFixture();
+  try {
+    const input = cancellationInput(f);
+    f.loseDelete = true;
+    await f.app.store.setSecret(
+      `google-mail-refresh:${f.config.ownerEmail}`,
+      f.app.calendar.encrypt("mail-refresh"),
+    );
+    assert.equal(
+      (await f.call("/api/cancellations", "POST", input, f.teacherCookie))
+        .status,
+      503,
+    );
+    assert.equal(f.deletes, 1);
+    assert.equal(f.sends, 0);
+    const pending = z
+      .object({ cancellations: z.array(cancellationSchema) })
+      .parse(
+        await (
+          await f.call("/api/cancellations", "GET", undefined, f.teacherCookie)
+        ).json(),
+      );
+    assert.equal(pending.cancellations[0]?.status, "applying");
+    assert.equal(
+      (await f.call("/api/proposals", "POST", f.proposalInput, f.ownerCookie))
+        .status,
+      409,
+    );
+    await f.app.calendar.sync();
+    const result = await f.call(
+      `/api/cancellations/${input.requestId}/retry`,
+      "POST",
+      {},
+      f.teacherCookie,
+    );
+    assert.equal(result.status, 200);
+    assert.equal(
+      cancellationResultSchema.parse(await result.json()).cancellation.status,
+      "cancelled",
+    );
+    assert.equal(f.deletes, 1);
+    assert.equal(f.sends, 1);
+    assert.ok(
+      Buffer.from(f.rawMail, "base64url")
+        .toString()
+        .includes(`To: ${f.config.ownerEmail}`),
+    );
+  } finally {
+    await f.close();
+  }
+});
+test("a pending cancellation prevents approval and a pending Google move prevents cancellation", async () => {
+  const f = await rescheduleFixture();
+  try {
+    const p = proposalSchema.parse(
+      await (
+        await f.call("/api/proposals", "POST", f.proposalInput, f.ownerCookie)
+      ).json(),
+    );
+    f.loseDelete = true;
+    const input = cancellationInput(f);
+    assert.equal(
+      (await f.call("/api/cancellations", "POST", input, f.ownerCookie)).status,
+      503,
+    );
+    assert.equal(
+      (
+        await f.call(
+          `/api/proposals/${p.id}/decision`,
+          "POST",
+          { action: "accept" },
+          f.teacherCookie,
+        )
+      ).status,
+      409,
+    );
+    assert.equal(f.patches, 0);
+  } finally {
+    await f.close();
+  }
+  const g = await rescheduleFixture();
+  try {
+    const p = proposalSchema.parse(
+      await (
+        await g.call("/api/proposals", "POST", g.proposalInput, g.ownerCookie)
+      ).json(),
+    );
+    g.losePatch = true;
+    assert.equal(
+      (
+        await g.call(
+          `/api/proposals/${p.id}/decision`,
+          "POST",
+          { action: "accept" },
+          g.teacherCookie,
+        )
+      ).status,
+      503,
+    );
+    assert.equal(
+      (
+        await g.call(
+          "/api/cancellations",
+          "POST",
+          cancellationInput(g),
+          g.ownerCookie,
+        )
+      ).status,
+      409,
+    );
+    assert.equal(g.deletes, 0);
+  } finally {
+    await g.close();
+  }
+});
+test("stale cancellation versions keep the event, and email failure does not undo a confirmed cancellation", async () => {
+  const f = await rescheduleFixture();
+  try {
+    const input = cancellationInput(f);
+    f.deleteStale = true;
+    const stale = await f.call(
+      "/api/cancellations",
+      "POST",
+      input,
+      f.ownerCookie,
+    );
+    assert.equal(
+      cancellationResultSchema.parse(await stale.json()).cancellation.status,
+      "stale",
+    );
+    assert.equal((await f.app.store.workspace()).state.lessons.length, 1);
+    f.deleteStale = false;
+    f.loseMail = true;
+    await f.app.store.setSecret(
+      `google-mail-refresh:${f.config.ownerEmail}`,
+      f.app.calendar.encrypt("mail-refresh"),
+    );
+    const second = { ...input, requestId: randomUUID() };
+    const cancelled = await f.call(
+      "/api/cancellations",
+      "POST",
+      second,
+      f.ownerCookie,
+    );
+    const result = cancellationResultSchema.parse(await cancelled.json());
+    assert.equal(result.cancellation.status, "cancelled");
+    assert.equal(result.cancellation.email, "unknown");
+    assert.equal(result.workspace.state.lessons.length, 0);
+    await f.call("/api/cancellations", "POST", second, f.ownerCookie);
+    assert.equal(f.sends, 1);
+  } finally {
+    await f.close();
+  }
+});
+test("independent cancellation callers converge on one Google delete and one note email", async () => {
+  const f = await rescheduleFixture(),
+    second = await Store.open(f.config.databasePath);
+  try {
+    await f.app.store.setSecret(
+      `google-mail-refresh:${f.config.ownerEmail}`,
+      f.app.calendar.encrypt("mail-refresh"),
+    );
+    const other = new Calendar(second, f.config);
+    other.fetch = f.app.calendar.fetch;
+    const actor = {
+      name: "Snir",
+      role: "student",
+      email: f.config.ownerEmail,
+    } satisfies Parameters<Calendar["cancelLesson"]>[0];
+    const input = cancellationInput(f);
+    const results = await Promise.all([
+      f.app.calendar.cancelLesson(actor, input),
+      other.cancelLesson(actor, input),
+    ]);
+    assert.equal(
+      results.every((result) => result.cancellation.status === "cancelled"),
+      true,
+    );
+    assert.equal(f.deletes, 1);
+    assert.equal(f.sends, 1);
+  } finally {
+    await second.close();
+    await f.close();
+  }
+});
+
+test("invalid original timestamps from the list response cannot erase teacher conflicts", async () => {
+  const f = await rescheduleFixture({ start: 840, duration: 60 });
+  try {
+    const actor = {
+      name: "Snir",
+      role: "student",
+      email: f.config.ownerEmail,
+    } satisfies Parameters<Calendar["rescheduleSlots"]>[0];
+    const realFetch = f.app.calendar.fetch;
+    f.teacherIntervals = [
+      { start: "2030-01-06T15:00:00+02:00", end: "2030-01-06T15:30:00+02:00" },
+    ];
+    for (const [start, end] of [
+      ["invalid", "2030-01-06T15:00:00+02:00"],
+      ["2030-01-06T14:00:00+02:00", "2030-01-06T13:00:00+02:00"],
+    ]) {
+      f.app.calendar.fetch = async (url, init = {}) =>
+        url.includes("/events?")
+          ? Response.json({
+              items: [
+                {
+                  ...f.original,
+                  start: { dateTime: start },
+                  end: { dateTime: end },
+                },
+              ],
+            })
+          : realFetch(url, init);
+      await assert.rejects(
+        f.app.calendar.rescheduleSlots(actor, f.lesson.id, "2030-01-06", 90),
+        (error) => error instanceof ApiError && error.status === 503,
+      );
+    }
+  } finally {
+    await f.close();
+  }
+});
+test("a local save failure after Google cancellation recovers without repeating deletion", async () => {
+  const f = await rescheduleFixture();
+  try {
+    const input = cancellationInput(f),
+      save = f.app.store.save.bind(f.app.store);
+    f.app.store.save = async () => {
+      throw new Error("Local persistence failed");
+    };
+    assert.equal(
+      (await f.call("/api/cancellations", "POST", input, f.ownerCookie)).status,
+      500,
+    );
+    assert.equal(f.deletes, 1);
+    assert.equal(f.sends, 0);
+    f.app.store.save = save;
+    const result = await f.call(
+      `/api/cancellations/${input.requestId}/retry`,
+      "POST",
+      {},
+      f.ownerCookie,
+    );
+    assert.equal(result.status, 200);
+    const saved = cancellationResultSchema.parse(await result.json());
+    assert.equal(saved.cancellation.status, "cancelled");
+    assert.equal(saved.cancellation.note, input.note);
+    assert.equal(saved.workspace.state.lessons.length, 0);
+    assert.equal(f.deletes, 1);
+  } finally {
+    await f.close();
+  }
+});
+test("a restored Google event remains active after replaying its old cancellation, and a fresh request may cancel it", async () => {
+  const f = await rescheduleFixture();
+  try {
+    const input = cancellationInput(f);
+    assert.equal(
+      (await f.call("/api/cancellations", "POST", input, f.ownerCookie)).status,
+      200,
+    );
+    f.deleted = false;
+    f.externalEtag = '"restored"';
+    await f.app.calendar.sync();
+    const replay = await f.call(
+      "/api/cancellations",
+      "POST",
+      input,
+      f.ownerCookie,
+    );
+    assert.equal(
+      cancellationResultSchema.parse(await replay.json()).workspace.state
+        .lessons.length,
+      1,
+    );
+    assert.equal(f.deletes, 1);
+    assert.equal(
+      (
+        await f.call(
+          "/api/cancellations",
+          "POST",
+          { ...input, requestId: randomUUID() },
+          f.ownerCookie,
+        )
+      ).status,
+      200,
+    );
+    assert.equal(f.deletes, 2);
+    assert.equal(
+      (
+        await f.app.calendar.cancellations({
+          name: "Snir",
+          role: "student",
+          email: f.config.ownerEmail,
+        })
+      ).length,
+      2,
+    );
+  } finally {
     await f.close();
   }
 });

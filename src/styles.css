@@ -2537,3 +2537,72 @@
 .proposal-times dt {
   width: auto;
 }
+
+.cancel-lesson {
+  margin: 20px 0;
+}
+.cancel-link {
+  color: #963e3a;
+}
+.cancel-form {
+  padding: 24px 0;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+.cancel-form p {
+  margin: 14px 0;
+  max-width: 70ch;
+}
+.cancel-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-weight: 600;
+  margin-top: 20px;
+}
+.button-danger {
+  background: #963e3a;
+  color: #fff;
+  border: 1px solid #963e3a;
+}
+.button-danger:hover:not(:disabled) {
+  background: #7b302d;
+}
+.cancellation-history {
+  margin: 32px 0;
+}
+.cancellation-history h2 {
+  margin-bottom: 16px;
+}
+.cancellation-history article {
+  border-top: 1px solid var(--line);
+  padding: 24px 0;
+}
+.cancellation-summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 16px;
+}
+.cancellation-summary h3 {
+  font-size: 18px;
+}
+.cancellation-summary > span {
+  color: var(--muted);
+  font-size: 14px;
+}
+.cancellation-history p {
+  margin: 10px 0;
+  max-width: 70ch;
+}
+.cancellation-note {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 540px) {
+  .cancellation-summary {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 8px;
+  }
+}
