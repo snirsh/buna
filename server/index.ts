@@ -6,7 +6,7 @@ import {
 import { readFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 import { z } from "zod";
-import { stateSchema, durationSchema } from "../src/model.ts";
+import { stateSchema, durationSchema, bookingWindow } from "../src/model.ts";
 import { Store, ApiError, type Actor } from "./store.ts";
 import { Calendar, type CalendarConfig } from "./calendar.ts";
 import { authorizeSave } from "./policy.ts";
@@ -79,7 +79,11 @@ const saveSchema = z.object({
 });
 const bookingSchema = z.object({
   date: z.iso.date(),
-  start: z.number().int().min(480).max(825),
+  start: z
+    .number()
+    .int()
+    .min(bookingWindow.start)
+    .max(bookingWindow.end - 45),
   duration: durationSchema,
   requestId: z.uuid(),
 });

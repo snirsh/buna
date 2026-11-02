@@ -54,7 +54,7 @@ export function CalendarConnection({ role }: { role: "student" | "teacher" }) {
           </>
         )}
         <p className="quiet">
-          Sunday–Thursday, 08:00–14:30 Israel time. Your choice of 45, 60 or 90
+          Sunday–Thursday, 08:00–15:30 Israel time. Your choice of 45, 60 or 90
           minutes. Snir’s OOO stays available.
         </p>
         {role === "teacher" && (

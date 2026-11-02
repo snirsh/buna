@@ -1173,3 +1173,81 @@ test("teacher OAuth binds consent to her session and verified email without chan
     await f.close();
   }
 });
+
+test("live booking accepts 14:00–15:30 and the last 45-minute slot, while rejecting lessons beyond 15:30", async () => {
+  const f = await fixture();
+  try {
+    f.config.googleClientId = "client";
+    f.config.googleClientSecret = "secret";
+    await f.app.store.setSecret(
+      "google-refresh",
+      f.app.calendar.encrypt("owner-refresh"),
+    );
+    await seedTeacher(f);
+    let posts = 0;
+    f.app.calendar.fetch = async (url, init = {}) => {
+      if (url.includes("/token"))
+        return Response.json({ access_token: "test-access" });
+      if (url.endsWith("/freeBusy"))
+        return freeBusyResponse(f.config.teacherEmail ?? "", init);
+      if (init.method === "POST") {
+        posts++;
+        return Response.json(JSON.parse(String(init.body)));
+      }
+      if (url.includes("/events?")) return Response.json({ items: [] });
+      return new Response(null, { status: 404 });
+    };
+    const teacher = await f.claim("teacher@example.com", "teacher");
+    const slots = await f.app.calendar.slots("2030-01-06", 90);
+    assert.equal(slots.includes(840), true);
+    assert.equal(slots.includes(855), false);
+    const booking = await f.call(
+      "/api/bookings",
+      "POST",
+      { date: "2030-01-06", start: 840, duration: 90, requestId: randomUUID() },
+      teacher,
+    );
+    assert.equal(booking.status, 201);
+    const workspace = workspaceSchema.parse(await booking.json());
+    assert.ok(
+      workspace.state.lessons.some(
+        (l) => l.date === "2030-01-06" && l.start === 840 && l.duration === 90,
+      ),
+    );
+    assert.equal(
+      (
+        await f.call(
+          "/api/bookings",
+          "POST",
+          {
+            date: "2030-01-07",
+            start: 885,
+            duration: 45,
+            requestId: randomUUID(),
+          },
+          teacher,
+        )
+      ).status,
+      201,
+    );
+    assert.equal(
+      (
+        await f.call(
+          "/api/bookings",
+          "POST",
+          {
+            date: "2030-01-08",
+            start: 855,
+            duration: 90,
+            requestId: randomUUID(),
+          },
+          teacher,
+        )
+      ).status,
+      409,
+    );
+    assert.equal(posts, 2);
+  } finally {
+    await f.close();
+  }
+});

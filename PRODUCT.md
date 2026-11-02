@@ -18,7 +18,7 @@ The teacher and student layouts have been checked in Chromium at an iPhone 17 Pr
 
 ## Scheduling
 
-Aim for four or five lessons a week. Offer new bookings Sunday through Thursday, 08:00 to 14:30, in Asia/Jerusalem, with 45, 60 or 90 minute durations and 15-minute start increments. Existing calendar lessons retain their actual times even outside those preferences.
+Aim for four or five lessons a week. Offer new bookings Sunday through Thursday, 08:00 to 15:30, in Asia/Jerusalem, with 45, 60 or 90 minute durations and 15-minute start increments. Existing calendar lessons retain their actual times even outside those preferences.
 
 The work calendar belongs to owner@example.com. Native OOO and exact owner-organized OOO titles stay available. Actual meetings block their times. The VACATIONS_CALENDAR_TITLE calendar is discovered through the owner's authorized calendar list. Its vacation entries do not block because Snir allows his own OOO and colleagues' vacations are irrelevant.
 

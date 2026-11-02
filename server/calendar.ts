@@ -2,6 +2,7 @@ import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { z } from "zod";
 import {
   addDays,
+  bookingWindow,
   durationSchema,
   stateSchema,
   type Duration,
@@ -529,7 +530,11 @@ export class Calendar {
         !e.attendees?.some((a) => a.self && a.responseStatus === "declined"),
     );
     const slots: number[] = [];
-    for (let minute = 480; minute + duration <= 870; minute += 15) {
+    for (
+      let minute = bookingWindow.start;
+      minute + duration <= bookingWindow.end;
+      minute += bookingWindow.step
+    ) {
       const from = jerusalemTime(date, minute).getTime(),
         to = from + duration * 60000;
       if (from <= Date.now()) continue;

@@ -728,7 +728,7 @@ export default function App({
                   </div>
                   <div className="week-caption">
                     <span className="small-dot" />
-                    New bookings: Sun–Thu · 08:00–14:30
+                    New bookings: Sun–Thu · 08:00–15:30
                   </div>
                 </section>
               </div>
@@ -2007,7 +2007,7 @@ function Lessons({
           <p>
             Sunday–Thursday
             <br />
-            New bookings: 08:00–14:30, Israel time
+            New bookings: 08:00–15:30, Israel time
           </p>
           <p>Choose 45, 60, or 90 minutes. Offered times fit both calendars.</p>
           <div className="schedule-rule">
@@ -2046,7 +2046,7 @@ function Lessons({
             <div>
               <h2 id="booking-title">Find your next lesson time</h2>
               <p className="quiet">
-                Live availability · Israel time · Every lesson finishes by 14:30
+                Live availability · Israel time · Every lesson finishes by 15:30
               </p>
             </div>
             <button
@@ -2222,7 +2222,7 @@ function Settings({ state }: { state: AppState; role: Role }) {
             </div>
             <div>
               <dt>Hours</dt>
-              <dd>08:00–14:30</dd>
+              <dd>08:00–15:30</dd>
             </div>
             <div>
               <dt>Lesson lengths</dt>

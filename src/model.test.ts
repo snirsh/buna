@@ -33,14 +33,14 @@ test("a colleague vacation does not remove lesson availability", () => {
   );
 });
 
-test("each allowed duration finishes by 14:30", () => {
+test("each allowed duration finishes by 15:30", () => {
   assert.equal(
     formatTime(
       availableSlots({ date: "2026-11-04", duration: 45, lessons: [] }).at(
         -1,
       ) ?? 0,
     ),
-    "13:45",
+    "14:45",
   );
   assert.equal(
     formatTime(
@@ -48,7 +48,7 @@ test("each allowed duration finishes by 14:30", () => {
         -1,
       ) ?? 0,
     ),
-    "13:30",
+    "14:30",
   );
   assert.equal(
     formatTime(
@@ -56,7 +56,7 @@ test("each allowed duration finishes by 14:30", () => {
         -1,
       ) ?? 0,
     ),
-    "13:00",
+    "14:00",
   );
 });
 

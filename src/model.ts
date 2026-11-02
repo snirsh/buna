@@ -8,6 +8,7 @@ export function todayInIsrael(now = new Date()): string {
     day: "2-digit",
   }).format(now);
 }
+export const bookingWindow = { start: 480, end: 930, step: 15 };
 export const TODAY = todayInIsrael();
 export const wordId = z.string().min(1).brand<"WordId">();
 export const taskId = z.string().min(1).brand<"TaskId">();
@@ -293,9 +294,12 @@ export function availableSlots({
     ),
     ...lessons.filter((lesson) => lesson.date === date),
   ];
-  return Array.from({ length: 27 }, (_, index) => 480 + index * 15).filter(
+  return Array.from(
+    { length: (bookingWindow.end - bookingWindow.start) / bookingWindow.step },
+    (_, index) => bookingWindow.start + index * bookingWindow.step,
+  ).filter(
     (start) =>
-      start + duration <= 870 &&
+      start + duration <= bookingWindow.end &&
       !blockers.some((block) => overlaps({ start, duration }, block)),
   );
 }
