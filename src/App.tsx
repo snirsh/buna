@@ -787,6 +787,7 @@ export default function App({
           <span>
             Shared learning space <span aria-hidden="true">·</span> Israel time
           </span>
+          <a href="/privacy.html">Privacy and your data</a>
         </footer>
       </main>
       {toast && (

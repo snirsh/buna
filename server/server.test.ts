@@ -109,6 +109,26 @@ test("the frontend sign-out action revokes the real session and clears its cooki
   }
 });
 
+test("public privacy information is readable without exposing the workspace", async () => {
+  const f = await fixture();
+  try {
+    const privacy = await f.call("/privacy.html");
+    assert.equal(privacy.status, 200);
+    assert.match(privacy.headers.get("content-type") ?? "", /text\/html/);
+    assert.match(await privacy.text(), /Revoke access, export, or delete data/);
+    assert.match(
+      await (await f.call("/about.html")).text(),
+      /Romanian, together/,
+    );
+    assert.equal((await f.call("/information.css")).status, 200);
+    assert.equal((await f.call("/figtree-400.woff2")).status, 200);
+    assert.equal((await f.call("/api/state")).status, 401);
+    assert.equal((await f.call("/private-file.txt")).status, 404);
+  } finally {
+    await f.close();
+  }
+});
+
 test("real HTTP sessions, single-use invites, shared state, roles, conflicts and persistence", async () => {
   const f = await fixture();
   try {

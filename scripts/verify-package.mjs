@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
-const html = await readFile("dist/index.html", "utf8");
+import { readFile, readdir } from "node:fs/promises";
+const pages = (await readdir("dist")).filter((file) => file.endsWith(".html"));
+const html = (
+  await Promise.all(pages.map((file) => readFile(`dist/${file}`, "utf8")))
+).join("\n");
 const seed = JSON.parse(await readFile("server/calendar-lessons.json", "utf8"));
 for (const event of seed.events) {
   assert.equal(

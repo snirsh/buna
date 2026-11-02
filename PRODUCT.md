@@ -1,6 +1,6 @@
 # Bună product contract
 
-Bună is a private Romanian learning space for Snir and Teacher. The application now includes an authenticated Node server and PostgreSQL storage. Production hosting is live at https://buna-chi.vercel.app. Real Google authorization remains pending.
+Bună is a private Romanian learning space for Snir and Teacher. The application now includes an authenticated Node server and PostgreSQL storage. Production hosting is live at https://buna-chi.vercel.app. On 2 November 2026, live Google Calendar consent and access were verified for the primary calendar and the configured vacations calendar, and seven lessons synced successfully. Google OAuth production publishing remains pending.
 
 ## Learning
 
@@ -18,8 +18,8 @@ Teacher sees lessons and available slots without work meeting details or Google 
 
 ## Access and data
 
-Only an operator-created owner account and an invited teacher can sign in. One-use claim links are private bearer credentials, not independent proof of email ownership. Teacher does not need a work account. The app starts with the seven imported calendar lessons and empty learning lists. Import a JSON export to transfer personal data from the original prototype. Personal browser data stays on its original origin until explicitly imported.
+Only an operator-created owner account and an invited teacher can sign in. One-use claim links are private bearer credentials, not independent proof of email ownership. Teacher does not need a work account. Seven calendar lessons were synced on 2 November 2026; the learning lists initially start empty. Import a JSON export to transfer personal data from the original prototype. Personal browser data stays on its original origin until explicitly imported.
 
 ## Remaining setup
 
-Teacher’s confirmed email is set-in-vercel-env-TEACHER_EMAIL. The Vercel deployment and Neon database are provisioned, and private account setup links are ready. Register the Google OAuth client and complete Snir’s consent to enable live calendar booking. The private GitHub repository is snirsh/buna. Vercel is selected for hosting, with PostgreSQL for durable shared data and cross-instance booking locks. Vercel authorization and production provisioning are complete. See docs/DEPLOYMENT.md for current evidence and setup steps.
+Teacher’s confirmed email is set-in-vercel-env-TEACHER_EMAIL. The Vercel deployment and Neon database are provisioned. A teacher invitation exists, but account claiming has not been verified. Snir has completed live Google consent; Google OAuth production publishing remains pending. Public about and privacy pages are being deployed at /about.html and /privacy.html. The private GitHub repository is snirsh/buna. Vercel hosts the application, with PostgreSQL for durable shared data and cross-instance booking locks. Vercel authorization and production provisioning are complete. See docs/DEPLOYMENT.md for deployment instructions.

@@ -105,6 +105,12 @@ export function SharedSettings({
     <section className="shared-settings settings-section">
       <h2>Your shared connection</h2>
       <p>
+        Calendar access imports lessons, checks meetings, and creates requested
+        lesson bookings. Teacher sees lessons and available times. Read our{" "}
+        <a href="/privacy.html">privacy notice</a> for data access and deletion
+        choices.
+      </p>
+      <p>
         {status
           ? status.connected
             ? "Google Calendar is connected. Lesson availability is checked on the server."

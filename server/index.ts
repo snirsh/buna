@@ -351,6 +351,25 @@ export async function createApplication(config: Config) {
       }
       if (method !== "GET" && method !== "HEAD")
         throw new ApiError(405, "Method not allowed.");
+      const publicFile = new Map([
+        ["/about.html", ["about.html", "text/html; charset=utf-8"]],
+        ["/privacy.html", ["privacy.html", "text/html; charset=utf-8"]],
+        ["/information.css", ["information.css", "text/css; charset=utf-8"]],
+        ["/figtree-400.woff2", ["figtree-400.woff2", "font/woff2"]],
+        ["/figtree-600.woff2", ["figtree-600.woff2", "font/woff2"]],
+        [
+          "/figtree-license.txt",
+          ["figtree-license.txt", "text/plain; charset=utf-8"],
+        ],
+      ]).get(url.pathname);
+      if (publicFile) {
+        const [file, contentType] = publicFile;
+        const content = await readFile(
+          new URL(`../public/${file}`, import.meta.url),
+        );
+        response.writeHead(200, { "Content-Type": contentType });
+        return response.end(method === "HEAD" ? undefined : content);
+      }
       if (url.pathname !== "/" && url.pathname !== "/index.html")
         throw new ApiError(404, "Not found.");
       const html = await readFile(

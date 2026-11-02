@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      name="description"
+      content="How Bună accesses, uses, stores and shares learning and Google Calendar data, and how to revoke access or request deletion."
+    />
+    <title>Your data in Bună · Bună</title>
+    <link rel="stylesheet" href="/information.css" />
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <header>
+      <nav aria-label="Public navigation">
+        <a class="wordmark" href="/about.html" aria-label="About Bună">bună.</a
+        ><a class="enter" href="/">Open your learning space</a>
+      </nav>
+    </header>
+    <main id="main">
+      <h1>Your data in Bună</h1>
+      <p class="intro">
+        Bună uses learning and calendar data to help a learner and their teacher
+        study Romanian and schedule lessons.
+      </p>
+      <p class="updated">
+        Effective 2 November 2026. Operated by Snir Sharristh. Questions and
+        deletion requests:
+        <a href="https://github.com/snirsh/buna/issues">https://github.com/snirsh/buna/issues</a>.
+      </p>
+      <nav class="contents" aria-label="On this page">
+        <a href="#google">Google Calendar</a
+        ><a href="#sharing">Who can see it</a><a href="#storage">Storage</a
+        ><a href="#control">Your choices</a>
+      </nav>
+      <h2>What you save</h2>
+      <p>
+        Bună stores account email addresses, roles, protected password hashes,
+        session and invitation records, vocabulary and personal word
+        connections, practice progress, homework, and lesson notes. Learning
+        records are shared with the invited teacher according to their role.
+      </p>
+      <h2 id="google">What Google Calendar access does</h2>
+      <p>
+        Only the learner connects Google Calendar. Bună requests permission to:
+      </p>
+      <ul>
+        <li>Identify the Google account and verify its email address.</li>
+        <li>
+          Read the list of subscribed calendars to find the configured vacations
+          calendar.
+        </li>
+        <li>
+          Read calendar events to import Romanian lessons and calculate
+          availability, and create lesson events when a booking is requested.
+        </li>
+      </ul>
+      <p>
+        Google's event permission technically allows viewing and editing events
+        across accessible calendars. Bună currently uses it to read the
+        configured primary calendar and create lesson bookings there. It does
+        not change or delete unrelated meetings. The vacations calendar is
+        discovered by its name; its vacation entries do not block availability.
+      </p>
+      <p>
+        Event information processed on the server includes event IDs, titles,
+        start and end times, status, event type, transparency, organizer
+        identity, and the learner's invitation response. Bună uses these fields
+        to distinguish lessons, meetings, and out-of-office time. It does not
+        persist a copy of unrelated work meetings in the learning workspace.
+      </p>
+      <p>
+        Imported lessons retain their title, date, time, duration, source event
+        ID and Google Calendar link. New booking requests and their result are
+        retained so retries can avoid creating duplicate lessons. Bună stores an
+        encrypted Google refresh token and a vacations calendar identifier.
+        Temporary OAuth state and verification values support the connection
+        flow.
+      </p>
+      <h2 id="sharing">Who can see it</h2>
+      <p>
+        The learner and invited teacher can see shared lessons, notes,
+        vocabulary, and homework. The teacher can see available booking slots,
+        but cannot retrieve unrelated work meeting details or Google tokens
+        through Bună. The learner alone manages the Google connection.
+      </p>
+      <p>
+        Vercel hosts the application and API. Neon stores the database. Google
+        provides Calendar and account authorization services. These providers
+        process data needed to run their services, including operational or
+        security logs under their own policies. The application operator can
+        access the database and private backups for maintenance and support.
+      </p>
+      <p>
+        Bună does not sell personal data, use Google data for advertising, or
+        send learning or calendar data to an AI service. It has no advertising
+        or analytics scripts. Bună's use and transfer of Google API data follows
+        the
+        <a
+          href="https://developers.google.com/terms/api-services-user-data-policy"
+          >Google API Services User Data Policy</a
+        >, including its Limited Use requirements.
+      </p>
+      <h2 id="storage">Storage and retention</h2>
+      <p>
+        Production data is stored in a PostgreSQL database in Frankfurt.
+        Connections use HTTPS and database transport encryption. Google refresh
+        tokens are encrypted using a separate server-side key. Passwords are
+        hashed with scrypt. Session cookies are HttpOnly, Secure in production,
+        and SameSite=Lax.
+      </p>
+      <p>
+        Learning and imported lesson records remain until removed or a deletion
+        request is fulfilled. Disconnecting Google does not automatically erase
+        previously imported lessons. Session and invitation records have expiry
+        times; expired records may remain in storage until maintenance. Private
+        backups may retain earlier copies and are handled separately from the
+        live database. Bună does not claim an automatic backup-deletion
+        schedule.
+      </p>
+      <p>
+        The browser uses a session cookie to keep you signed in. It may keep an
+        unfinished booking request in session storage so it can safely retry an
+        uncertain result. Bună does not use advertising cookies.
+      </p>
+      <h2 id="control">Revoke access, export, or delete data</h2>
+      <p>
+        You can stop Google access through
+        <a href="https://myaccount.google.com/connections"
+          >your Google Account connections</a
+        >
+        by removing Bună. This stops future authorized Calendar access. It does
+        not cancel events already created in Google Calendar or delete records
+        previously imported into Bună.
+      </p>
+      <p>
+        You can export your learning data in Bună's settings and remove
+        individual learning records using the app's controls. To delete an
+        account, stored Google credentials, imported lesson data, or backup
+        copies, contact
+        <a href="https://github.com/snirsh/buna/issues">Snir at https://github.com/snirsh/buna/issues</a>
+        from your account email and state what you want removed. Deletion
+        requests are handled by the operator; there is no automatic
+        account-deletion button.
+      </p>
+      <p>
+        You can use the learning features without connecting Google Calendar.
+        Live availability checks, lesson import, and Calendar booking stop
+        working when authorization is unavailable. Google Calendar events remain
+        under the calendar owner's control.
+      </p>
+      <h2>Changes to this notice</h2>
+      <p>
+        This page will be updated when Bună's data practices change. Any new use
+        of Google data will be disclosed before the app requests authorization
+        for that use.
+      </p>
+    </main>
+    <footer>
+      <a href="/about.html">About Bună</a><a href="/privacy.html">Privacy</a
+      ><a href="https://github.com/snirsh/buna/issues">Contact Snir</a>
+    </footer>
+  </body>
+</html>

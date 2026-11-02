@@ -172,6 +172,10 @@ function SignIn({
         Only Snir and Teacher can join. Ask Snir for a new invitation if yours
         has expired.
       </p>
+      <p className="quiet">
+        <a href="/about.html">About Bună</a> ·{" "}
+        <a href="/privacy.html">Privacy and your data</a>
+      </p>
     </>
   );
 }

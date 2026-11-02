@@ -65,7 +65,7 @@ References: [Google web-server OAuth](https://developers.google.com/identity/pro
 - Cross-instance booking attempts serialize through PostgreSQL. Uncertain Google outcomes retain their request IDs and reconcile before another insert.
 - Failed Google requests prevent booking. After explicit approval of a test booking, confirm exactly one actual calendar event appears and sync handles its later removal.
 
-PGlite tests prove SQL behavior locally. They do not prove the real Neon network, Vercel deployment routing or real Google consent. Those require deployment checks. Browser automation is disabled in Work settings, so authenticated visual checks remain open.
+PGlite tests prove SQL behavior locally. They do not prove the real Neon network, Vercel deployment routing or real Google consent. Those require deployment checks. Browser access is available. Sign-out was verified in an isolated browser workspace, and the public information pages were reviewed at desktop and mobile sizes. A real Google Calendar test booking has not been created.
 
 ## Backup and recovery
 
@@ -79,6 +79,6 @@ Run the owner bootstrap against the production database to recover Snir's accoun
 
 The production site, API health, anonymous-data denial, strict Origin checks and static security headers pass real HTTPS checks. Real Neon checks also verified cross-connection advisory locking, authenticated student/teacher sessions in a temporary schema, shared word connections, stale-write rejection and persistence across independent connections. That test schema was removed afterward. The migrated production learning state matches the preserved local backup.
 
-Private account setup links for Snir and Teacher are stored separately under ignored `data/`. They have not been emailed. Google Calendar OAuth is still pending; use GOOGLE-SETUP.md for the exact callback address. Automated visual browser checks remain unavailable in Work settings.
+Private account setup links for Snir and Teacher are stored separately under ignored `data/`. They have not been emailed. Google Calendar OAuth is connected to the owner and vacations calendars. Live sync verified seven lessons and a real availability query. Google OAuth production publishing remains pending; see GOOGLE-SETUP.md. Teacher has not yet been verified as having claimed her invitation.
 
-The successful Vercel build passed all 22 tests and the normal strict TypeScript check. Vercel’s separate function transpilation emitted type-library lookup diagnostics for node and vite/client, then completed; the resulting function passed real HTTPS health, authentication and Origin checks. Those isolated transpilation diagnostics remain a tooling issue to investigate separately. They are not counted as a clean function-typecheck pass.
+The successful Vercel build passed all 24 tests and the normal strict TypeScript check. Vercel’s separate function transpilation emitted type-library lookup diagnostics for node and vite/client, then completed; the resulting function passed real HTTPS health, authentication and Origin checks. Those isolated transpilation diagnostics remain a tooling issue to investigate separately. They are not counted as a clean function-typecheck pass.

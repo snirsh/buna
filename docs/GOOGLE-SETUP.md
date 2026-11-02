@@ -20,6 +20,6 @@ See [Google’s web-server OAuth documentation](https://developers.google.com/id
 
 ## Current configuration
 
-As of 2 November 2026, the personal Google Cloud project `GCP_PROJECT_ID` owns the Bună production web OAuth client. Calendar API is enabled, the four scopes above are saved, and `owner@example.com` is the sole test user. Client credentials are stored in ignored local environment files and Vercel production secrets. Owner consent in Bună is still pending.
+As of 2 November 2026, the personal Google Cloud project `GCP_PROJECT_ID` owns the Bună production web OAuth client. Calendar API is enabled, the four scopes above are saved, and `owner@example.com` is the sole test user. Client credentials are stored in ignored local environment files and Vercel production secrets. Owner consent completed on 2 November 2026. A production-database check confirmed the encrypted Google connection and vacations calendar, successfully synced seven actual lessons, and returned 12 available 45-minute slots for 3 November. No new Calendar events were created during verification.
 
 The Google application remains in External / Testing mode. Calendar refresh tokens issued in this mode expire after seven days; complete the appropriate production publishing requirements before relying on continuous weekly access.
