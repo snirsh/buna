@@ -15,7 +15,8 @@
     "check": "tsc -b",
     "verify": "npm test && npm run build && node scripts/verify-package.mjs",
     "backup": "node --env-file-if-exists=.env scripts/backup.ts",
-    "migrate:sqlite": "node --env-file-if-exists=.env scripts/migrate-sqlite.ts"
+    "migrate:sqlite": "node --env-file-if-exists=.env scripts/migrate-sqlite.ts",
+    "import:backup": "node --env-file-if-exists=.env scripts/import-backup.ts"
   },
   "dependencies": {
     "@electric-sql/pglite": "0.5.10",
