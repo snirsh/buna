@@ -5,7 +5,7 @@
   "teamSlug": "VERCEL_TEAM_SLUG",
   "productionUrl": "https://buna-chi.vercel.app",
   "sourceRepository": "https://github.com/snirsh/buna",
-  "verifiedApplicationCommit": "fc2387007b8fd269d6b6b07e8e36751e7532e090",
+  "verifiedApplicationCommit": "520e49f6b39a024ba82b1ec360f122c94ce90e88",
   "verifiedDeploymentId": "VERCEL_DEPLOYMENT_ID",
   "runtime": "nodejs24.x",
   "functionRegion": "fra1",
@@ -17,5 +17,5 @@
     "environment": "production"
   },
   "access": "Buna account required for data; canonical login page available without a Vercel account",
-  "googleOAuth": "awaiting client setup and owner consent"
+  "googleOAuth": "In production, unverified personal-use app; owner connected, post-publication reconnection pending"
 }
