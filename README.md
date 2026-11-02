@@ -2,7 +2,7 @@
 
 A private Romanian learning companion for Snir and Teacher. Capture words, meanings and personal connections, practice recall, exchange homework and feedback, and keep lesson notes together.
 
-This repository is local at `~/PrivateProjects/buna`. It includes the full React source, server, imported lesson snapshot, design decisions, references, and earlier screenshots. The original prototype remains in the Codex workspace. The private source repository is [snirsh/buna](https://github.com/snirsh/buna). Vercel is the selected host; account reauthorization and production provisioning are pending.
+This repository is local at `~/PrivateProjects/buna`. It includes the full React source, server, imported lesson snapshot, design decisions, references, and earlier screenshots. The original prototype remains in the Codex workspace. The private source repository is [snirsh/buna](https://github.com/snirsh/buna). The app is live at [buna-chi.vercel.app](https://buna-chi.vercel.app), hosted on Vercel with Neon PostgreSQL on the free plan. Google Calendar still needs its OAuth client and Snir’s consent.
 
 ## Run locally
 
@@ -56,7 +56,7 @@ Booking requests have stable IDs and retry recovery. Google does not provide an 
 npm run verify
 ```
 
-This runs model tests, real HTTP tests with temporary PostgreSQL databases, calendar adapter tests with fixtures, TypeScript, a production build, and a check that imported calendar IDs and timestamps are absent from unauthenticated HTML. Calendar fixtures do not verify a real Google account. Earlier visual evidence in `.impeccable/review/` belongs to the prototype; the authenticated UI has not been browser-verified because local browser use is disabled in Work settings.
+This runs model tests, real HTTP tests with temporary PostgreSQL databases, calendar adapter tests with fixtures, TypeScript, a production build, and a check that imported calendar IDs and timestamps are absent from unauthenticated HTML. Calendar fixtures do not verify a real Google account. Separate real Neon and production HTTPS checks are recorded in `docs/production-verification.json` and `docs/DEPLOYMENT.md`. Earlier visual evidence in `.impeccable/review/` belongs to the prototype; the authenticated UI has not been browser-verified because local browser use is disabled in Work settings.
 
 ## Repository map
 

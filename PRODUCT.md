@@ -1,6 +1,6 @@
 # Bună product contract
 
-Bună is a private Romanian learning space for Snir and Teacher. The application now includes an authenticated Node server and PostgreSQL storage. Production hosting and real Google authorization are not yet completed.
+Bună is a private Romanian learning space for Snir and Teacher. The application now includes an authenticated Node server and PostgreSQL storage. Production hosting is live at https://buna-chi.vercel.app. Real Google authorization remains pending.
 
 ## Learning
 
@@ -22,4 +22,4 @@ Only an operator-created owner account and an invited teacher can sign in. One-u
 
 ## Remaining setup
 
-Confirm Teacher's email, choose and connect a hosting account, register the Google OAuth client, complete Snir's consent, and verify the real two-account deployment. The private GitHub repository is snirsh/buna. Vercel is selected for hosting, with PostgreSQL for durable shared data and cross-instance booking locks. Vercel account reauthorization and production provisioning are pending. See docs/DEPLOYMENT.md for current evidence and setup steps.
+Teacher’s confirmed email is set-in-vercel-env-TEACHER_EMAIL. The Vercel deployment and Neon database are provisioned, and private account setup links are ready. Register the Google OAuth client and complete Snir’s consent to enable live calendar booking. The private GitHub repository is snirsh/buna. Vercel is selected for hosting, with PostgreSQL for durable shared data and cross-instance booking locks. Vercel authorization and production provisioning are complete. See docs/DEPLOYMENT.md for current evidence and setup steps.

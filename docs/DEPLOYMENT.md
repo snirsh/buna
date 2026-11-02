@@ -1,12 +1,12 @@
 # Deploy Bună on Vercel
 
-Source repository: https://github.com/snirsh/buna. It is private. The user selected their existing Vercel account for the frontend and API. Saved Vercel credentials were rejected; a new CLI device sign-in is pending. No Vercel project or production URL has been verified yet.
+Source repository: https://github.com/snirsh/buna. It is private. The user selected their existing Vercel account for the frontend and API. Vercel authorization is complete. Production is live at https://buna-chi.vercel.app in Snir’s Hobby workspace. Neon resource `buna-db` uses the `free_v3` plan in Frankfurt and is connected only to production. GitHub pushes to `main` trigger deployment. Metadata is recorded in deployment.json; HTTP checks are in production-verification.json.
 
 ## Architecture
 
 Vercel serves the Vite build and routes `/api/*` to `api/index.ts`. The API uses PostgreSQL for learning data, accounts, sessions, OAuth state, encrypted Google credentials, rate limits and booking requests. Production requires `DATABASE_URL` and never stores shared data on a function's temporary filesystem.
 
-Neon through Vercel Marketplace is the intended database. Confirm the available free plan before provisioning. Nothing has been purchased. PGlite provides a local PostgreSQL engine for development and tests. The earlier SQLite implementation remains in Git history, and a migration script preserves existing local data.
+Neon through Vercel Marketplace is provisioned on its free plan. No paid service was purchased. PGlite provides a local PostgreSQL engine for development and tests. The earlier SQLite implementation remains in Git history, and a migration script preserves existing local data.
 
 References: [Vercel storage integrations](https://vercel.com/docs/marketplace-storage), [Node runtimes](https://vercel.com/docs/functions/runtimes/node-js/node-js-versions), [system environment variables](https://vercel.com/docs/environment-variables/system-environment-variables).
 
@@ -29,7 +29,7 @@ References: [Vercel storage integrations](https://vercel.com/docs/marketplace-st
 The API can derive its canonical origin from Vercel's trusted `VERCEL_PROJECT_PRODUCTION_URL` before an explicit `APP_ORIGIN` is configured. It never trusts the request Host header or a preview deployment URL for account links. Production cookies are Secure and HttpOnly, and mutations require the canonical Origin.
 
 5. Pull production variables into an ignored private environment file when running migration or account bootstrap from this Mac. Never replace the local `.env` accidentally or print database URLs and keys.
-6. Run `npm run verify`, commit the exact source, push it to GitHub, and deploy that source with `vercel --prod`. `vercel.json` runs verification before building the deployment.
+6. Run `npm run verify`, commit the exact source, push it to GitHub, and deploy that source with `vercel --prod`. `vercel.json` runs verification before building the deployment. The lockfile must use public npm tarball URLs; `scripts/verify-registry.mjs` rejects private registry hosts. The first build exposed work mirror URLs and the corrected lockfile deployed successfully.
 7. Confirm the deployment status, actual HTTPS domain, `/api/health`, anonymous `/api/state` returning 401, and API routing. Verify the deployment commit matches GitHub `main`.
 8. Bootstrap the owner account against the production database and canonical origin, then open the private claim link to choose Snir's password. Create Teacher's account invitation at the same origin after owner sign-in. Share the link privately. Bună sends no email.
 9. Connect Vercel's Git integration so future pushes to `main` deploy automatically. Confirm that connection rather than assuming a CLI deployment created it.
@@ -74,3 +74,11 @@ For local PGlite, stop the app server before running bootstrap, backup or migrat
 Run `npm run backup` with the intended database environment. It writes a private JSON snapshot under `data/backups` in one repeatable-read transaction. The backup contains personal data, password hashes, hashed sessions and encrypted Google credentials. Retain the encryption key separately. Use the database provider's managed backup and restore tools for production point-in-time recovery; do not describe the JSON export as a tested full restore procedure.
 
 Run the owner bootstrap against the production database to recover Snir's account. A fresh invitation to Teacher's configured email can reset her password. Claiming a replacement link revokes the account's sessions. Links expire after seven days and are one-use bearer secrets, not independent proof of email ownership.
+
+## Current verified state
+
+The production site, API health, anonymous-data denial, strict Origin checks and static security headers pass real HTTPS checks. Real Neon checks also verified cross-connection advisory locking, authenticated student/teacher sessions in a temporary schema, shared word connections, stale-write rejection and persistence across independent connections. That test schema was removed afterward. The migrated production learning state matches the preserved local backup.
+
+Private account setup links for Snir and Teacher are stored separately under ignored `data/`. They have not been emailed. Google Calendar OAuth is still pending; use GOOGLE-SETUP.md for the exact callback address. Automated visual browser checks remain unavailable in Work settings.
+
+The successful Vercel build passed all 22 tests and the normal strict TypeScript check. Vercel’s separate function transpilation emitted type-library lookup diagnostics for node and vite/client, then completed; the resulting function passed real HTTPS health, authentication and Origin checks. Those isolated transpilation diagnostics remain a tooling issue to investigate separately. They are not counted as a clean function-typecheck pass.

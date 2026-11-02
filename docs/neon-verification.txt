@@ -1,0 +1,3 @@
+Real Neon verified: cross-connection advisory lock, two authenticated roles, shared word/connection, stale-write rejection and independent connection persistence. Test schema removed.
+Production migrated workspace was separately compared with the preserved local backup: exact match, seven lessons, zero words and zero homework at migration time.
+The temporary verification schema uses Neon’s unpooled URL because pooled connections reject startup search_path options. The deployed app uses the normal pooled URL and public schema.

@@ -1,0 +1,21 @@
+{
+  "provider": "vercel",
+  "projectId": "VERCEL_PROJECT_ID",
+  "teamId": "VERCEL_TEAM_ID",
+  "teamSlug": "VERCEL_TEAM_SLUG",
+  "productionUrl": "https://buna-chi.vercel.app",
+  "sourceRepository": "https://github.com/snirsh/buna",
+  "verifiedApplicationCommit": "fc2387007b8fd269d6b6b07e8e36751e7532e090",
+  "verifiedDeploymentId": "VERCEL_DEPLOYMENT_ID",
+  "runtime": "nodejs24.x",
+  "functionRegion": "fra1",
+  "database": {
+    "provider": "neon",
+    "resource": "buna-db",
+    "plan": "free_v3",
+    "region": "fra1",
+    "environment": "production"
+  },
+  "access": "Buna account required for data; canonical login page available without a Vercel account",
+  "googleOAuth": "awaiting client setup and owner consent"
+}

@@ -1,0 +1,19 @@
+# Connect Snir’s Google Calendar
+
+Production callback URI:
+
+```
+https://buna-chi.vercel.app/api/calendar/callback
+```
+
+Only Snir authorizes the calendar. Teacher signs in to Bună using her own account and does not need work access.
+
+1. Open [Google Cloud credentials](https://console.cloud.google.com/apis/credentials). Select the project that will own Bună’s OAuth client.
+2. Enable Google Calendar API. Configure the OAuth consent screen for Snir’s work account. If work blocks the app, use the organization’s app approval process.
+3. Create an OAuth client of type **Web application** and add the exact callback URI above. A JavaScript origin is not required for this server OAuth flow.
+4. Put the client ID and secret in the ignored local `.env` as `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, or enter them directly in Bună’s Vercel production environment variables. Keep the secret out of chat and Git. The deployment operator can transfer local values to Vercel without printing them.
+5. Redeploy after configuring those values. Open Bună’s Settings as Snir, choose **Connect Google Calendar**, approve consent and sync the schedule.
+
+The server requests `openid`, `email`, `calendar.events` and `calendar.calendarlist.readonly`. It verifies the Google account is `owner@example.com`, keeps its refresh token encrypted, and returns lesson availability without corporate meeting details. Existing lesson entries are already in the database as a snapshot; live booking stays disabled until consent succeeds.
+
+See [Google’s web-server OAuth documentation](https://developers.google.com/identity/protocols/oauth2/web-server) for consent and publishing requirements.

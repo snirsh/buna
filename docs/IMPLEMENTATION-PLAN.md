@@ -26,10 +26,10 @@ Rubric: private-calendar isolation, two-user identity and persistence, preventio
 ## Vercel follow-up
 
 - [x] Create private GitHub repository snirsh/buna and push the local commits.
-- [ ] Renew Vercel CLI authorization. Saved credentials returned forbidden.
+- [x] Renew Vercel CLI authorization. Saved credentials returned forbidden.
 - [x] Replace file-backed production storage with shared PostgreSQL, database-backed rate limiting and distributed booking locks.
 - [x] Verify the same app on Node 24, Vercel's supported runtime.
-- [ ] Provision the Vercel project and a suitable database plan.
-- [ ] Deploy from the exact pushed commit and verify production HTTP and shared-data persistence.
+- [x] Provision the Vercel project and a suitable database plan.
+- [x] Deploy from the exact pushed commit and verify production HTTP and shared-data persistence.
 - [ ] Configure Google OAuth redirect using the verified production origin and finish user consent.
-- [ ] Create Teacher's private account claim link at the production origin without sending mail.
+- [x] Create Teacher's private account claim link at the production origin without sending mail.
