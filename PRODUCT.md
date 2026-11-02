@@ -22,7 +22,7 @@ Aim for four or five lessons a week. Offer new bookings Sunday through Thursday,
 
 The work calendar belongs to owner@example.com. Native OOO and exact owner-organized OOO titles stay available. Actual meetings block their times. The VACATIONS_CALENDAR_TITLE calendar is discovered through the owner's authorized calendar list. Its vacation entries do not block because Snir allows his own OOO and colleagues' vacations are irrelevant.
 
-Teacher sees lessons and available slots without work meeting details or Google tokens. Calendar authorization belongs only to Snir. Booking checks live conflicts and creates a Google lesson event, with durable request IDs for retry. No calendar invitations or email are automatically sent. Change and cancel bookings in Google Calendar, then sync. There is no background sync job.
+Teacher sees lessons and available slots without work meeting details or Google tokens. Each person authorizes their own Google account. Teacher grants availability-only access to her primary calendar, with no event details. New slots require both calendars to be free; missing or failed availability blocks booking. Booking rechecks live conflicts and creates a lesson on Snir’s primary calendar with Teacher as an attendee and Google invitations enabled. Durable request IDs prevent duplicate events and invitations on retry. Existing lessons are not retroactively invited. Change and cancel bookings in Google Calendar, then sync. There is no background sync job.
 
 ## Access and data
 

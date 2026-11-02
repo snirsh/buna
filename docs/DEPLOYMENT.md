@@ -52,7 +52,7 @@ Browser-only learning data from the original prototype still needs its separate 
 4. Store the client ID and secret in Vercel production variables and redeploy. Sign in as Snir, choose **Connect Google Calendar** in Settings, complete consent, then sync.
 5. Confirm both Romanian Lesson and Romanian studies records and the discovered vacations calendar. Own OOO remains available; real meetings block their times.
 
-Requested scopes are `openid`, `email`, `calendar.events`, and `calendar.calendarlist.readonly`. The events scope is broader than lesson-only writes, so the server confines writes to its primary-calendar lesson booking operation. Refresh tokens stay encrypted in PostgreSQL; the encryption key remains in Vercel secrets. External testing consent configurations can expire refresh tokens, so confirm the project's publishing state and work policy before relying on continuous use.
+Owner scopes remain `openid`, `email`, `calendar.events`, and `calendar.calendarlist.readonly`. Teacher consent requests only `openid`, `email`, and `calendar.freebusy`. Declare the additional freebusy scope in Google Cloud Data Access. Teacher signs into her own Bună account, opens Lessons and chooses Connect my calendar. Google must verify her configured email. Booking stays unavailable until both credentials work. Each booking rechecks the teacher primary calendar through FreeBusy, fails closed on incomplete responses, and sends Teacher a Calendar invitation using `sendUpdates=all`. Existing bookings are not backfilled. Owner sync remains independent of teacher consent. The events scope is broader than lesson-only writes, so the server confines writes to its primary-calendar lesson booking operation. Refresh tokens stay encrypted in PostgreSQL; the encryption key remains in Vercel secrets. External testing consent configurations can expire refresh tokens, so confirm the project's publishing state and work policy before relying on continuous use.
 
 References: [Google web-server OAuth](https://developers.google.com/identity/protocols/oauth2/web-server), [event listing](https://developers.google.com/workspace/calendar/api/v3/reference/events/list), [event creation](https://developers.google.com/workspace/calendar/api/v3/reference/events/insert).
 
@@ -60,7 +60,7 @@ References: [Google web-server OAuth](https://developers.google.com/identity/pro
 
 - Anonymous requests cannot retrieve learning data; public HTML contains no imported lesson IDs or timestamps.
 - Separate student and teacher sessions share a word and personal connection across reloads and independent server instances.
-- Teacher access cannot manage Google authorization or retrieve work meeting details.
+- Teacher access can connect only the configured teacher Google account and cannot retrieve work meeting details.
 - Stale edits return conflicts with an exportable pending draft.
 - Cross-instance booking attempts serialize through PostgreSQL. Uncertain Google outcomes retain their request IDs and reconcile before another insert.
 - Failed Google requests prevent booking. After explicit approval of a test booking, confirm exactly one actual calendar event appears and sync handles its later removal.

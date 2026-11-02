@@ -45,6 +45,14 @@ test("legacy SQLite migration preserves accounts and learning and refuses to ove
   sqlite
     .prepare("INSERT INTO secrets VALUES(?,?)")
     .run("google-refresh", "original-encrypted-token");
+  sqlite
+    .prepare("INSERT INTO oauth VALUES(?,?,?,?)")
+    .run(
+      "legacy-state",
+      "legacy-session",
+      "legacy-verifier",
+      Date.now() + 600000,
+    );
   sqlite.close();
   const environment = {
     ...process.env,
@@ -74,6 +82,10 @@ test("legacy SQLite migration preserves accounts and learning and refuses to ove
     assert.deepEqual(
       (await store.db.query("SELECT password FROM users")).rows,
       [{ password: "original-salted-password-hash" }],
+    );
+    assert.deepEqual(
+      (await store.db.query("SELECT target,expected_email FROM oauth")).rows,
+      [{ target: null, expected_email: null }],
     );
     await store.close();
     await assert.rejects(

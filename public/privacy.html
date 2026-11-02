@@ -42,9 +42,7 @@
         records are shared with the invited teacher according to their role.
       </p>
       <h2 id="google">What Google Calendar access does</h2>
-      <p>
-        Only the learner connects Google Calendar. Bună requests permission to:
-      </p>
+      <p>The learner connects Google Calendar. Bună requests permission to:</p>
       <ul>
         <li>Identify the Google account and verify its email address.</li>
         <li>
@@ -74,16 +72,31 @@
         Imported lessons retain their title, date, time, duration, source event
         ID and Google Calendar link. New booking requests and their result are
         retained so retries can avoid creating duplicate lessons. Bună stores an
-        encrypted Google refresh token and a vacations calendar identifier.
-        Temporary OAuth state and verification values support the connection
-        flow.
+        encrypted Google refresh tokens, separately for the learner and teacher,
+        and a vacations calendar identifier. Temporary OAuth state and
+        verification values support the connection flow.
+      </p>
+      <p>
+        The teacher connects their own Google account with the calendar.freebusy
+        permission. Bună requests only busy intervals from the teacher’s primary
+        calendar. It does not request their event titles, descriptions, guests
+        or calendar list. Availability must be verified for both calendars
+        before a new booking can proceed. Busy intervals are processed for the
+        request and are not stored in the learning workspace.
+      </p>
+      <p>
+        A newly confirmed booking creates an event on the learner’s calendar
+        with the configured teacher as an attendee. Google sends the teacher an
+        invitation. Their Google Calendar settings and acceptance determine
+        whether it appears on their calendar. Existing lessons are not
+        automatically invited again.
       </p>
       <h2 id="sharing">Who can see it</h2>
       <p>
         The learner and invited teacher can see shared lessons, notes,
         vocabulary, and homework. The teacher can see available booking slots,
         but cannot retrieve unrelated work meeting details or Google tokens
-        through Bună. The learner alone manages the Google connection.
+        through Bună. Each person manages their own Google connection.
       </p>
       <p>
         Vercel hosts the application and API. Neon stores the database. Google

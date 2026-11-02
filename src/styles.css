@@ -2364,3 +2364,30 @@
     overflow-wrap: anywhere;
   }
 }
+
+.calendar-connection {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 24px 0;
+  margin-bottom: 24px;
+  border-bottom: 1px solid var(--line);
+}
+.calendar-connection h2 {
+  font-size: 20px;
+  margin: 0 0 8px;
+}
+.calendar-connection p {
+  max-width: 70ch;
+  margin: 8px 0;
+}
+.calendar-connection > .button {
+  flex-shrink: 0;
+}
+@media (max-width: 700px) {
+  .calendar-connection {
+    flex-direction: column;
+    gap: 12px;
+  }
+}

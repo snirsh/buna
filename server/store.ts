@@ -58,6 +58,8 @@ export class Store {
       CREATE TABLE IF NOT EXISTS workspace(id INTEGER PRIMARY KEY CHECK(id=1),body TEXT NOT NULL,revision INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS secrets(key TEXT PRIMARY KEY,value TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS oauth(state TEXT PRIMARY KEY,session_hash TEXT NOT NULL,verifier TEXT NOT NULL,expires BIGINT NOT NULL);
+      ALTER TABLE oauth ADD COLUMN IF NOT EXISTS target TEXT;
+      ALTER TABLE oauth ADD COLUMN IF NOT EXISTS expected_email TEXT;
       CREATE TABLE IF NOT EXISTS bookings(request_id TEXT PRIMARY KEY,body TEXT NOT NULL,result TEXT);
       CREATE TABLE IF NOT EXISTS auth_attempts(address TEXT PRIMARY KEY,count INTEGER NOT NULL,expires BIGINT NOT NULL);
     `);

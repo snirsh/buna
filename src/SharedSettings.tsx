@@ -112,8 +112,8 @@ export function SharedSettings({
       </p>
       <p>
         {status
-          ? status.connected
-            ? "Google Calendar is connected. Lesson availability is checked on the server."
+          ? status.ownerConnected
+            ? "Your Google Calendar is connected. Lessons checks both calendars before offering a time."
             : "Google Calendar is not connected yet. Booking stays unavailable until Snir connects it."
           : "Checking the calendar connection…"}
       </p>
@@ -121,7 +121,7 @@ export function SharedSettings({
         <>
           {status?.configured ? (
             <a className="button button-secondary" href="/api/calendar/connect">
-              {status.connected
+              {status.ownerConnected
                 ? "Reconnect Google Calendar"
                 : "Connect Google Calendar"}
             </a>
@@ -131,7 +131,7 @@ export function SharedSettings({
               configuration to enable connection.
             </p>
           )}
-          {status?.connected && (
+          {status?.ownerConnected && (
             <>
               <button
                 className="button button-secondary"

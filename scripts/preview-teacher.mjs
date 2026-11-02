@@ -55,6 +55,23 @@ app.calendar.fetch = async (value, init = {}) => {
   ) {
     return Response.json({ access_token: "preview-only" });
   }
+  if (url.pathname === "/calendar/v3/freeBusy") {
+    const range = JSON.parse(String(init.body));
+    return Response.json({
+      timeMin: range.timeMin,
+      timeMax: range.timeMax,
+      calendars: {
+        [config.teacherEmail]: {
+          busy: [
+            {
+              start: jerusalemTime(day, 720).toISOString(),
+              end: jerusalemTime(day, 780).toISOString(),
+            },
+          ],
+        },
+      },
+    });
+  }
   const base = `/calendar/v3/calendars/${encodeURIComponent(config.ownerEmail)}/events`;
   if (
     url.origin !== "https://www.googleapis.com" ||
@@ -91,6 +108,10 @@ app.calendar.fetch = async (value, init = {}) => {
 await app.store.setSecret(
   "google-refresh",
   app.calendar.encrypt("preview-only"),
+);
+await app.store.setSecret(
+  `google-teacher-refresh:${config.teacherEmail}`,
+  app.calendar.encrypt("teacher-preview-only"),
 );
 await app.store.setSecret("vacations-calendar", "preview-only");
 await app.calendar.sync();

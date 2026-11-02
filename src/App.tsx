@@ -60,6 +60,7 @@ import {
   type Session,
   type Workspace,
 } from "./api";
+import { CalendarConnection } from "./CalendarConnection";
 import { SharedSettings } from "./SharedSettings";
 
 import { canOpenView, resolveView, type View } from "./navigation";
@@ -1890,7 +1891,7 @@ function Lessons({
         }
       >
         {role === "teacher"
-          ? "Plan four to five lessons a week around Snir’s available times."
+          ? "Plan four to five lessons a week when you and Snir are both free."
           : "Four to five lessons a week, with room for everything you practice between them."}
       </Heading>
       <div className="notice calendar-import-notice">
@@ -1900,6 +1901,7 @@ function Lessons({
           bookings keep their original calendar times.
         </span>
       </div>
+      <CalendarConnection role={role} />
       <div className="lessons-layout">
         <section className="lesson-list" aria-label="Your lessons">
           {[...lessons]
@@ -2007,11 +2009,7 @@ function Lessons({
             <br />
             New bookings: 08:00–14:30, Israel time
           </p>
-          <p>
-            {role === "teacher"
-              ? "Choose 45, 60, or 90 minutes. Pick an available time that also works for you."
-              : "Choose 45, 60, or 90 minutes. Teacher picks a time that also works for her."}
-          </p>
+          <p>Choose 45, 60, or 90 minutes. Offered times fit both calendars.</p>
           <div className="schedule-rule">
             <Icon icon={Check} size={17} />
             {role === "teacher"
@@ -2024,7 +2022,7 @@ function Lessons({
           </div>
           <p className="sample-caption">
             Slots come from live calendar checks. Booking stays unavailable when
-            the calendar cannot be checked.
+            either calendar cannot be checked.
           </p>
         </aside>
       </div>
@@ -2175,8 +2173,8 @@ function Lessons({
                 ? "Choose a time to continue."
                 : `${dateLabel(date)} · ${formatTime(selected)}–${formatTime(selected + duration)} · ${duration} minutes`}
               <small>
-                A confirmed booking creates a real calendar event. Invitations
-                are not sent automatically.
+                A confirmed booking creates a lesson on Snir’s calendar and
+                sends Teacher a Google Calendar invitation.
               </small>
             </p>
             <Button

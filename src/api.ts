@@ -14,7 +14,9 @@ export const workspaceSchema = z.object({
 export type Workspace = z.infer<typeof workspaceSchema>;
 export const calendarStatusSchema = z.object({
   configured: z.boolean(),
-  connected: z.boolean(),
+  ownerConnected: z.boolean(),
+  teacherConfigured: z.boolean(),
+  teacherConnected: z.boolean(),
   vacationsConnected: z.boolean(),
 });
 export class ApiError extends Error {

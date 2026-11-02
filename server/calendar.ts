@@ -7,14 +7,40 @@ import {
   type Duration,
   type Lesson,
 } from "../src/model.ts";
-import { ApiError, Store, digest, secret, type Workspace } from "./store.ts";
+import {
+  ApiError,
+  Store,
+  digest,
+  secret,
+  type Workspace,
+  type Actor,
+} from "./store.ts";
 export type CalendarConfig = {
   origin: string;
   ownerEmail: string;
+  teacherEmail: string | null;
   googleClientId: string;
   googleClientSecret: string;
   encryptionKey: string;
 };
+type CalendarAccount = "owner" | "teacher";
+const busyIntervalSchema = z
+  .object({
+    start: z.iso.datetime({ offset: true }),
+    end: z.iso.datetime({ offset: true }),
+  })
+  .refine((interval) => Date.parse(interval.end) > Date.parse(interval.start));
+const freeBusySchema = z.object({
+  timeMin: z.iso.datetime({ offset: true }),
+  timeMax: z.iso.datetime({ offset: true }),
+  calendars: z.record(
+    z.string(),
+    z.object({
+      errors: z.array(z.unknown()).optional(),
+      busy: z.array(busyIntervalSchema),
+    }),
+  ),
+});
 const tokensSchema = z.object({
   access_token: z.string(),
   refresh_token: z.string().optional(),
@@ -124,10 +150,43 @@ export class Calendar {
   configured() {
     return !!(this.config.googleClientId && this.config.googleClientSecret);
   }
+  private accountFor(actor: Actor) {
+    const target: CalendarAccount =
+      actor.role === "student" ? "owner" : "teacher";
+    const email =
+      target === "owner" ? this.config.ownerEmail : this.config.teacherEmail;
+    if (!email)
+      throw new ApiError(503, "Teacher’s calendar account is not configured.");
+    if (actor.email.toLowerCase() !== email)
+      throw new ApiError(
+        403,
+        "Connect the Google account belonging to your Bună account.",
+      );
+    return { target, email };
+  }
+  private tokenKey(target: CalendarAccount) {
+    if (target === "owner") return "google-refresh";
+    if (!this.config.teacherEmail)
+      throw new ApiError(503, "Teacher’s calendar account is not configured.");
+    return `google-teacher-refresh:${this.config.teacherEmail}`;
+  }
+  private async storedRefresh(target: CalendarAccount) {
+    const encrypted = await this.store.getSecret(this.tokenKey(target));
+    if (!encrypted) return null;
+    try {
+      return this.decrypt(encrypted);
+    } catch {
+      return null;
+    }
+  }
   async status() {
     return {
       configured: this.configured(),
-      connected: !!(await this.store.getSecret("google-refresh")),
+      ownerConnected: !!(await this.storedRefresh("owner")),
+      teacherConfigured: !!this.config.teacherEmail,
+      teacherConnected: this.config.teacherEmail
+        ? !!(await this.storedRefresh("teacher"))
+        : false,
       vacationsConnected: !!(await this.store.getSecret("vacations-calendar")),
     };
   }
@@ -160,7 +219,10 @@ export class Calendar {
       );
     }
   }
-  async tokenRequest(parameters: Record<string, string>) {
+  async tokenRequest(
+    parameters: Record<string, string>,
+    target: CalendarAccount,
+  ) {
     const response = await this.fetch("https://oauth2.googleapis.com/token", {
       method: "POST",
       body: new URLSearchParams({
@@ -172,25 +234,26 @@ export class Calendar {
     if (!response.ok)
       throw new ApiError(
         503,
-        "Google authorization needs attention. Ask Snir to reconnect Calendar.",
+        `${target === "owner" ? "Snir" : "Teacher"} needs to reconnect Google Calendar.`,
       );
     return tokensSchema.parse(await response.json());
   }
-  async token() {
-    const encrypted = await this.store.getSecret("google-refresh");
-    if (!encrypted || !this.configured())
+  private async token(target: CalendarAccount) {
+    const refreshToken = await this.storedRefresh(target);
+    if (!refreshToken || !this.configured())
       throw new ApiError(
         503,
-        "Snir needs to connect Google Calendar before lessons can be booked.",
+        `${target === "owner" ? "Snir" : "Teacher"} needs to connect Google Calendar before lessons can be booked.`,
       );
     return (
-      await this.tokenRequest({
-        grant_type: "refresh_token",
-        refresh_token: this.decrypt(encrypted),
-      })
+      await this.tokenRequest(
+        { grant_type: "refresh_token", refresh_token: refreshToken },
+        target,
+      )
     ).access_token;
   }
-  async begin(session: string) {
+  async begin({ actor, session }: { actor: Actor; session: string }) {
+    const account = this.accountFor(actor);
     if (!this.configured())
       throw new ApiError(
         503,
@@ -202,8 +265,17 @@ export class Calendar {
       .prepare("DELETE FROM oauth WHERE expires<?")
       .run(Date.now());
     await this.store.db
-      .prepare("INSERT INTO oauth VALUES(?,?,?,?)")
-      .run(digest(state), digest(session), verifier, Date.now() + 600000);
+      .prepare(
+        "INSERT INTO oauth(state,session_hash,verifier,expires,target,expected_email) VALUES(?,?,?,?,?,?)",
+      )
+      .run(
+        digest(state),
+        digest(session),
+        verifier,
+        Date.now() + 600000,
+        account.target,
+        account.email,
+      );
     return (
       "https://accounts.google.com/o/oauth2/v2/auth?" +
       new URLSearchParams({
@@ -211,7 +283,9 @@ export class Calendar {
         redirect_uri: this.config.origin + "/api/calendar/callback",
         response_type: "code",
         scope:
-          "openid email https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/calendar.calendarlist.readonly",
+          account.target === "owner"
+            ? "openid email https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/calendar.calendarlist.readonly"
+            : "openid email https://www.googleapis.com/auth/calendar.freebusy",
         access_type: "offline",
         prompt: "consent",
         state,
@@ -219,59 +293,103 @@ export class Calendar {
           "base64url",
         ),
         code_challenge_method: "S256",
-        login_hint: this.config.ownerEmail,
+        login_hint: account.email,
       })
     );
   }
-  async callback(session: string, state: string, code: string) {
+  async callback({
+    actor,
+    session,
+    state,
+    code,
+  }: {
+    actor: Actor;
+    session: string;
+    state: string;
+    code: string;
+  }) {
+    const account = this.accountFor(actor);
     const row = z
       .object({
         session_hash: z.string(),
+        target: z.enum(["owner", "teacher"]),
+        expected_email: z.email(),
         verifier: z.string(),
         expires: z.coerce.number(),
       })
       .safeParse(
         await this.store.db
           .prepare(
-            "DELETE FROM oauth WHERE state=? RETURNING session_hash,verifier,expires",
+            "DELETE FROM oauth WHERE state=? RETURNING session_hash,verifier,expires,target,expected_email",
           )
           .get(digest(state)),
       );
     if (
       !row.success ||
       row.data.session_hash !== digest(session) ||
+      row.data.target !== account.target ||
+      row.data.expected_email !== account.email ||
       row.data.expires < Date.now()
     )
       throw new ApiError(
         400,
-        "Google connection expired. Start again from Settings.",
+        "Google connection expired. Start again from your calendar connection controls.",
       );
-    const tokens = await this.tokenRequest({
-      grant_type: "authorization_code",
-      code,
-      code_verifier: row.data.verifier,
-      redirect_uri: this.config.origin + "/api/calendar/callback",
-    });
+    if (!code)
+      throw new ApiError(
+        400,
+        "Google connection was not completed. Start again and allow the requested permission.",
+      );
+    const tokens = await this.tokenRequest(
+      {
+        grant_type: "authorization_code",
+        code,
+        code_verifier: row.data.verifier,
+        redirect_uri: this.config.origin + "/api/calendar/callback",
+      },
+      account.target,
+    );
     const identityResponse = await this.fetch(
       "https://openidconnect.googleapis.com/v1/userinfo",
       { headers: { Authorization: `Bearer ${tokens.access_token}` } },
     );
+    if (!identityResponse.ok)
+      throw new ApiError(
+        403,
+        "Google could not verify your account. Reconnect your calendar.",
+      );
     const identity = z
       .object({ email: z.email(), email_verified: z.boolean() })
-      .parse(await identityResponse.json());
+      .safeParse(await identityResponse.json().catch(() => null));
     if (
-      !identityResponse.ok ||
-      !identity.email_verified ||
-      identity.email.toLowerCase() !== this.config.ownerEmail
+      !identity.success ||
+      !identity.data.email_verified ||
+      identity.data.email.toLowerCase() !== account.email
     )
-      throw new ApiError(403, "Connect the Google account belonging to Snir.");
+      throw new ApiError(
+        403,
+        `Connect ${account.email}, the Google account belonging to your Bună account.`,
+      );
     if (!tokens.refresh_token)
       throw new ApiError(
         400,
         "Google did not grant offline access. Reconnect and allow the requested access.",
       );
+    if (account.target === "teacher") {
+      const now = Date.now();
+      await this.queryTeacherBusy(
+        tokens.access_token,
+        new Date(now).toISOString(),
+        new Date(now + 60000).toISOString(),
+      );
+      await this.store.setSecret(
+        this.tokenKey("teacher"),
+        this.encrypt(tokens.refresh_token),
+      );
+      return;
+    }
     await this.store.setSecret(
-      "google-refresh",
+      this.tokenKey("owner"),
       this.encrypt(tokens.refresh_token),
     );
     let page = "";
@@ -306,7 +424,7 @@ export class Calendar {
     } while (page);
   }
   async events(start: string, end: string) {
-    const token = await this.token();
+    const token = await this.token("owner");
     const events: GoogleEvent[] = [];
     let page = "";
     do {
@@ -338,10 +456,63 @@ export class Calendar {
     } while (page);
     return events;
   }
+  private async queryTeacherBusy(
+    accessToken: string,
+    start: string,
+    end: string,
+  ) {
+    if (!this.config.teacherEmail)
+      throw new ApiError(503, "Teacher’s calendar account is not configured.");
+    const response = await this.fetch(
+      "https://www.googleapis.com/calendar/v3/freeBusy",
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          timeMin: start,
+          timeMax: end,
+          timeZone: "Asia/Jerusalem",
+          items: [{ id: this.config.teacherEmail }],
+        }),
+      },
+    );
+    const parsed = freeBusySchema.safeParse(
+      response.ok ? await response.json().catch(() => null) : null,
+    );
+    if (!parsed.success)
+      throw new ApiError(
+        503,
+        "Teacher’s availability could not be checked. Reconnect her calendar or try again.",
+      );
+    const calendar = parsed.data.calendars[this.config.teacherEmail];
+    if (
+      !calendar ||
+      calendar.errors?.length ||
+      Date.parse(parsed.data.timeMin) > Date.parse(start) ||
+      Date.parse(parsed.data.timeMax) < Date.parse(end)
+    )
+      throw new ApiError(
+        503,
+        "Teacher’s calendar did not return complete availability. Try again or reconnect her calendar.",
+      );
+    return calendar.busy.map((interval) => ({
+      start: Date.parse(interval.start),
+      end: Date.parse(interval.end),
+    }));
+  }
+  private async teacherBusy(start: string, end: string) {
+    return this.queryTeacherBusy(await this.token("teacher"), start, end);
+  }
   async slots(date: string, duration: Duration) {
     const start = jerusalemTime(date, 0).toISOString(),
       end = jerusalemTime(addDays(date, 1), 0).toISOString();
-    const events = await this.events(start, end);
+    const [events, teacherBusy] = await Promise.all([
+      this.events(start, end),
+      this.teacherBusy(start, end),
+    ]);
     const day = new Date(date + "T12:00:00Z").getUTCDay();
     if (day === 5 || day === 6) return [];
     const blockers = events.filter(
@@ -365,6 +536,9 @@ export class Calendar {
       if (
         !blockers.some(
           (e) => eventTime(e.start) < to && from < eventTime(e.end),
+        ) &&
+        !teacherBusy.some(
+          (interval) => interval.start < to && from < interval.end,
         )
       )
         slots.push(minute);
@@ -475,7 +649,7 @@ export class Calendar {
       );
     if (row.success && row.data.result) return this.store.workspace();
     const eventId = digest(input.requestId);
-    const token = await this.token();
+    const token = await this.token("owner");
     const endpoint = `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(this.config.ownerEmail)}/events`;
     if (row.success) {
       const check = await this.fetch(`${endpoint}/${eventId}`, {
@@ -503,6 +677,7 @@ export class Calendar {
     const event = {
       id: eventId,
       summary: "Romanian Lesson",
+      attendees: [{ email: this.config.teacherEmail }],
       start: {
         dateTime: jerusalemTime(input.date, input.start).toISOString(),
         timeZone: "Asia/Jerusalem",
@@ -515,7 +690,7 @@ export class Calendar {
         timeZone: "Asia/Jerusalem",
       },
     };
-    const response = await this.fetch(endpoint + "?sendUpdates=none", {
+    const response = await this.fetch(endpoint + "?sendUpdates=all", {
       method: "POST",
       headers: {
         Authorization: `Bearer ${token}`,

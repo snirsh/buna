@@ -11,7 +11,6 @@ import { Store, ApiError, type Actor } from "./store.ts";
 import { Calendar, type CalendarConfig } from "./calendar.ts";
 import { authorizeSave } from "./policy.ts";
 export type Config = CalendarConfig & {
-  teacherEmail: string | null;
   databasePath: string;
   databaseUrl: string | null;
   vercel: boolean;
@@ -309,18 +308,23 @@ export async function createApplication(config: Config) {
         if (url.pathname === "/api/calendar/status" && method === "GET")
           return json(response, 200, await calendar.status());
         if (url.pathname === "/api/calendar/connect" && method === "GET") {
-          owner(actor);
-          response.writeHead(302, { Location: await calendar.begin(token) });
+          response.writeHead(302, {
+            Location: await calendar.begin({ actor, session: token }),
+          });
           return response.end();
         }
         if (url.pathname === "/api/calendar/callback" && method === "GET") {
-          owner(actor);
-          await calendar.callback(
-            token,
-            url.searchParams.get("state") ?? "",
-            url.searchParams.get("code") ?? "",
-          );
-          response.writeHead(302, { Location: config.origin + "/#/settings" });
+          await calendar.callback({
+            actor,
+            session: token,
+            state: url.searchParams.get("state") ?? "",
+            code: url.searchParams.get("code") ?? "",
+          });
+          response.writeHead(302, {
+            Location:
+              config.origin +
+              (actor.role === "teacher" ? "/#/lessons" : "/#/settings"),
+          });
           return response.end();
         }
         if (url.pathname === "/api/calendar/sync" && method === "POST") {

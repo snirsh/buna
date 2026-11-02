@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { randomBytes, randomUUID } from "node:crypto";
 import { z } from "zod";
 import { createApplication, type Config } from "./index.ts";
-import { Store, ApiError } from "./store.ts";
+import { Store, ApiError, digest } from "./store.ts";
 import { Calendar, jerusalemTime } from "./calendar.ts";
 import { stateSchema, createWord } from "../src/model.ts";
 import { signOut } from "../src/api.ts";
@@ -46,6 +46,7 @@ async function fixture() {
   ) {
     return fetch(config.origin + path, {
       method,
+      redirect: "manual",
       headers: {
         Origin: origin,
         "Content-Type": "application/json",
@@ -205,7 +206,7 @@ test("real HTTP sessions, single-use invites, shared state, roles, conflicts and
     );
     assert.equal(
       (await f.call("/api/calendar/connect", "GET", undefined, teacher)).status,
-      403,
+      503,
     );
     const initial = workspaceSchema.parse(
       await (await f.call("/api/state", "GET", undefined, student)).json(),
@@ -347,7 +348,13 @@ test("real HTTP sessions, single-use invites, shared state, roles, conflicts and
       await (
         await f.call("/api/calendar/status", "GET", undefined, teacher)
       ).json(),
-      { configured: false, connected: false, vacationsConnected: false },
+      {
+        configured: false,
+        ownerConnected: false,
+        teacherConfigured: true,
+        teacherConnected: false,
+        vacationsConnected: false,
+      },
     );
     assert.equal(
       (await f.call("/api/logout", "POST", {}, student)).status,
@@ -394,9 +401,12 @@ test("calendar adapter fixtures filter OOO and private details and reconcile an 
       "google-refresh",
       f.app.calendar.encrypt("refresh-only-server"),
     );
+    await seedTeacher(f);
     let remote: unknown = null,
       posts = 0;
     f.app.calendar.fetch = async (url, init = {}) => {
+      if (url.endsWith("/freeBusy"))
+        return freeBusyResponse(f.config.teacherEmail ?? "", init);
       if (url.includes("/token"))
         return Response.json({ access_token: "private-access" });
       if (url.includes("/events?") && init.method !== "POST")
@@ -492,8 +502,11 @@ test("calendar fixture pagination, multi-day conflicts, and partial failures nev
       "google-refresh",
       f.app.calendar.encrypt("server-refresh"),
     );
+    await seedTeacher(f);
     let failSecondPage = false;
-    f.app.calendar.fetch = async (url) => {
+    f.app.calendar.fetch = async (url, init = {}) => {
+      if (url.endsWith("/freeBusy"))
+        return freeBusyResponse(f.config.teacherEmail ?? "", init);
       if (url.includes("/token"))
         return Response.json({ access_token: "access" });
       if (url.includes("pageToken=second")) {
@@ -665,10 +678,13 @@ test("independent calendar instances share the booking lock and auth limits", as
       "google-refresh",
       f.app.calendar.encrypt("refresh"),
     );
+    await seedTeacher(f);
     const calendar = new Calendar(second, f.config);
     const remote = new Map<string, unknown>();
     let posts = 0;
     const fetchFixture: Calendar["fetch"] = async (url, init = {}) => {
+      if (url.endsWith("/freeBusy"))
+        return freeBusyResponse(f.config.teacherEmail ?? "", init);
       if (url.includes("/token"))
         return Response.json({ access_token: "test-access" });
       if (init.method === "POST") {
@@ -752,6 +768,7 @@ test("a deferred calendar sync cannot erase a concurrently requested booking", a
       "google-refresh",
       f.app.calendar.encrypt("refresh"),
     );
+    await seedTeacher(f);
     const other = new Calendar(secondStore, f.config);
     let release: () => void = () => {};
     const paused = new Promise<void>((resolve) => {
@@ -765,6 +782,8 @@ test("a deferred calendar sync cannot erase a concurrently requested booking", a
       posts = 0;
     const remote = new Map<string, unknown>();
     const fetchFixture: Calendar["fetch"] = async (url, init = {}) => {
+      if (url.endsWith("/freeBusy"))
+        return freeBusyResponse(f.config.teacherEmail ?? "", init);
       if (url.includes("/token"))
         return Response.json({ access_token: "test" });
       if (init.method === "POST") {
@@ -825,9 +844,12 @@ test("a post-Google persistence conflict remains retryable without another event
       "google-refresh",
       f.app.calendar.encrypt("refresh"),
     );
+    await seedTeacher(f);
     let remote: unknown = null,
       posts = 0;
     f.app.calendar.fetch = async (url, init = {}) => {
+      if (url.endsWith("/freeBusy"))
+        return freeBusyResponse(f.config.teacherEmail ?? "", init);
       if (url.includes("/token"))
         return Response.json({ access_token: "test" });
       if (init.method === "POST") {
@@ -864,6 +886,288 @@ test("a post-Google persistence conflict remains retryable without another event
         (l) => l.date === input.date && l.start === input.start,
       ).length,
       1,
+    );
+  } finally {
+    await f.close();
+  }
+});
+
+async function seedTeacher(f: Awaited<ReturnType<typeof fixture>>) {
+  await f.app.store.setSecret(
+    `google-teacher-refresh:${f.config.teacherEmail}`,
+    f.app.calendar.encrypt("teacher-refresh"),
+  );
+}
+function freeBusyResponse(
+  email: string,
+  init: RequestInit,
+  busy: { start: string; end: string }[] = [],
+) {
+  const range = z
+    .object({ timeMin: z.string(), timeMax: z.string() })
+    .parse(JSON.parse(String(init.body)));
+  return Response.json({ ...range, calendars: { [email]: { busy } } });
+}
+
+test("both calendars must agree, and failed teacher availability never becomes a free slot", async () => {
+  const f = await fixture();
+  try {
+    f.config.googleClientId = "client";
+    f.config.googleClientSecret = "secret";
+    await f.app.store.setSecret(
+      "google-refresh",
+      f.app.calendar.encrypt("owner-refresh"),
+    );
+    await assert.rejects(
+      f.app.calendar.slots("2030-01-06", 45),
+      /Teacher needs to connect/,
+    );
+    await seedTeacher(f);
+    let mode = "busy";
+    let posts = 0;
+    f.app.calendar.fetch = async (url, init = {}) => {
+      if (url.includes("/token")) {
+        const params = new URLSearchParams(String(init.body));
+        return Response.json({
+          access_token:
+            params.get("refresh_token") === "teacher-refresh"
+              ? "teacher-access"
+              : "owner-access",
+        });
+      }
+      if (url.endsWith("/freeBusy")) {
+        assert.equal(
+          new Headers(init.headers).get("Authorization"),
+          "Bearer teacher-access",
+        );
+        assert.deepEqual(JSON.parse(String(init.body)).items, [
+          { id: f.config.teacherEmail },
+        ]);
+        if (mode === "http") return new Response(null, { status: 503 });
+        if (mode === "empty") return Response.json({});
+        const range = JSON.parse(String(init.body));
+        if (mode === "errors")
+          return Response.json({
+            ...range,
+            calendars: {
+              [f.config.teacherEmail ?? ""]: {
+                errors: [{ reason: "notFound" }],
+                busy: [],
+              },
+            },
+          });
+        if (mode === "missing")
+          return Response.json({ ...range, calendars: {} });
+        if (mode === "short")
+          return Response.json({
+            ...range,
+            timeMax: range.timeMin,
+            calendars: { [f.config.teacherEmail ?? ""]: { busy: [] } },
+          });
+        return freeBusyResponse(
+          f.config.teacherEmail ?? "",
+          init,
+          mode === "free"
+            ? []
+            : [
+                {
+                  start: "2030-01-06T08:00:00+02:00",
+                  end:
+                    mode === "reversed"
+                      ? "2030-01-06T07:00:00+02:00"
+                      : "2030-01-06T09:00:00+02:00",
+                },
+              ],
+        );
+      }
+      if (init.method === "POST") {
+        posts++;
+        assert.equal(new URL(url).searchParams.get("sendUpdates"), "all");
+        assert.equal(
+          new Headers(init.headers).get("Authorization"),
+          "Bearer owner-access",
+        );
+        const event = JSON.parse(String(init.body));
+        assert.deepEqual(event.attendees, [{ email: f.config.teacherEmail }]);
+        return Response.json(event);
+      }
+      if (url.includes("/events?"))
+        return Response.json({
+          items: [
+            {
+              id: "ooo",
+              eventType: "outOfOffice",
+              start: { date: "2030-01-06" },
+              end: { date: "2030-01-07" },
+            },
+            {
+              id: "meeting",
+              start: { dateTime: "2030-01-06T10:00:00+02:00" },
+              end: { dateTime: "2030-01-06T11:00:00+02:00" },
+            },
+          ],
+        });
+      return new Response(null, { status: 404 });
+    };
+    const slots = await f.app.calendar.slots("2030-01-06", 45);
+    assert.equal(slots.includes(480), false);
+    assert.equal(slots.includes(540), true);
+    assert.equal(slots.includes(600), false);
+    assert.equal(slots.includes(660), true);
+    for (mode of ["http", "empty", "errors", "missing", "short", "reversed"])
+      await assert.rejects(
+        f.app.calendar.slots("2030-01-06", 45),
+        (error) => error instanceof ApiError && error.status === 503,
+      );
+    mode = "free";
+    assert.equal(
+      (await f.app.calendar.slots("2030-01-06", 45)).includes(480),
+      true,
+    );
+    mode = "busy";
+    await assert.rejects(
+      f.app.calendar.book({
+        date: "2030-01-06",
+        start: 480,
+        duration: 45,
+        requestId: randomUUID(),
+      }),
+      (error) => error instanceof ApiError && error.status === 409,
+    );
+    assert.equal(posts, 0);
+    await f.app.calendar.book({
+      date: "2030-01-06",
+      start: 540,
+      duration: 45,
+      requestId: randomUUID(),
+    });
+    assert.equal(posts, 1);
+  } finally {
+    await f.close();
+  }
+});
+
+test("teacher OAuth binds consent to her session and verified email without changing owner credentials", async () => {
+  const f = await fixture();
+  try {
+    f.config.googleClientId = "client";
+    f.config.googleClientSecret = "secret";
+    const teacher = {
+      name: "Teacher",
+      role: "teacher",
+      email: "teacher@example.com",
+    } satisfies Parameters<Calendar["begin"]>[0]["actor"];
+    const owner = {
+      name: "Snir",
+      role: "student",
+      email: "owner@example.com",
+    } satisfies Parameters<Calendar["begin"]>[0]["actor"];
+    const original = f.app.calendar.encrypt("original-owner-refresh");
+    await f.app.store.setSecret("google-refresh", original);
+    const ownerUrl = new URL(
+      await f.app.calendar.begin({ actor: owner, session: "owner-session" }),
+    );
+    assert.ok(ownerUrl.searchParams.get("scope")?.includes("calendar.events"));
+    let identity = teacher.email;
+    let calls = 0;
+    f.app.calendar.fetch = async (url, init = {}) => {
+      calls++;
+      if (url.includes("/token"))
+        return Response.json({
+          access_token: "teacher-access",
+          refresh_token: "new-teacher-refresh",
+        });
+      if (url.includes("/userinfo"))
+        return Response.json({ email: identity, email_verified: true });
+      if (url.endsWith("/freeBusy"))
+        return freeBusyResponse(teacher.email, init);
+      throw new Error(
+        "Teacher consent must not discover calendars or read events",
+      );
+    };
+    const begin = async () =>
+      new URL(
+        await f.app.calendar.begin({
+          actor: teacher,
+          session: "teacher-session",
+        }),
+      );
+    const url = await begin();
+    assert.equal(
+      url.searchParams.get("scope"),
+      "openid email https://www.googleapis.com/auth/calendar.freebusy",
+    );
+    assert.equal(url.searchParams.get("login_hint"), teacher.email);
+    const state = url.searchParams.get("state") ?? "";
+    const verifierRow = z
+      .object({ verifier: z.string() })
+      .parse(
+        await f.app.store.db
+          .prepare("SELECT verifier FROM oauth WHERE state=?")
+          .get(digest(state)),
+      );
+    assert.equal(
+      url.searchParams.get("code_challenge"),
+      Buffer.from(digest(verifierRow.verifier), "hex").toString("base64url"),
+    );
+    assert.equal(url.searchParams.get("code_challenge_method"), "S256");
+    await assert.rejects(
+      f.app.calendar.callback({
+        actor: teacher,
+        session: "wrong",
+        state,
+        code: "code",
+      }),
+      /expired/,
+    );
+    assert.equal(calls, 0);
+    await assert.rejects(
+      f.app.calendar.callback({
+        actor: teacher,
+        session: "teacher-session",
+        state,
+        code: "code",
+      }),
+      /expired/,
+    );
+    const wrongIdentity = await begin();
+    identity = owner.email;
+    await assert.rejects(
+      f.app.calendar.callback({
+        actor: teacher,
+        session: "teacher-session",
+        state: wrongIdentity.searchParams.get("state") ?? "",
+        code: "code",
+      }),
+      /Connect teacher/,
+    );
+    assert.equal((await f.app.calendar.status()).teacherConnected, false);
+    identity = teacher.email;
+    const good = await begin();
+    await f.app.calendar.callback({
+      actor: teacher,
+      session: "teacher-session",
+      state: good.searchParams.get("state") ?? "",
+      code: "code",
+    });
+    assert.equal(await f.app.store.getSecret("google-refresh"), original);
+    assert.equal(
+      f.app.calendar.decrypt(
+        (await f.app.store.getSecret(
+          `google-teacher-refresh:${teacher.email}`,
+        )) ?? "",
+      ),
+      "new-teacher-refresh",
+    );
+    assert.equal((await f.app.calendar.status()).teacherConnected, true);
+    await assert.rejects(
+      f.app.calendar.callback({
+        actor: teacher,
+        session: "teacher-session",
+        state: good.searchParams.get("state") ?? "",
+        code: "code",
+      }),
+      /expired/,
     );
   } finally {
     await f.close();
