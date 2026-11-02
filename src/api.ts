@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { stateSchema } from "./model";
+import { stateSchema } from "./model.ts";
 
 export const sessionSchema = z.object({
   role: z.enum(["student", "teacher"]),
@@ -18,11 +18,10 @@ export const calendarStatusSchema = z.object({
   vacationsConnected: z.boolean(),
 });
 export class ApiError extends Error {
-  constructor(
-    message: string,
-    readonly status: number,
-  ) {
+  readonly status: number;
+  constructor(message: string, status: number) {
     super(message);
+    this.status = status;
   }
 }
 export async function request<T>(
@@ -50,3 +49,7 @@ export async function request<T>(
   return schema.parse(data);
 }
 export const successSchema = z.unknown();
+
+export function signOut() {
+  return request("/api/logout", successSchema, {});
+}

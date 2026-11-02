@@ -181,7 +181,7 @@ export default function App({
 }: {
   session: Session;
   workspace: Workspace;
-  onLogout: () => void;
+  onLogout: () => Promise<void>;
 }) {
   const [state, setState] = useState(workspace.state);
   const revision = useRef(workspace.revision);
@@ -372,14 +372,22 @@ export default function App({
             <span className="account-name">{session.name}</span>
             <button
               className="text-button"
-              onClick={() => {
+              onClick={async () => {
                 if (dirty.current) {
                   setToast(
                     "Save or export your pending edit before signing out.",
                   );
                   return;
                 }
-                onLogout();
+                try {
+                  await onLogout();
+                } catch (error) {
+                  setToast(
+                    error instanceof Error
+                      ? error.message
+                      : "Could not sign out. Try again.",
+                  );
+                }
               }}
             >
               Sign out

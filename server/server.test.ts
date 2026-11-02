@@ -9,6 +9,7 @@ import { createApplication, type Config } from "./index.ts";
 import { Store, ApiError } from "./store.ts";
 import { Calendar, jerusalemTime } from "./calendar.ts";
 import { stateSchema, createWord } from "../src/model.ts";
+import { signOut } from "../src/api.ts";
 const workspaceSchema = z.object({ state: stateSchema, revision: z.number() });
 function settings(path: string): Config {
   return {
@@ -75,6 +76,39 @@ async function fixture() {
     },
   };
 }
+test("the frontend sign-out action revokes the real session and clears its cookie", async (t) => {
+  const f = await fixture();
+  try {
+    const cookie = await f.claim("owner@example.com", "student");
+    const realFetch = globalThis.fetch;
+    let clearedCookie = "";
+    t.mock.method(
+      globalThis,
+      "fetch",
+      async (input: string | URL | Request, init?: RequestInit) => {
+        const headers = new Headers(init?.headers);
+        headers.set("Origin", f.config.origin);
+        headers.set("Cookie", cookie);
+        const response = await realFetch(
+          new URL(String(input), f.config.origin),
+          { ...init, headers },
+        );
+        clearedCookie = response.headers.get("set-cookie") ?? "";
+        return response;
+      },
+    );
+    await signOut();
+    assert.match(clearedCookie, /buna_session=;.*Max-Age=0/);
+    const response = await realFetch(f.config.origin + "/api/session", {
+      headers: { Cookie: cookie },
+    });
+    assert.equal(response.status, 401);
+  } finally {
+    t.mock.restoreAll();
+    await f.close();
+  }
+});
+
 test("real HTTP sessions, single-use invites, shared state, roles, conflicts and persistence", async () => {
   const f = await fixture();
   try {

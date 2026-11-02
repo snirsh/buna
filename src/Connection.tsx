@@ -4,6 +4,7 @@ import {
   ApiError,
   request,
   sessionSchema,
+  signOut,
   successSchema,
   workspaceSchema,
   type Session,
@@ -53,10 +54,9 @@ export default function Connection() {
       <App
         session={connection.session}
         workspace={connection.workspace}
-        onLogout={() => {
-          void request("/api/logout", successSchema).then(() =>
-            setConnection({ kind: "signed-out" }),
-          );
+        onLogout={async () => {
+          await signOut();
+          setConnection({ kind: "signed-out" });
         }}
       />
     );
