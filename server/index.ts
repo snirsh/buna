@@ -9,6 +9,7 @@ import { z } from "zod";
 import { stateSchema, durationSchema, bookingWindow } from "../src/model.ts";
 import { Store, ApiError, type Actor } from "./store.ts";
 import { Calendar, type CalendarConfig } from "./calendar.ts";
+import { renderProposalEmail } from "./mail.ts";
 import { authorizeSave } from "./policy.ts";
 export type Config = CalendarConfig & {
   databasePath: string;
@@ -311,6 +312,16 @@ export async function createApplication(config: Config) {
         }
         if (url.pathname === "/api/calendar/status" && method === "GET")
           return json(response, 200, await calendar.status());
+        if (url.pathname === "/api/email/connect" && method === "GET") {
+          response.writeHead(302, {
+            Location: await calendar.begin({
+              actor,
+              session: token,
+              purpose: "email",
+            }),
+          });
+          return response.end();
+        }
         if (url.pathname === "/api/calendar/connect" && method === "GET") {
           response.writeHead(302, {
             Location: await calendar.begin({ actor, session: token }),
@@ -318,7 +329,7 @@ export async function createApplication(config: Config) {
           return response.end();
         }
         if (url.pathname === "/api/calendar/callback" && method === "GET") {
-          await calendar.callback({
+          const connectionKind = await calendar.callback({
             actor,
             session: token,
             state: url.searchParams.get("state") ?? "",
@@ -327,7 +338,11 @@ export async function createApplication(config: Config) {
           response.writeHead(302, {
             Location:
               config.origin +
-              (actor.role === "teacher" ? "/#/lessons" : "/#/settings"),
+              (connectionKind === "email"
+                ? "/#/settings"
+                : actor.role === "teacher"
+                  ? "/#/lessons"
+                  : "/#/settings"),
           });
           return response.end();
         }
@@ -348,6 +363,66 @@ export async function createApplication(config: Config) {
           return json(response, 200, {
             slots: await calendar.slots(input.date, input.duration),
           });
+        }
+        if (url.pathname === "/api/proposals" && method === "GET")
+          return json(response, 200, {
+            proposals: await calendar.proposals(actor),
+          });
+        if (url.pathname === "/api/proposals" && method === "POST") {
+          const input = bookingSchema
+            .extend({ lessonId: z.string() })
+            .parse(await body(request));
+          return json(response, 201, await calendar.propose(actor, input));
+        }
+        if (
+          url.pathname === "/api/reschedule-availability" &&
+          method === "GET"
+        ) {
+          const input = z
+            .object({
+              lessonId: z.string(),
+              date: z.iso.date(),
+              duration: z.coerce.number().pipe(durationSchema),
+            })
+            .parse(Object.fromEntries(url.searchParams));
+          return json(response, 200, {
+            slots: await calendar.rescheduleSlots(
+              actor,
+              input.lessonId,
+              input.date,
+              input.duration,
+            ),
+          });
+        }
+        const proposalRoute =
+          /^\/api\/proposals\/([^/]+)(?:\/(decision|email|email-preview))?$/.exec(
+            url.pathname,
+          );
+        if (proposalRoute) {
+          const id = z.uuid().parse(proposalRoute[1]);
+          if (!proposalRoute[2] && method === "GET")
+            return json(response, 200, await calendar.proposal(actor, id));
+          if (proposalRoute[2] === "decision" && method === "POST") {
+            const { action } = z
+              .object({ action: z.enum(["accept", "decline", "withdraw"]) })
+              .parse(await body(request));
+            return json(
+              response,
+              200,
+              await calendar.decide(actor, id, action),
+            );
+          }
+          if (proposalRoute[2] === "email-preview" && method === "GET") {
+            const proposal = await calendar.proposal(actor, id);
+            const mail = renderProposalEmail(proposal);
+            response.writeHead(200, {
+              "Content-Type": "text/html; charset=utf-8",
+              "Cache-Control": "no-store",
+            });
+            return response.end(mail.html);
+          }
+          if (proposalRoute[2] === "email" && method === "POST")
+            return json(response, 200, await calendar.emailProposal(actor, id));
         }
         if (url.pathname === "/api/bookings" && method === "POST")
           return json(

@@ -20,6 +20,7 @@ try {
     "oauth",
     "bookings",
     "auth_attempts",
+    "reschedule_proposals",
   ];
   const snapshot: Record<string, unknown[]> = {};
   await store.db.transaction(async () => {

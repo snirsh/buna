@@ -33,3 +33,9 @@ Public homepage https://buna-chi.vercel.app/about.html and privacy notice https:
 The additional `calendar.freebusy` scope was saved in Google Cloud Data Access on 2 November 2026. Production checks show the owner connection and vacations discovery remain intact. Teacher’s Bună account exists, but she has not yet connected her Google calendar. She must sign in, open Lessons, select Connect my calendar, and approve availability access for set-in-vercel-env-TEACHER_EMAIL. No shared calendar ACL or work access is required. Until then, new availability fails closed.
 
 New user-confirmed bookings invite Teacher using the configured attendee and `sendUpdates=all`. Existing lessons are not retroactively modified. Verification used simulated Google responses and a separate disposable local preview; no live event or invitation was sent.
+
+## Proposal emails through Gmail
+
+The user selected Google sending because the app has no DNS-controlled domain for Resend. Gmail API was enabled and `https://www.googleapis.com/auth/gmail.send` declared in the existing project. Snir connects **Settings → Connect email sending** with owner@example.com. This OAuth flow stores a separate encrypted `google-mail-refresh:<owner-email>` token and never replaces Calendar credentials. Consent verifies the owner email and actual granted send scope. No inbox reading scope is requested.
+
+Both participants can explicitly email their own active proposal to its fixed other participant. Bună sends through Snir’s account and sets Reply-To to the proposer. An email submission attempt is committed before provider I/O. Because Gmail has no send idempotency key, an uncertain attempt is not retried automatically. Provider acceptance is not a delivery receipt. Review links and the email-app fallback remain available without consent. Real sending requires the owner’s personal consent; do not send a test email or alter a real Calendar event during agent verification.

@@ -2391,3 +2391,149 @@
     gap: 12px;
   }
 }
+
+.proposal-page > header {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  padding: 24px max(20px, calc((100% - 1000px) / 2));
+  background: var(--yellow);
+}
+.proposal-page > header > span {
+  margin-left: auto;
+}
+.proposal-review {
+  max-width: 760px;
+  margin: 40px auto;
+  padding: 32px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.proposal-review h1 {
+  font-size: 32px;
+  line-height: 1.2;
+  margin: 28px 0 16px;
+  letter-spacing: -0.025em;
+}
+.proposal-review p,
+.proposal-composer p {
+  margin: 16px 0;
+  max-width: 70ch;
+}
+.proposal-times {
+  margin: 24px 0;
+}
+.proposal-times > div {
+  padding: 18px 0;
+  border-top: 1px solid var(--line);
+}
+.proposal-times > div:last-child {
+  border-bottom: 1px solid var(--line);
+}
+.proposal-times dt {
+  color: var(--muted);
+  font-size: 14px;
+  margin-bottom: 6px;
+}
+.proposal-times dd {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+}
+.proposal-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 20px 0;
+}
+.proposal-sharing {
+  margin-top: 28px;
+  padding-top: 24px;
+  border-top: 1px solid var(--line);
+}
+.proposal-sharing label,
+.proposal-fields label {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-weight: 600;
+}
+.proposal-sharing input,
+.proposal-fields input,
+.proposal-fields select {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 1px solid #b8c2c8;
+  border-radius: 6px;
+  background: #fff;
+  font-size: 16px;
+  color: var(--ink);
+}
+.proposal-fields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 20px;
+  margin: 20px 0;
+}
+.proposal-composer {
+  margin: 24px 0;
+  padding: 24px 0;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+.proposal-inbox {
+  margin: 0 0 32px;
+}
+.proposal-inbox h2 {
+  font-size: 20px;
+  margin-bottom: 12px;
+}
+.proposal-inbox a {
+  display: flex;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 18px 0;
+  border-top: 1px solid var(--line);
+}
+.proposal-inbox small {
+  display: block;
+  color: var(--muted);
+  margin-top: 6px;
+}
+.proposal-inbox a > span:last-child {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+@media (max-width: 540px) {
+  .proposal-review {
+    margin: 20px 12px;
+    padding: 24px 20px;
+  }
+  .proposal-page > header {
+    padding: 20px;
+    gap: 16px;
+  }
+  .proposal-review h1 {
+    font-size: 28px;
+  }
+  .proposal-times dd {
+    font-size: 18px;
+  }
+  .proposal-fields {
+    grid-template-columns: 1fr;
+  }
+  .proposal-inbox a {
+    flex-direction: column;
+    gap: 10px;
+  }
+}
+.proposal-times > div {
+  display: block;
+}
+.proposal-times dt {
+  width: auto;
+}

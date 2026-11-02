@@ -1,5 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import App from "./App";
+import { z } from "zod";
+import { ProposalReview } from "./Rescheduling";
 import {
   ApiError,
   request,
@@ -19,11 +21,21 @@ type Connection =
 export default function Connection() {
   const [connection, setConnection] = useState<Connection>({ kind: "loading" });
   const [attempt, setAttempt] = useState(0);
-  const token = new URLSearchParams(
-    window.location.hash.split("?")[1] ?? "",
-  ).get("token");
+  const [hash, setHash] = useState(window.location.hash);
+  useEffect(() => {
+    const changed = () => setHash(window.location.hash);
+    window.addEventListener("hashchange", changed);
+    return () => window.removeEventListener("hashchange", changed);
+  }, []);
+  const parsedReview = z
+    .uuid()
+    .safeParse(/^#\/review\/([^/?]+)$/.exec(hash)?.[1]);
+  const token = hash.startsWith("#/claim?")
+    ? new URLSearchParams(hash.split("?")[1] ?? "").get("token")
+    : null;
   useEffect(() => {
     let active = true;
+    setConnection({ kind: "loading" });
     async function load() {
       try {
         const session = await request("/api/session", sessionSchema);
@@ -48,7 +60,19 @@ export default function Connection() {
     return () => {
       active = false;
     };
-  }, [attempt]);
+  }, [attempt, parsedReview.success]);
+  if (connection.kind === "ready" && parsedReview.success)
+    return (
+      <ProposalReview
+        key={parsedReview.data}
+        id={parsedReview.data}
+        session={connection.session}
+        onLogout={async () => {
+          await signOut();
+          setConnection({ kind: "signed-out" });
+        }}
+      />
+    );
   if (connection.kind === "ready")
     return (
       <App
@@ -86,8 +110,9 @@ export default function Connection() {
         ) : (
           <SignIn
             token={token}
+            reviewing={parsedReview.success}
             onSuccess={() => {
-              window.location.hash = "/today";
+              if (!parsedReview.success) window.location.hash = "/today";
               setAttempt(attempt + 1);
             }}
           />
@@ -98,9 +123,11 @@ export default function Connection() {
 }
 function SignIn({
   token,
+  reviewing,
   onSuccess,
 }: {
   token: string | null;
+  reviewing: boolean;
   onSuccess: () => void;
 }) {
   const [email, setEmail] = useState("");
@@ -131,7 +158,9 @@ function SignIn({
       <p>
         {token
           ? "Choose a password to activate your private invitation."
-          : "Sign in to your shared space for lessons, words, and practice."}
+          : reviewing
+            ? "Sign in to review the suggested lesson change. Opening this link does not approve it."
+            : "Sign in to your shared space for lessons, words, and practice."}
       </p>
       <form onSubmit={(event) => void submit(event)} className="auth-form">
         {!token && (

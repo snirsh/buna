@@ -19,6 +19,7 @@ const snapshotSchema = z.object({
     oauth: z.array(row),
     bookings: z.array(row),
     auth_attempts: z.array(row),
+    reschedule_proposals: z.array(row).default([]),
   }),
 });
 const file = process.argv[2];

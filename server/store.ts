@@ -60,6 +60,8 @@ export class Store {
       CREATE TABLE IF NOT EXISTS oauth(state TEXT PRIMARY KEY,session_hash TEXT NOT NULL,verifier TEXT NOT NULL,expires BIGINT NOT NULL);
       ALTER TABLE oauth ADD COLUMN IF NOT EXISTS target TEXT;
       ALTER TABLE oauth ADD COLUMN IF NOT EXISTS expected_email TEXT;
+      CREATE TABLE IF NOT EXISTS reschedule_proposals(id TEXT PRIMARY KEY,event_id TEXT NOT NULL,proposer TEXT NOT NULL,recipient TEXT NOT NULL,body TEXT NOT NULL,status TEXT NOT NULL,created BIGINT NOT NULL,expires BIGINT NOT NULL,email_state TEXT NOT NULL DEFAULT 'unsent');
+      CREATE UNIQUE INDEX IF NOT EXISTS one_open_proposal_per_event ON reschedule_proposals(event_id) WHERE status IN ('pending','applying');
       CREATE TABLE IF NOT EXISTS bookings(request_id TEXT PRIMARY KEY,body TEXT NOT NULL,result TEXT);
       CREATE TABLE IF NOT EXISTS auth_attempts(address TEXT PRIMARY KEY,count INTEGER NOT NULL,expires BIGINT NOT NULL);
     `);

@@ -60,6 +60,7 @@ import {
   type Session,
   type Workspace,
 } from "./api";
+import { ProposalComposer, ProposalInbox } from "./Rescheduling";
 import { CalendarConnection } from "./CalendarConnection";
 import { SharedSettings } from "./SharedSettings";
 
@@ -200,6 +201,7 @@ export default function App({
 
   useEffect(() => {
     const change = () => {
+      if (/^#\/review\//.test(window.location.hash)) return;
       const next = resolveView(role, window.location.hash);
       if (window.location.hash !== `#/${next}`) {
         window.history.replaceState(null, "", `#/${next}`);
@@ -1766,6 +1768,8 @@ function Lessons({
   onWorkspace: (workspace: Workspace) => void;
   canChange: () => boolean;
 }) {
+  const [proposing, setProposing] = useState<string | null>(null);
+  const [proposalRefresh, setProposalRefresh] = useState(0);
   const [pendingBooking, setPendingBooking] = useState(readPendingBooking);
   const [booking, setBooking] = useState(() => readPendingBooking() !== null);
   const [weekOffset, setWeekOffset] = useState(0);
@@ -1902,6 +1906,14 @@ function Lessons({
         </span>
       </div>
       <CalendarConnection role={role} />
+      <ProposalInbox
+        refresh={proposalRefresh}
+        canNavigate={() => {
+          if (canChange()) return true;
+          notify("Wait for your edits to save before reviewing a suggestion.");
+          return false;
+        }}
+      />
       <div className="lessons-layout">
         <section className="lesson-list" aria-label="Your lessons">
           {[...lessons]
@@ -1955,10 +1967,9 @@ function Lessons({
                   <div className="lesson-details">
                     {lesson.origin.kind === "google" && (
                       <p className="imported-detail">
-                        Date and time are imported from Google Calendar.{" "}
-                        {role === "student"
-                          ? "Change this booking in the calendar event."
-                          : "Ask Snir to update the calendar event if this booking needs to change."}
+                        Date and time are imported from Google Calendar. Suggest
+                        another time below, or change the event in Google
+                        Calendar and sync.
                       </p>
                     )}
                     <label>
@@ -1978,6 +1989,32 @@ function Lessons({
                         placeholder="What did you cover? What comes next?"
                       />
                     </label>
+                    {lesson.origin.kind === "google" &&
+                      lesson.status === "booked" && (
+                        <>
+                          <button
+                            className="button button-secondary"
+                            onClick={() =>
+                              setProposing(
+                                proposing === lesson.id ? null : lesson.id,
+                              )
+                            }
+                          >
+                            {proposing === lesson.id
+                              ? "Close suggestion"
+                              : "Suggest another time"}
+                          </button>
+                          {proposing === lesson.id && (
+                            <ProposalComposer
+                              lesson={lesson}
+                              canChange={canChange}
+                              onCreated={() =>
+                                setProposalRefresh((value) => value + 1)
+                              }
+                            />
+                          )}
+                        </>
+                      )}
                     <div className="lesson-detail-actions">
                       <button className="text-link" onClick={onHomework}>
                         Lesson homework

@@ -1,6 +1,34 @@
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { z } from "zod";
 import {
+  proposalSchema,
+  proposalStatusSchema,
+  scheduleSchema,
+  type Proposal,
+} from "../src/proposals.ts";
+import { gmailRaw } from "./mail.ts";
+const proposalBodySchema = z.object({
+  request: z.string(),
+  title: z.string(),
+  original: scheduleSchema,
+  suggested: scheduleSchema,
+  etag: z.string(),
+  start: z.string(),
+  end: z.string(),
+});
+const proposalRowSchema = z.object({
+  id: z.uuid(),
+  event_id: z.string(),
+  proposer: z.email(),
+  recipient: z.email(),
+  body: z.string(),
+  status: proposalStatusSchema,
+  created: z.coerce.number(),
+  expires: z.coerce.number(),
+  email_state: proposalSchema.shape.email,
+});
+type ProposalRow = z.infer<typeof proposalRowSchema>;
+import {
   addDays,
   bookingWindow,
   durationSchema,
@@ -24,7 +52,7 @@ export type CalendarConfig = {
   googleClientSecret: string;
   encryptionKey: string;
 };
-type CalendarAccount = "owner" | "teacher";
+type CalendarAccount = "owner" | "teacher" | "mail";
 const busyIntervalSchema = z
   .object({
     start: z.iso.datetime({ offset: true }),
@@ -45,6 +73,7 @@ const freeBusySchema = z.object({
 const tokensSchema = z.object({
   access_token: z.string(),
   refresh_token: z.string().optional(),
+  scope: z.string().optional(),
   expires_in: z.number().optional(),
 });
 const timeSchema = z.object({
@@ -53,6 +82,11 @@ const timeSchema = z.object({
 });
 const eventSchema = z.object({
   id: z.string(),
+  etag: z.string().optional(),
+  recurrence: z.array(z.string()).optional(),
+  extendedProperties: z
+    .object({ private: z.record(z.string(), z.string()).optional() })
+    .optional(),
   summary: z.string().optional(),
   status: z.string().optional(),
   eventType: z.string().optional(),
@@ -65,10 +99,13 @@ const eventSchema = z.object({
     .optional(),
   attendees: z
     .array(
-      z.object({
-        self: z.boolean().optional(),
-        responseStatus: z.string().optional(),
-      }),
+      z
+        .object({
+          email: z.string().optional(),
+          self: z.boolean().optional(),
+          responseStatus: z.string().optional(),
+        })
+        .passthrough(),
     )
     .optional(),
 });
@@ -151,7 +188,15 @@ export class Calendar {
   configured() {
     return !!(this.config.googleClientId && this.config.googleClientSecret);
   }
-  private accountFor(actor: Actor) {
+  private accountFor(actor: Actor, purpose: "calendar" | "email" = "calendar") {
+    if (purpose === "email") {
+      if (actor.role !== "student" || actor.email !== this.config.ownerEmail)
+        throw new ApiError(403, "Only Snir can connect the email sender.");
+      return {
+        target: "mail" satisfies CalendarAccount,
+        email: this.config.ownerEmail,
+      };
+    }
     const target: CalendarAccount =
       actor.role === "student" ? "owner" : "teacher";
     const email =
@@ -167,6 +212,8 @@ export class Calendar {
   }
   private tokenKey(target: CalendarAccount) {
     if (target === "owner") return "google-refresh";
+    if (target === "mail")
+      return `google-mail-refresh:${this.config.ownerEmail}`;
     if (!this.config.teacherEmail)
       throw new ApiError(503, "Teacher’s calendar account is not configured.");
     return `google-teacher-refresh:${this.config.teacherEmail}`;
@@ -184,6 +231,7 @@ export class Calendar {
     return {
       configured: this.configured(),
       ownerConnected: !!(await this.storedRefresh("owner")),
+      emailConnected: !!(await this.storedRefresh("mail")),
       teacherConfigured: !!this.config.teacherEmail,
       teacherConnected: this.config.teacherEmail
         ? !!(await this.storedRefresh("teacher"))
@@ -235,7 +283,7 @@ export class Calendar {
     if (!response.ok)
       throw new ApiError(
         503,
-        `${target === "owner" ? "Snir" : "Teacher"} needs to reconnect Google Calendar.`,
+        `${target === "teacher" ? "Teacher" : "Snir"} needs to reconnect Google Calendar.`,
       );
     return tokensSchema.parse(await response.json());
   }
@@ -244,7 +292,7 @@ export class Calendar {
     if (!refreshToken || !this.configured())
       throw new ApiError(
         503,
-        `${target === "owner" ? "Snir" : "Teacher"} needs to connect Google Calendar before lessons can be booked.`,
+        `${target === "teacher" ? "Teacher" : "Snir"} needs to connect Google Calendar before lessons can be booked.`,
       );
     return (
       await this.tokenRequest(
@@ -253,8 +301,16 @@ export class Calendar {
       )
     ).access_token;
   }
-  async begin({ actor, session }: { actor: Actor; session: string }) {
-    const account = this.accountFor(actor);
+  async begin({
+    actor,
+    session,
+    purpose = "calendar",
+  }: {
+    actor: Actor;
+    session: string;
+    purpose?: "calendar" | "email";
+  }) {
+    const account = this.accountFor(actor, purpose);
     if (!this.configured())
       throw new ApiError(
         503,
@@ -284,9 +340,11 @@ export class Calendar {
         redirect_uri: this.config.origin + "/api/calendar/callback",
         response_type: "code",
         scope:
-          account.target === "owner"
-            ? "openid email https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/calendar.calendarlist.readonly"
-            : "openid email https://www.googleapis.com/auth/calendar.freebusy",
+          account.target === "mail"
+            ? "openid email https://www.googleapis.com/auth/gmail.send"
+            : account.target === "owner"
+              ? "openid email https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/calendar.calendarlist.readonly"
+              : "openid email https://www.googleapis.com/auth/calendar.freebusy",
         access_type: "offline",
         prompt: "consent",
         state,
@@ -309,11 +367,10 @@ export class Calendar {
     state: string;
     code: string;
   }) {
-    const account = this.accountFor(actor);
     const row = z
       .object({
         session_hash: z.string(),
-        target: z.enum(["owner", "teacher"]),
+        target: z.enum(["owner", "teacher", "mail"]),
         expected_email: z.email(),
         verifier: z.string(),
         expires: z.coerce.number(),
@@ -325,6 +382,10 @@ export class Calendar {
           )
           .get(digest(state)),
       );
+    const account = this.accountFor(
+      actor,
+      row.success && row.data.target === "mail" ? "email" : "calendar",
+    );
     if (
       !row.success ||
       row.data.session_hash !== digest(session) ||
@@ -376,6 +437,22 @@ export class Calendar {
         400,
         "Google did not grant offline access. Reconnect and allow the requested access.",
       );
+    if (account.target === "mail") {
+      if (
+        !tokens.scope
+          ?.split(" ")
+          .includes("https://www.googleapis.com/auth/gmail.send")
+      )
+        throw new ApiError(
+          403,
+          "Google did not grant email sending. Reconnect and allow sending permission.",
+        );
+      await this.store.setSecret(
+        this.tokenKey("mail"),
+        this.encrypt(tokens.refresh_token),
+      );
+      return "email";
+    }
     if (account.target === "teacher") {
       const now = Date.now();
       await this.queryTeacherBusy(
@@ -507,7 +584,7 @@ export class Calendar {
   private async teacherBusy(start: string, end: string) {
     return this.queryTeacherBusy(await this.token("teacher"), start, end);
   }
-  async slots(date: string, duration: Duration) {
+  async slots(date: string, duration: Duration, excludeEventId?: string) {
     const start = jerusalemTime(date, 0).toISOString(),
       end = jerusalemTime(addDays(date, 1), 0).toISOString();
     const [events, teacherBusy] = await Promise.all([
@@ -518,6 +595,7 @@ export class Calendar {
     if (day === 5 || day === 6) return [];
     const blockers = events.filter(
       (e) =>
+        e.id !== excludeEventId &&
         e.status !== "cancelled" &&
         e.transparency !== "transparent" &&
         e.eventType !== "outOfOffice" &&
@@ -744,5 +822,527 @@ export class Calendar {
         "Google may have created this lesson, but Bună could not save the confirmation. Retry this same booking request to recover its result.",
       );
     }
+  }
+  private async sourceEvent(eventId: string) {
+    const token = await this.token("owner");
+    const endpoint = `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(this.config.ownerEmail)}/events/${encodeURIComponent(eventId)}`;
+    const response = await this.fetch(endpoint, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (response.status === 404 || response.status === 410)
+      throw new ApiError(
+        409,
+        "This lesson was removed from Google Calendar. Sync the schedule before suggesting another time.",
+      );
+    if (!response.ok)
+      throw new ApiError(
+        503,
+        "Could not check the original lesson. Try again.",
+      );
+    return { event: eventSchema.parse(await response.json()), token, endpoint };
+  }
+  private validSource(event: GoogleEvent) {
+    if (
+      !isLesson(event) ||
+      event.status === "cancelled" ||
+      event.recurrence?.length ||
+      !(
+        event.organizer?.self ||
+        event.organizer?.email?.toLowerCase() === this.config.ownerEmail
+      )
+    )
+      throw new ApiError(
+        409,
+        "Only upcoming Romanian lessons organized by Snir can be changed here. Change other events in Google Calendar.",
+      );
+    if (
+      !event.etag ||
+      !event.start?.dateTime ||
+      !event.end?.dateTime ||
+      !Number.isFinite(eventTime(event.start)) ||
+      !Number.isFinite(eventTime(event.end))
+    )
+      throw new ApiError(
+        502,
+        "Google did not return a complete lesson. Try syncing the schedule.",
+      );
+    return this.lesson(event);
+  }
+  private async lessonSource(lessonId: string) {
+    const lesson = (await this.store.workspace()).state.lessons.find(
+      (l) => l.id === lessonId,
+    );
+    if (!lesson || lesson.origin.kind !== "google")
+      throw new ApiError(404, "This calendar lesson could not be found.");
+    return lesson.origin.eventId;
+  }
+  async rescheduleSlots(
+    actor: Actor,
+    lessonId: string,
+    date: string,
+    duration: Duration,
+  ) {
+    this.accountFor(actor);
+    return this.slots(date, duration, await this.lessonSource(lessonId));
+  }
+  private async proposalRow(actor: Actor, id: string) {
+    this.accountFor(actor);
+    const row = proposalRowSchema.safeParse(
+      await this.store.db
+        .prepare("SELECT * FROM reschedule_proposals WHERE id=?")
+        .get(id),
+    );
+    if (
+      !row.success ||
+      (row.data.proposer !== actor.email && row.data.recipient !== actor.email)
+    )
+      throw new ApiError(
+        404,
+        "This proposal could not be found in your shared space.",
+      );
+    return row.data;
+  }
+  private proposalView(actor: Actor, row: ProposalRow): Proposal {
+    const body = proposalBodySchema.parse(JSON.parse(row.body));
+    const status =
+      row.status === "pending" && row.expires <= Date.now()
+        ? "expired"
+        : row.status;
+    return {
+      id: row.id,
+      title: body.title,
+      proposer: row.proposer,
+      recipient: row.recipient,
+      original: body.original,
+      suggested: body.suggested,
+      expires: row.expires,
+      status,
+      email: row.email_state,
+      url: `${this.config.origin}/#/review/${row.id}`,
+      canDecide:
+        row.recipient === actor.email &&
+        (status === "pending" || status === "applying"),
+      canWithdraw: row.proposer === actor.email && status === "pending",
+      canEmail:
+        row.proposer === actor.email &&
+        status === "pending" &&
+        row.email_state === "unsent",
+    };
+  }
+  async proposal(actor: Actor, id: string) {
+    return this.proposalView(actor, await this.proposalRow(actor, id));
+  }
+  async proposals(actor: Actor) {
+    this.accountFor(actor);
+    const rows = await this.store.db
+      .prepare(
+        "SELECT * FROM reschedule_proposals WHERE proposer=? OR recipient=? ORDER BY created DESC LIMIT 100",
+      )
+      .all(actor.email, actor.email);
+    return rows.map((row) =>
+      this.proposalView(actor, proposalRowSchema.parse(row)),
+    );
+  }
+  async propose(
+    actor: Actor,
+    input: {
+      requestId: string;
+      lessonId: string;
+      date: string;
+      start: number;
+      duration: Duration;
+    },
+  ) {
+    this.accountFor(actor);
+    const recipient =
+      actor.role === "student"
+        ? this.config.teacherEmail
+        : this.config.ownerEmail;
+    if (!recipient)
+      throw new ApiError(
+        503,
+        "Configure both participants before suggesting a time.",
+      );
+    const request = JSON.stringify(input);
+    return this.store.db.bookingLock(async () => {
+      const existing = await this.store.db
+        .prepare("SELECT * FROM reschedule_proposals WHERE id=?")
+        .get(input.requestId);
+      if (existing) {
+        const row = proposalRowSchema.parse(existing),
+          body = proposalBodySchema.parse(JSON.parse(row.body));
+        if (row.proposer !== actor.email || body.request !== request)
+          throw new ApiError(
+            409,
+            "This request was already used for another proposal.",
+          );
+        return this.proposalView(actor, row);
+      }
+      const eventId = await this.lessonSource(input.lessonId);
+      const { event } = await this.sourceEvent(eventId),
+        original = this.validSource(event);
+      const originalStart = eventTime(event.start),
+        targetStart = jerusalemTime(input.date, input.start).getTime();
+      if (originalStart <= Date.now())
+        throw new ApiError(
+          409,
+          "This lesson has already started. Choose an upcoming lesson.",
+        );
+      if (
+        original.date === input.date &&
+        original.start === input.start &&
+        original.duration === input.duration
+      )
+        throw new ApiError(
+          400,
+          "Choose a different time from the current lesson.",
+        );
+      await this.store.db
+        .prepare(
+          "UPDATE reschedule_proposals SET status='expired' WHERE event_id=? AND status='pending' AND expires<=?",
+        )
+        .run(eventId, Date.now());
+      if (
+        await this.store.db
+          .prepare(
+            "SELECT id FROM reschedule_proposals WHERE event_id=? AND status IN ('pending','applying')",
+          )
+          .get(eventId)
+      )
+        throw new ApiError(
+          409,
+          "This lesson already has an open proposal. Review or withdraw it first.",
+        );
+      if (
+        !(await this.slots(input.date, input.duration, eventId)).includes(
+          input.start,
+        )
+      )
+        throw new ApiError(
+          409,
+          "That time is not free on both calendars. Choose another time.",
+        );
+      const body = proposalBodySchema.parse({
+        request,
+        title: original.title,
+        original: {
+          date: original.date,
+          start: original.start,
+          duration: original.duration,
+        },
+        suggested: {
+          date: input.date,
+          start: input.start,
+          duration: input.duration,
+        },
+        etag: event.etag,
+        start: event.start?.dateTime,
+        end: event.end?.dateTime,
+      });
+      await this.store.db
+        .prepare(
+          "INSERT INTO reschedule_proposals(id,event_id,proposer,recipient,body,status,created,expires,email_state) VALUES(?,?,?,?,?,'pending',?,?,'unsent')",
+        )
+        .run(
+          input.requestId,
+          eventId,
+          actor.email,
+          recipient,
+          JSON.stringify(body),
+          Date.now(),
+          Math.min(Date.now() + 7 * 86400000, originalStart, targetStart),
+        );
+      return this.proposal(actor, input.requestId);
+    });
+  }
+  private async finishMove(row: ProposalRow, event: GoogleEvent) {
+    const current = await this.store.workspace();
+    const existing = current.state.lessons.find(
+      (l) => l.origin.kind === "google" && l.origin.eventId === event.id,
+    );
+    const lesson = this.lesson(event, existing?.notes);
+    const workspace = await this.store.save(
+      {
+        ...current.state,
+        lessons: [
+          ...current.state.lessons.filter((l) => l.id !== lesson.id),
+          lesson,
+        ].sort((a, b) => a.date.localeCompare(b.date) || a.start - b.start),
+      },
+      current.revision,
+    );
+    await this.store.db
+      .prepare("UPDATE reschedule_proposals SET status='accepted' WHERE id=?")
+      .run(row.id);
+    return workspace;
+  }
+  async decide(
+    actor: Actor,
+    id: string,
+    action: "accept" | "decline" | "withdraw",
+  ) {
+    // Commit the applying claim before Google can receive a write, including process crashes.
+    if (action === "accept")
+      await this.store.db.bookingLock(async () => {
+        const row = await this.proposalRow(actor, id);
+        if (row.recipient !== actor.email)
+          throw new ApiError(
+            403,
+            "Only the recipient can approve this proposal.",
+          );
+        if (row.status !== "pending" || row.expires <= Date.now()) return false;
+        const body = proposalBodySchema.parse(JSON.parse(row.body));
+        const { event } = await this.sourceEvent(row.event_id);
+        if (
+          event.extendedProperties?.private?.bunaProposalId === id ||
+          event.etag !== body.etag ||
+          event.start?.dateTime !== body.start ||
+          event.end?.dateTime !== body.end
+        )
+          return false;
+        this.validSource(event);
+        if (
+          !(
+            await this.slots(
+              body.suggested.date,
+              body.suggested.duration,
+              row.event_id,
+            )
+          ).includes(body.suggested.start)
+        )
+          throw new ApiError(
+            409,
+            "The suggested time is no longer free on both calendars. The current booking stays unchanged.",
+          );
+        await this.store.db
+          .prepare(
+            "UPDATE reschedule_proposals SET status='applying' WHERE id=?",
+          )
+          .run(id);
+        return true;
+      });
+    const result = await this.store.db.bookingLock(async () => {
+      const row = await this.proposalRow(actor, id),
+        body = proposalBodySchema.parse(JSON.parse(row.body));
+      if (
+        (action === "withdraw" ? row.proposer : row.recipient) !== actor.email
+      )
+        throw new ApiError(
+          403,
+          "Only the intended participant can make this decision.",
+        );
+      if (row.status === "accepted")
+        return { proposal: this.proposalView(actor, row) };
+      if (!["pending", "applying"].includes(row.status))
+        return { proposal: this.proposalView(actor, row) };
+      if (row.status === "applying" && action !== "accept")
+        throw new ApiError(
+          409,
+          "A calendar update is being confirmed. The recipient must check its outcome before another decision.",
+        );
+      const { event, token, endpoint } = await this.sourceEvent(row.event_id);
+      const targetStart = jerusalemTime(
+        body.suggested.date,
+        body.suggested.start,
+      ).getTime();
+      const matches =
+        event.extendedProperties?.private?.bunaProposalId === id &&
+        eventTime(event.start) === targetStart &&
+        eventTime(event.end) === targetStart + body.suggested.duration * 60000;
+      if (matches) {
+        await this.finishMove(row, event);
+        return { proposal: await this.proposal(actor, id) };
+      }
+      if (
+        event.status === "cancelled" ||
+        event.etag !== body.etag ||
+        event.start?.dateTime !== body.start ||
+        event.end?.dateTime !== body.end
+      ) {
+        await this.store.db
+          .prepare("UPDATE reschedule_proposals SET status='stale' WHERE id=?")
+          .run(id);
+        return { proposal: await this.proposal(actor, id) };
+      }
+      this.validSource(event);
+      if (row.expires <= Date.now()) {
+        if (row.status === "applying")
+          return {
+            failure:
+              "A previous update is still unconfirmed. Check its outcome again or review the event in Google Calendar.",
+            status: 503,
+          };
+        await this.store.db
+          .prepare(
+            "UPDATE reschedule_proposals SET status='expired' WHERE id=?",
+          )
+          .run(id);
+        return { proposal: await this.proposal(actor, id) };
+      }
+      if (action !== "accept") {
+        await this.store.db
+          .prepare("UPDATE reschedule_proposals SET status=? WHERE id=?")
+          .run(action === "decline" ? "declined" : "withdrawn", id);
+        return { proposal: await this.proposal(actor, id) };
+      }
+      if (
+        !(
+          await this.slots(
+            body.suggested.date,
+            body.suggested.duration,
+            row.event_id,
+          )
+        ).includes(body.suggested.start)
+      ) {
+        return {
+          failure:
+            "The suggested time is no longer free on both calendars. The current booking stays unchanged.",
+          status: 409,
+        };
+      }
+      await this.store.db
+        .prepare("UPDATE reschedule_proposals SET status='applying' WHERE id=?")
+        .run(id);
+      try {
+        const attendees = event.attendees ?? [];
+        const response = await this.fetch(endpoint + "?sendUpdates=all", {
+          method: "PATCH",
+          headers: {
+            Authorization: `Bearer ${token}`,
+            "Content-Type": "application/json",
+            "If-Match": body.etag,
+          },
+          body: JSON.stringify({
+            start: {
+              dateTime: new Date(targetStart).toISOString(),
+              timeZone: "Asia/Jerusalem",
+            },
+            end: {
+              dateTime: new Date(
+                targetStart + body.suggested.duration * 60000,
+              ).toISOString(),
+              timeZone: "Asia/Jerusalem",
+            },
+            extendedProperties: {
+              private: {
+                ...event.extendedProperties?.private,
+                bunaProposalId: id,
+              },
+            },
+            ...(attendees.some(
+              (a) => a.email?.toLowerCase() === this.config.teacherEmail,
+            )
+              ? {}
+              : {
+                  attendees: [
+                    ...attendees,
+                    { email: this.config.teacherEmail },
+                  ],
+                }),
+          }),
+        });
+        if (response.status === 412) {
+          await this.store.db
+            .prepare(
+              "UPDATE reschedule_proposals SET status='stale' WHERE id=?",
+            )
+            .run(id);
+          return { proposal: await this.proposal(actor, id) };
+        }
+        if (!response.ok)
+          throw new ApiError(503, "Google did not confirm the update.");
+        const moved = eventSchema.parse(await response.json());
+        if (
+          moved.id !== row.event_id ||
+          moved.extendedProperties?.private?.bunaProposalId !== id ||
+          eventTime(moved.start) !== targetStart ||
+          eventTime(moved.end) !== targetStart + body.suggested.duration * 60000
+        )
+          throw new ApiError(
+            503,
+            "Google returned an incomplete confirmation.",
+          );
+        await this.finishMove(row, moved);
+        return { proposal: await this.proposal(actor, id) };
+      } catch {
+        return {
+          status: 503,
+          failure:
+            "The calendar update could not be confirmed. Use Check update outcome on this proposal; do not create a replacement booking.",
+        };
+      }
+    });
+    if ("failure" in result && result.failure !== undefined)
+      throw new ApiError(result.status ?? 503, result.failure);
+    return result.proposal;
+  }
+  async emailProposal(actor: Actor, id: string) {
+    const claim = await this.store.db.bookingLock(async () => {
+      const row = await this.proposalRow(actor, id);
+      if (row.proposer !== actor.email)
+        throw new ApiError(
+          403,
+          "Only the proposer can send this review email.",
+        );
+      if (row.status !== "pending" || row.expires <= Date.now())
+        throw new ApiError(409, "Only an active proposal can be emailed.");
+      if (row.email_state !== "unsent") return null;
+      if (!(await this.storedRefresh("mail")))
+        throw new ApiError(
+          503,
+          "Snir needs to connect email sending in Settings. You can copy the review link now.",
+        );
+      await this.store.db
+        .prepare(
+          "UPDATE reschedule_proposals SET email_state='attempted' WHERE id=?",
+        )
+        .run(id);
+      const body = proposalBodySchema.parse(JSON.parse(row.body));
+      return {
+        proposer: row.proposer,
+        recipient: row.recipient,
+        original: body.original,
+        suggested: body.suggested,
+        url: this.proposalView(actor, row).url,
+        expires: row.expires,
+      };
+    });
+    if (claim) {
+      try {
+        const token = await this.token("mail");
+        const response = await this.fetch(
+          "https://gmail.googleapis.com/gmail/v1/users/me/messages/send",
+          {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${token}`,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              raw: gmailRaw(claim, this.config.ownerEmail, id),
+            }),
+          },
+        );
+        if (
+          !response.ok ||
+          !z
+            .object({ id: z.string() })
+            .safeParse(await response.json().catch(() => null)).success
+        )
+          throw new Error("Unconfirmed send");
+        await this.store.db
+          .prepare(
+            "UPDATE reschedule_proposals SET email_state='sent' WHERE id=?",
+          )
+          .run(id);
+      } catch {
+        await this.store.db
+          .prepare(
+            "UPDATE reschedule_proposals SET email_state='unknown' WHERE id=?",
+          )
+          .run(id);
+      }
+    }
+    return this.proposal(actor, id);
   }
 }

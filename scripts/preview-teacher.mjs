@@ -2,7 +2,7 @@ import { createServer } from "node:http";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { createApplication } from "../server/index.ts";
 import { addDays, stateSchema } from "../src/model.ts";
 import { jerusalemDate, jerusalemTime } from "../server/calendar.ts";
@@ -31,6 +31,8 @@ while ([5, 6].includes(new Date(`${day}T12:00:00Z`).getUTCDay()))
 function event(id, summary, start, duration) {
   return {
     id,
+    etag: `"${id}"`,
+    organizer: { self: true, email: config.ownerEmail },
     summary,
     start: { dateTime: jerusalemTime(day, start).toISOString() },
     end: { dateTime: jerusalemTime(day, start + duration).toISOString() },
@@ -72,6 +74,11 @@ app.calendar.fetch = async (value, init = {}) => {
       },
     });
   }
+  if (
+    url.origin === "https://gmail.googleapis.com" &&
+    url.pathname.endsWith("/messages/send")
+  )
+    return Response.json({ id: "preview-email" });
   const base = `/calendar/v3/calendars/${encodeURIComponent(config.ownerEmail)}/events`;
   if (
     url.origin !== "https://www.googleapis.com" ||
@@ -84,6 +91,10 @@ app.calendar.fetch = async (value, init = {}) => {
       (item) =>
         item.id === decodeURIComponent(url.pathname.slice(base.length + 1)),
     );
+    if (found && init.method === "PATCH") {
+      const changes = JSON.parse(String(init.body));
+      Object.assign(found, changes, { etag: '"updated-preview"' });
+    }
     return found ? Response.json(found) : new Response(null, { status: 404 });
   }
   if (init.method === "POST") {
@@ -112,6 +123,10 @@ await app.store.setSecret(
 await app.store.setSecret(
   `google-teacher-refresh:${config.teacherEmail}`,
   app.calendar.encrypt("teacher-preview-only"),
+);
+await app.store.setSecret(
+  `google-mail-refresh:${config.ownerEmail}`,
+  app.calendar.encrypt("mail-preview-only"),
 );
 await app.store.setSecret("vacations-calendar", "preview-only");
 await app.calendar.sync();
@@ -156,6 +171,13 @@ await app.store.save(
   }),
   current.revision,
 );
+const previewProposal = await app.calendar.propose(student, {
+  requestId: randomUUID(),
+  lessonId: `google:${config.ownerEmail}:preview-lesson`,
+  date: day,
+  start: 840,
+  duration: 90,
+});
 const banner = `<aside aria-label="Teacher preview" style="background:#242b30;color:#fff;padding:12px 20px;font:15px/1.5 Figtree,sans-serif;text-align:center"><strong>Teacher's preview</strong> · Simulated calendar and disposable learning data. Confirming a booking creates a test lesson only. <a href="/#/lessons" style="color:#f1d044;text-decoration:underline">Lessons</a></aside>`;
 const server = createServer(async (request, response) => {
   if (request.url === "/preview/start" || request.url === "/preview/student") {
@@ -189,6 +211,7 @@ server.on("error", async (error) => {
   process.exitCode = 1;
 });
 server.listen(port, "127.0.0.1", () => {
+  console.log(`Proposal review: ${origin}/#/review/${previewProposal.id}`);
   console.log(`Teacher preview: ${origin}/preview/start`);
   console.log(
     `Example lesson and busy period: ${day}. Real Google requests are blocked.`,

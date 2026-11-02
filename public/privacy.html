@@ -91,6 +91,25 @@
         whether it appears on their calendar. Existing lessons are not
         automatically invited again.
       </p>
+      <h2>Email and suggested lesson changes</h2>
+      <p>
+        Either participant can propose a new lesson time and share a private
+        review URL. Bună stores the original and suggested schedules, proposer,
+        intended recipient, expiry, decision and email attempt status. Opening a
+        link does not approve a change. The intended recipient must sign in and
+        approve before Bună updates the original Google Calendar event and sends
+        guest updates.
+      </p>
+      <p>
+        The learner may separately authorize the Gmail send-only permission,
+        gmail.send. Bună uses it only when a participant chooses to email a
+        proposal to the other configured participant. Emails are sent from the
+        learner’s Google account, with the proposer as Reply-To. This permission
+        does not let Bună read your inbox. The email includes lesson times and a
+        review link. Bună stores a separately encrypted sending refresh token;
+        it does not store a copy of your mailbox. Google processes and delivers
+        the email. An uncertain send is not automatically retried.
+      </p>
       <h2 id="sharing">Who can see it</h2>
       <p>
         The learner and invited teacher can see shared lessons, notes,

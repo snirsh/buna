@@ -9,6 +9,7 @@ import { createApplication, type Config } from "./index.ts";
 import { Store, ApiError, digest } from "./store.ts";
 import { Calendar, jerusalemTime } from "./calendar.ts";
 import { stateSchema, createWord } from "../src/model.ts";
+import { proposalSchema } from "../src/proposals.ts";
 import { signOut } from "../src/api.ts";
 const workspaceSchema = z.object({ state: stateSchema, revision: z.number() });
 function settings(path: string): Config {
@@ -351,6 +352,7 @@ test("real HTTP sessions, single-use invites, shared state, roles, conflicts and
       {
         configured: false,
         ownerConnected: false,
+        emailConnected: false,
         teacherConfigured: true,
         teacherConnected: false,
         vacationsConnected: false,
@@ -1248,6 +1250,703 @@ test("live booking accepts 14:00–15:30 and the last 45-minute slot, while reje
     );
     assert.equal(posts, 2);
   } finally {
+    await f.close();
+  }
+});
+
+async function rescheduleFixture() {
+  const f = await fixture();
+  f.config.googleClientId = "client";
+  f.config.googleClientSecret = "secret";
+  await f.app.store.setSecret(
+    "google-refresh",
+    f.app.calendar.encrypt("owner-refresh"),
+  );
+  await seedTeacher(f);
+  const original = {
+    id: "source-lesson",
+    etag: '"original"',
+    summary: "Romanian Lesson",
+    description: "Keep this description",
+    organizer: { self: true, email: f.config.ownerEmail },
+    start: { dateTime: "2030-01-06T10:00:00+02:00" },
+    end: { dateTime: "2030-01-06T11:00:00+02:00" },
+    attendees: [{ email: "other@example.com", responseStatus: "accepted" }],
+    extendedProperties: { private: { keep: "preserved", bunaProposalId: "" } },
+  };
+  let remote = { ...original };
+  let patches = 0,
+    sends = 0,
+    losePatch = false,
+    loseMail = false,
+    teacherBlocked = false,
+    stale = false,
+    rawMail = "";
+  const current = await f.app.store.workspace();
+  const lesson = f.app.calendar.lesson(original, "Keep my lesson notes");
+  await f.app.store.save(
+    { ...current.state, lessons: [lesson] },
+    current.revision,
+  );
+  f.app.calendar.fetch = async (url, init = {}) => {
+    if (url.includes("/token"))
+      return Response.json({ access_token: "access" });
+    if (url.includes("gmail/v1")) {
+      sends++;
+      rawMail = z
+        .object({ raw: z.string() })
+        .parse(JSON.parse(String(init.body))).raw;
+      if (loseMail) throw new Error("Lost email response");
+      return Response.json({ id: "sent-id" });
+    }
+    if (url.endsWith("/freeBusy"))
+      return freeBusyResponse(
+        f.config.teacherEmail ?? "",
+        init,
+        teacherBlocked
+          ? [
+              {
+                start: "2030-01-07T08:00:00+02:00",
+                end: "2030-01-07T09:00:00+02:00",
+              },
+            ]
+          : [],
+      );
+    if (init.method === "PATCH") {
+      patches++;
+      assert.equal(new URL(url).searchParams.get("sendUpdates"), "all");
+      assert.equal(new Headers(init.headers).get("If-Match"), original.etag);
+      assert.ok(url.includes("/events/source-lesson"));
+      if (stale) return new Response(null, { status: 412 });
+      const change = z
+        .object({
+          start: z.object({ dateTime: z.string() }),
+          end: z.object({ dateTime: z.string() }),
+          attendees: z
+            .array(
+              z.object({
+                email: z.string(),
+                responseStatus: z.string().default("needsAction"),
+              }),
+            )
+            .optional(),
+          extendedProperties: z.object({
+            private: z.object({ keep: z.string(), bunaProposalId: z.string() }),
+          }),
+        })
+        .parse(JSON.parse(String(init.body)));
+      remote = {
+        ...remote,
+        ...change,
+        attendees: change.attendees ?? remote.attendees,
+        etag: '"moved"',
+      };
+      if (losePatch) throw new Error("Lost PATCH response");
+      return Response.json(remote);
+    }
+    if (url.includes("/events?")) return Response.json({ items: [remote] });
+    return Response.json(remote);
+  };
+  const ownerCookie = await f.claim(f.config.ownerEmail, "student"),
+    teacherCookie = await f.claim(f.config.teacherEmail ?? "", "teacher");
+  const proposalInput = {
+    requestId: randomUUID(),
+    lessonId: lesson.id,
+    date: "2030-01-07",
+    start: 480,
+    duration: 45,
+  };
+  return {
+    ...f,
+    lesson,
+    ownerCookie,
+    teacherCookie,
+    proposalInput,
+    original,
+    get remote() {
+      return remote;
+    },
+    get patches() {
+      return patches;
+    },
+    get sends() {
+      return sends;
+    },
+    get rawMail() {
+      return rawMail;
+    },
+    get losePatch() {
+      return losePatch;
+    },
+    set losePatch(value: boolean) {
+      losePatch = value;
+    },
+    get loseMail() {
+      return loseMail;
+    },
+    set loseMail(value: boolean) {
+      loseMail = value;
+    },
+    get teacherBlocked() {
+      return teacherBlocked;
+    },
+    set teacherBlocked(value: boolean) {
+      teacherBlocked = value;
+    },
+    get stale() {
+      return stale;
+    },
+    set stale(value: boolean) {
+      stale = value;
+    },
+    set externalEtag(value: string) {
+      remote = { ...remote, etag: value };
+    },
+  };
+}
+test("a review URL is read-only, survives replay, and only the recipient can approve a same-event change", async () => {
+  const f = await rescheduleFixture();
+  try {
+    const create = await f.call(
+      "/api/proposals",
+      "POST",
+      f.proposalInput,
+      f.ownerCookie,
+    );
+    assert.equal(create.status, 201);
+    const proposal = proposalSchema.parse(await create.json());
+    assert.equal(proposal.recipient, f.config.teacherEmail);
+    assert.ok(proposal.url.endsWith(`/#/review/${proposal.id}`));
+    assert.equal((await f.call(`/api/proposals/${proposal.id}`)).status, 401);
+    const read = await f.call(
+      `/api/proposals/${proposal.id}`,
+      "GET",
+      undefined,
+      f.teacherCookie,
+    );
+    assert.equal(read.status, 200);
+    assert.equal(f.patches, 0);
+    assert.equal(f.sends, 0);
+    assert.equal(proposalSchema.parse(await read.json()).canDecide, true);
+    assert.equal(
+      (
+        await f.call(
+          `/api/proposals/${proposal.id}/decision`,
+          "GET",
+          undefined,
+          f.teacherCookie,
+        )
+      ).status,
+      404,
+    );
+    assert.equal(
+      (
+        await f.call(
+          `/api/proposals/${proposal.id}/decision`,
+          "POST",
+          { action: "accept" },
+          f.ownerCookie,
+        )
+      ).status,
+      403,
+    );
+    const replay = await f.call(
+      "/api/proposals",
+      "POST",
+      f.proposalInput,
+      f.ownerCookie,
+    );
+    assert.equal(proposalSchema.parse(await replay.json()).id, proposal.id);
+    assert.equal(
+      (
+        await f.call(
+          "/api/proposals",
+          "POST",
+          { ...f.proposalInput, start: 495 },
+          f.ownerCookie,
+        )
+      ).status,
+      409,
+    );
+    assert.equal(
+      (
+        await f.call(
+          "/api/proposals",
+          "POST",
+          { ...f.proposalInput, requestId: randomUUID() },
+          f.ownerCookie,
+        )
+      ).status,
+      409,
+    );
+    const accept = await f.call(
+      `/api/proposals/${proposal.id}/decision`,
+      "POST",
+      { action: "accept" },
+      f.teacherCookie,
+    );
+    assert.equal(accept.status, 200);
+    assert.equal(proposalSchema.parse(await accept.json()).status, "accepted");
+    assert.equal(f.patches, 1);
+    assert.equal(f.remote.description, "Keep this description");
+    assert.equal(f.remote.extendedProperties.private.keep, "preserved");
+    assert.deepEqual(f.remote.attendees, [
+      { email: "other@example.com", responseStatus: "accepted" },
+      { email: f.config.teacherEmail, responseStatus: "needsAction" },
+    ]);
+    const state = await f.app.store.workspace();
+    assert.equal(state.state.lessons.length, 1);
+    assert.equal(state.state.lessons[0]?.notes, "Keep my lesson notes");
+    assert.equal(state.state.lessons[0]?.date, "2030-01-07");
+    assert.equal(
+      (
+        await f.call(
+          `/api/proposals/${proposal.id}/decision`,
+          "POST",
+          { action: "accept" },
+          f.teacherCookie,
+        )
+      ).status,
+      200,
+    );
+    assert.equal(f.patches, 1);
+  } finally {
+    await f.close();
+  }
+});
+test("lost Google move responses are reconciled without another PATCH or invitation", async () => {
+  const f = await rescheduleFixture();
+  try {
+    const p = proposalSchema.parse(
+      await (
+        await f.call("/api/proposals", "POST", f.proposalInput, f.ownerCookie)
+      ).json(),
+    );
+    f.losePatch = true;
+    assert.equal(
+      (
+        await f.call(
+          `/api/proposals/${p.id}/decision`,
+          "POST",
+          { action: "accept" },
+          f.teacherCookie,
+        )
+      ).status,
+      503,
+    );
+    assert.equal(
+      (
+        await f.app.calendar.proposals({
+          name: "Snir",
+          role: "student",
+          email: f.config.ownerEmail,
+        })
+      )[0]?.status,
+      "applying",
+    );
+    assert.equal(
+      (
+        await f.call(
+          `/api/proposals/${p.id}/decision`,
+          "POST",
+          { action: "withdraw" },
+          f.ownerCookie,
+        )
+      ).status,
+      409,
+    );
+    assert.equal(
+      (
+        await f.call(
+          `/api/proposals/${p.id}/decision`,
+          "POST",
+          { action: "decline" },
+          f.teacherCookie,
+        )
+      ).status,
+      409,
+    );
+    f.teacherBlocked = true;
+    const retry = await f.call(
+      `/api/proposals/${p.id}/decision`,
+      "POST",
+      { action: "accept" },
+      f.teacherCookie,
+    );
+    assert.equal(retry.status, 200);
+    assert.equal(proposalSchema.parse(await retry.json()).status, "accepted");
+    assert.equal(f.patches, 1);
+  } finally {
+    await f.close();
+  }
+});
+test("proposal expiry, declined and withdrawn decisions keep the original event untouched", async () => {
+  const f = await rescheduleFixture();
+  try {
+    let p = proposalSchema.parse(
+      await (
+        await f.call("/api/proposals", "POST", f.proposalInput, f.ownerCookie)
+      ).json(),
+    );
+    assert.equal(
+      (
+        await f.call(
+          `/api/proposals/${p.id}/decision`,
+          "POST",
+          { action: "decline" },
+          f.teacherCookie,
+        )
+      ).status,
+      200,
+    );
+    p = proposalSchema.parse(
+      await (
+        await f.call(
+          "/api/proposals",
+          "POST",
+          { ...f.proposalInput, requestId: randomUUID() },
+          f.ownerCookie,
+        )
+      ).json(),
+    );
+    assert.equal(
+      (
+        await f.call(
+          `/api/proposals/${p.id}/decision`,
+          "POST",
+          { action: "withdraw" },
+          f.ownerCookie,
+        )
+      ).status,
+      200,
+    );
+    p = proposalSchema.parse(
+      await (
+        await f.call(
+          "/api/proposals",
+          "POST",
+          { ...f.proposalInput, requestId: randomUUID() },
+          f.teacherCookie,
+        )
+      ).json(),
+    );
+    assert.equal(p.recipient, f.config.ownerEmail);
+    await f.app.store.db
+      .prepare("UPDATE reschedule_proposals SET expires=? WHERE id=?")
+      .run(Date.now() - 1, p.id);
+    const result = await f.call(
+      `/api/proposals/${p.id}/decision`,
+      "POST",
+      { action: "accept" },
+      f.ownerCookie,
+    );
+    assert.equal(proposalSchema.parse(await result.json()).status, "expired");
+    assert.equal(f.patches, 0);
+  } finally {
+    await f.close();
+  }
+});
+test("approval rejects fresh conflicts and stale Google versions without overwriting the event", async () => {
+  const f = await rescheduleFixture();
+  try {
+    const p = proposalSchema.parse(
+      await (
+        await f.call("/api/proposals", "POST", f.proposalInput, f.ownerCookie)
+      ).json(),
+    );
+    f.teacherBlocked = true;
+    assert.equal(
+      (
+        await f.call(
+          `/api/proposals/${p.id}/decision`,
+          "POST",
+          { action: "accept" },
+          f.teacherCookie,
+        )
+      ).status,
+      409,
+    );
+    assert.equal(f.patches, 0);
+    f.teacherBlocked = false;
+    f.stale = true;
+    const stale = await f.call(
+      `/api/proposals/${p.id}/decision`,
+      "POST",
+      { action: "accept" },
+      f.teacherCookie,
+    );
+    assert.equal(proposalSchema.parse(await stale.json()).status, "stale");
+    assert.equal(f.remote.etag, f.original.etag);
+  } finally {
+    await f.close();
+  }
+});
+test("proposal email uses a fixed recipient and a committed single send attempt", async () => {
+  const f = await rescheduleFixture();
+  try {
+    const p = proposalSchema.parse(
+      await (
+        await f.call("/api/proposals", "POST", f.proposalInput, f.ownerCookie)
+      ).json(),
+    );
+    assert.equal(
+      (await f.call(`/api/proposals/${p.id}/email`, "POST", {}, f.ownerCookie))
+        .status,
+      503,
+    );
+    await f.app.store.setSecret(
+      `google-mail-refresh:${f.config.ownerEmail}`,
+      f.app.calendar.encrypt("mail-refresh"),
+    );
+    assert.equal(
+      (
+        await f.call(
+          `/api/proposals/${p.id}/email`,
+          "POST",
+          {},
+          f.teacherCookie,
+        )
+      ).status,
+      403,
+    );
+    const sent = await f.call(
+      `/api/proposals/${p.id}/email`,
+      "POST",
+      {},
+      f.ownerCookie,
+    );
+    assert.equal(proposalSchema.parse(await sent.json()).email, "sent");
+    const mime = Buffer.from(f.rawMail, "base64url").toString();
+    assert.ok(mime.includes(`To: ${f.config.teacherEmail}`));
+    assert.ok(mime.includes(`From: Buna <${f.config.ownerEmail}>`));
+    assert.ok(mime.includes(`Reply-To: ${f.config.ownerEmail}`));
+    assert.equal(
+      (await f.call(`/api/proposals/${p.id}/email`, "POST", {}, f.ownerCookie))
+        .status,
+      200,
+    );
+    assert.equal(f.sends, 1);
+  } finally {
+    await f.close();
+  }
+});
+test("an uncertain proposal email is not automatically sent again", async () => {
+  const f = await rescheduleFixture();
+  try {
+    await f.app.store.setSecret(
+      `google-mail-refresh:${f.config.ownerEmail}`,
+      f.app.calendar.encrypt("mail-refresh"),
+    );
+    const p = proposalSchema.parse(
+      await (
+        await f.call("/api/proposals", "POST", f.proposalInput, f.ownerCookie)
+      ).json(),
+    );
+    f.loseMail = true;
+    const result = await f.call(
+      `/api/proposals/${p.id}/email`,
+      "POST",
+      {},
+      f.ownerCookie,
+    );
+    assert.equal(proposalSchema.parse(await result.json()).email, "unknown");
+    await f.call(`/api/proposals/${p.id}/email`, "POST", {}, f.ownerCookie);
+    assert.equal(f.sends, 1);
+  } finally {
+    await f.close();
+  }
+});
+
+test("Gmail consent is owner-only, send-only, and preserves both Calendar tokens", async () => {
+  const f = await fixture();
+  try {
+    f.config.googleClientId = "client";
+    f.config.googleClientSecret = "secret";
+    const owner = await f.claim(f.config.ownerEmail, "student"),
+      teacher = await f.claim(f.config.teacherEmail ?? "", "teacher");
+    const existing = f.app.calendar.encrypt("calendar-token");
+    await f.app.store.setSecret("google-refresh", existing);
+    await seedTeacher(f);
+    assert.equal(
+      (await f.call("/api/email/connect", "GET", undefined, teacher)).status,
+      403,
+    );
+    const redirect = await f.call(
+      "/api/email/connect",
+      "GET",
+      undefined,
+      owner,
+    );
+    assert.equal(redirect.status, 302);
+    const url = new URL(redirect.headers.get("location") ?? "");
+    assert.equal(
+      url.searchParams.get("scope"),
+      "openid email https://www.googleapis.com/auth/gmail.send",
+    );
+    f.app.calendar.fetch = async (url) => {
+      if (url.includes("/token"))
+        return Response.json({
+          access_token: "mail-access",
+          refresh_token: "mail-refresh",
+          scope: "openid email https://www.googleapis.com/auth/gmail.send",
+        });
+      if (url.includes("/userinfo"))
+        return Response.json({
+          email: f.config.ownerEmail,
+          email_verified: true,
+        });
+      throw new Error("Mail consent must never read or send messages");
+    };
+    const result = await f.call(
+      `/api/calendar/callback?${new URLSearchParams({ state: url.searchParams.get("state") ?? "", code: "code" })}`,
+      "GET",
+      undefined,
+      owner,
+    );
+    assert.equal(result.status, 302);
+    assert.equal(
+      result.headers.get("location"),
+      f.config.origin + "/#/settings",
+    );
+    assert.equal(await f.app.store.getSecret("google-refresh"), existing);
+    assert.equal((await f.app.calendar.status()).teacherConnected, true);
+    assert.equal((await f.app.calendar.status()).emailConnected, true);
+  } finally {
+    await f.close();
+  }
+});
+test("concurrent approvals update once and a local persistence failure can recover from the Google marker", async () => {
+  const f = await rescheduleFixture();
+  const second = await Store.open(f.config.databasePath);
+  try {
+    const p = proposalSchema.parse(
+      await (
+        await f.call("/api/proposals", "POST", f.proposalInput, f.ownerCookie)
+      ).json(),
+    );
+    const other = new Calendar(second, f.config);
+    other.fetch = f.app.calendar.fetch;
+    const actor = {
+      name: "Teacher",
+      role: "teacher",
+      email: f.config.teacherEmail ?? "",
+    } satisfies Parameters<Calendar["decide"]>[0];
+    const save = f.app.store.save.bind(f.app.store);
+    f.app.store.save = async () => {
+      throw new Error("Local save failed");
+    };
+    await assert.rejects(
+      f.app.calendar.decide(actor, p.id, "accept"),
+      /could not be confirmed/,
+    );
+    assert.equal(f.patches, 1);
+    assert.equal(
+      proposalSchema.parse(
+        await (
+          await f.call(
+            `/api/proposals/${p.id}`,
+            "GET",
+            undefined,
+            f.teacherCookie,
+          )
+        ).json(),
+      ).status,
+      "applying",
+    );
+    f.app.store.save = save;
+    const results = await Promise.all([
+      f.app.calendar.decide(actor, p.id, "accept"),
+      other.decide(actor, p.id, "accept"),
+    ]);
+    assert.equal(
+      results.every((p) => p.status === "accepted"),
+      true,
+    );
+    assert.equal(f.patches, 1);
+  } finally {
+    await second.close();
+    await f.close();
+  }
+});
+
+test("a fresh claimant cannot release another caller's uncertain in-flight Calendar change", async () => {
+  const f = await rescheduleFixture();
+  const second = await Store.open(f.config.databasePath);
+  let release: () => void = () => {};
+  try {
+    const p = proposalSchema.parse(
+      await (
+        await f.call("/api/proposals", "POST", f.proposalInput, f.ownerCookie)
+      ).json(),
+    );
+    const actor = {
+      name: "Teacher",
+      role: "teacher",
+      email: f.config.teacherEmail ?? "",
+    } satisfies Parameters<Calendar["decide"]>[0];
+    let committed: () => void = () => {};
+    const claimed = new Promise<void>((resolve) => {
+      committed = resolve;
+    });
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let first = true;
+    const lock = f.app.store.db.bookingLock.bind(f.app.store.db);
+    f.app.store.db.bookingLock = async (run) => {
+      const result = await lock(run);
+      if (first) {
+        first = false;
+        committed();
+        await gate;
+      }
+      return result;
+    };
+    const fetchFixture = f.app.calendar.fetch;
+    const delayed: { url: string; init: RequestInit }[] = [];
+    f.app.calendar.fetch = async (url, init = {}) => {
+      if (init.method === "PATCH") {
+        delayed.push({ url, init });
+        throw new Error("Timeout while Google may still apply the request");
+      }
+      return fetchFixture(url, init);
+    };
+    const other = new Calendar(second, f.config);
+    other.fetch = f.app.calendar.fetch;
+    const callerA = f.app.calendar.decide(actor, p.id, "accept").then(
+      (value) => ({ value }),
+      (error) => ({ error }),
+    );
+    await claimed;
+    await assert.rejects(
+      other.decide(actor, p.id, "accept"),
+      /could not be confirmed/,
+    );
+    f.teacherBlocked = true;
+    release();
+    const result = await callerA;
+    assert.ok("error" in result);
+    assert.equal((await other.proposal(actor, p.id)).status, "applying");
+    await assert.rejects(
+      other.decide(
+        { name: "Snir", role: "student", email: f.config.ownerEmail },
+        p.id,
+        "withdraw",
+      ),
+      /being confirmed/,
+    );
+    const held = delayed[0];
+    assert.ok(held);
+    await fetchFixture(held.url, held.init);
+    f.teacherBlocked = false;
+    assert.equal(
+      (await other.decide(actor, p.id, "accept")).status,
+      "accepted",
+    );
+    assert.equal(f.patches, 1);
+  } finally {
+    release();
+    await second.close();
     await f.close();
   }
 });

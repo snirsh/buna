@@ -87,6 +87,29 @@ test("legacy SQLite migration preserves accounts and learning and refuses to ove
       (await store.db.query("SELECT target,expected_email FROM oauth")).rows,
       [{ target: null, expected_email: null }],
     );
+    await store.db
+      .prepare(
+        "INSERT INTO reschedule_proposals(id,event_id,proposer,recipient,body,status,created,expires,email_state) VALUES(?,?,?,?,?,?,?,?,?)",
+      )
+      .run(
+        "a1111111-1111-4111-8111-111111111111",
+        "source",
+        "owner@example.com",
+        "teacher@example.com",
+        JSON.stringify({
+          request: "fixture",
+          title: "Romanian Lesson",
+          original: { date: "2030-01-06", start: 600, duration: 60 },
+          suggested: { date: "2030-01-07", start: 840, duration: 90 },
+          etag: '"etag"',
+          start: "2030-01-06T10:00:00+02:00",
+          end: "2030-01-06T11:00:00+02:00",
+        }),
+        "pending",
+        Date.now(),
+        Date.now() + 600000,
+        "unknown",
+      );
     await store.close();
     await assert.rejects(
       execute(process.execPath, [migrate], { env: environment }),
@@ -104,6 +127,9 @@ test("legacy SQLite migration preserves accounts and learning and refuses to ove
     assert.match(text, /buna-postgres-v1/);
     assert.match(text, /original-encrypted-token/);
     assert.match(text, /family/);
+    assert.match(text, /reschedule_proposals/);
+    assert.match(text, /a1111111-1111-4111-8111-111111111111/);
+    assert.match(text, /unknown/);
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

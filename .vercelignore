@@ -7,3 +7,5 @@ docs
 tsconfig.tsbuildinfo
 
 scripts/preview-teacher.mjs
+
+scripts/verify-rescheduling-ui.mjs
