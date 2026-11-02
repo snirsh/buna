@@ -1,0 +1,34 @@
+import { z } from "zod";
+import type { Session } from "./api.ts";
+
+const viewSchema = z.enum([
+  "today",
+  "lessons",
+  "homework",
+  "vocabulary",
+  "practice",
+  "settings",
+]);
+export type View = z.infer<typeof viewSchema>;
+const viewsByRole = {
+  student: [
+    "today",
+    "lessons",
+    "homework",
+    "vocabulary",
+    "practice",
+    "settings",
+  ],
+  teacher: ["today", "lessons", "homework"],
+} satisfies Record<Session["role"], View[]>;
+
+export function canOpenView(role: Session["role"], view: View): boolean {
+  return viewsByRole[role].some((allowed) => allowed === view);
+}
+
+export function resolveView(role: Session["role"], hash: string): View {
+  const parsed = viewSchema.safeParse(hash.replace(/^#\//, ""));
+  return parsed.success && canOpenView(role, parsed.data)
+    ? parsed.data
+    : "today";
+}

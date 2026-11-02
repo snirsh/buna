@@ -2308,3 +2308,59 @@
     display: none;
   }
 }
+
+.teacher-review {
+  padding: 27px;
+}
+.teacher-review h2 {
+  margin-bottom: 12px;
+}
+.teacher-review > p {
+  margin-bottom: 20px;
+}
+.teacher-review > .button {
+  margin-top: 18px;
+}
+@media (max-width: 540px) {
+  html {
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+  .main {
+    padding-bottom: max(24px, env(safe-area-inset-bottom));
+    padding-left: max(20px, env(safe-area-inset-left));
+    padding-right: max(20px, env(safe-area-inset-right));
+  }
+  input,
+  textarea,
+  select,
+  .auth-form input,
+  .shared-settings input {
+    font-size: 16px;
+  }
+  .icon-button,
+  .toolbar-actions .settings-button,
+  .text-button,
+  .mobile-nav a,
+  .segmented > button,
+  .time-slots > button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .page-heading p,
+  .teacher-review > p,
+  .teacher-notice,
+  .imported-detail {
+    font-size: 15px;
+  }
+  .teacher-review {
+    padding: 22px;
+  }
+  .homework-row,
+  .assignment-heading > span:nth-child(2),
+  .lesson-row-copy,
+  .row-main {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+}

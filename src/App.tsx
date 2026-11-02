@@ -62,9 +62,8 @@ import {
 } from "./api";
 import { SharedSettings } from "./SharedSettings";
 
-type View =
-  "today" | "lessons" | "homework" | "vocabulary" | "practice" | "settings";
-type Role = "student" | "teacher";
+import { canOpenView, resolveView, type View } from "./navigation";
+type Role = Session["role"];
 type Capture =
   { kind: "closed" } | { kind: "add" } | { kind: "edit"; word: Word };
 type NavigationItem = { id: View; label: string; icon: LucideIcon };
@@ -76,14 +75,6 @@ const navigation: NavigationItem[] = [
   { id: "practice", label: "Practice", icon: Headphones },
 ];
 const weekDates = studyWeekDates(TODAY);
-
-function currentView(): View {
-  const name = window.location.hash.replace("#/", "");
-  return (
-    navigation.find((item) => item.id === name)?.id ??
-    (name === "settings" ? "settings" : "today")
-  );
-}
 
 function Icon({
   icon: Component,
@@ -191,21 +182,34 @@ export default function App({
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [saveStatus, setSaveStatus] = useState("Shared space · Saved");
   const [saveError, setSaveError] = useState(false);
-  const [view, setView] = useState(currentView);
   const role = session.role;
+  const [view, setView] = useState(() =>
+    resolveView(role, window.location.hash),
+  );
+  const visibleNavigation = navigation.filter((item) =>
+    canOpenView(role, item.id),
+  );
   const [capture, setCapture] = useState<Capture>({ kind: "closed" });
   const [toast, setToast] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [lessonOpen, setLessonOpen] = useState<Lesson["id"] | null>(null);
+  const [homeworkFocus, setHomeworkFocus] = useState<Homework["id"] | null>(
+    null,
+  );
 
   useEffect(() => {
     const change = () => {
-      setView(currentView());
+      const next = resolveView(role, window.location.hash);
+      if (window.location.hash !== `#/${next}`) {
+        window.history.replaceState(null, "", `#/${next}`);
+      }
+      setView(next);
       setMenuOpen(false);
     };
+    change();
     window.addEventListener("hashchange", change);
     return () => window.removeEventListener("hashchange", change);
-  }, []);
+  }, [role]);
   useEffect(() => {
     if (!toast) return;
     const timer = window.setTimeout(() => setToast(null), 6500);
@@ -314,10 +318,16 @@ export default function App({
     return () => window.removeEventListener("beforeunload", protectDraft);
   }, []);
   function go(next: View) {
+    if (!canOpenView(role, next)) return;
+    if (next !== "homework") setHomeworkFocus(null);
     window.location.hash = `/${next}`;
     setView(next);
     setCapture({ kind: "closed" });
     window.scrollTo({ top: 0 });
+  }
+  function openHomework(task: Homework) {
+    setHomeworkFocus(task.id);
+    go("homework");
   }
   function addWord() {
     setCapture({ kind: "add" });
@@ -329,6 +339,9 @@ export default function App({
   }
   const dueWords = state.words.filter((word) => word.due <= TODAY);
   const pending = state.homework.filter((task) => task.work.kind === "todo");
+  const submitted = state.homework.filter(
+    (task) => task.work.kind === "submitted",
+  );
   const nextLesson = state.lessons
     .filter((lesson) => lesson.status === "booked" && lesson.date >= TODAY)
     .sort((a, b) => a.date.localeCompare(b.date) || a.start - b.start)[0];
@@ -356,7 +369,7 @@ export default function App({
             bună<span>.</span>
           </a>
           <nav className="desktop-nav" aria-label="Main navigation">
-            {navigation.map((item) => (
+            {visibleNavigation.map((item) => (
               <a
                 href={`#/${item.id}`}
                 className={view === item.id ? "nav-link active" : "nav-link"}
@@ -407,7 +420,7 @@ export default function App({
         </div>
         {menuOpen && (
           <nav className="mobile-nav" aria-label="Mobile navigation">
-            {navigation.map((item) => (
+            {visibleNavigation.map((item) => (
               <a
                 href={`#/${item.id}`}
                 onClick={() => setMenuOpen(false)}
@@ -438,9 +451,11 @@ export default function App({
                 <Icon icon={Settings2} />
               </button>
             )}
-            <Button onClick={addWord} icon={Plus}>
-              Add a word
-            </Button>
+            {role === "student" && (
+              <Button onClick={addWord} icon={Plus}>
+                Add a word
+              </Button>
+            )}
           </div>
         </div>
         <div
@@ -462,8 +477,8 @@ export default function App({
           <div className="notice teacher-notice">
             <Icon icon={ShieldCheck} />
             <span>
-              Teacher’s learning space. Words, homework and lesson notes are
-              shared with Snir.
+              Teacher’s teaching space. Plan lessons, set homework, and review
+              Snir’s work.
             </span>
           </div>
         )}
@@ -493,52 +508,89 @@ export default function App({
             <Heading
               title={
                 role === "teacher"
-                  ? "A clear plan for your lessons."
+                  ? "Your lessons with Snir."
                   : "Your next step is clear."
               }
             >
-              A short review, then ready for your next conversation.
+              {role === "teacher"
+                ? "Prepare the next lesson, review submitted work, and keep the week on track."
+                : "A short review, then ready for your next conversation."}
             </Heading>
             <div className="today-grid">
               <div className="today-left">
-                <section
-                  className="practice-feature"
-                  aria-labelledby="daily-practice-title"
-                >
-                  <h2 id="daily-practice-title">
-                    A little practice.
-                    <br />A lot more familiar.
-                  </h2>
-                  <p>
-                    {dueWords.length
-                      ? `${dueWords.length} words you’ve collected are ready for another look.`
-                      : "You’ve reviewed your words. Add a new one or revisit your collection."}
-                  </p>
-                  <div className="bilingual-preview">
-                    <span lang="ro">împreună</span>
-                    <ArrowRight
-                      aria-hidden="true"
-                      size={23}
-                      strokeWidth={1.5}
-                    />
-                    <span>together</span>
-                  </div>
-                  <div className="feature-bottom">
-                    <Button onClick={() => go("practice")} icon={ArrowRight}>
-                      Start a short review
+                {role === "teacher" ? (
+                  <section
+                    className="teacher-review panel"
+                    aria-labelledby="teacher-review-title"
+                  >
+                    <h2 id="teacher-review-title">Ready for your review</h2>
+                    <p>
+                      {submitted.length
+                        ? `${submitted.length} ${submitted.length === 1 ? "assignment is" : "assignments are"} waiting for your feedback.`
+                        : "No submissions are waiting. You can prepare Snir’s next assignment."}
+                    </p>
+                    {submitted.slice(0, 3).map((task) => (
+                      <button
+                        className="homework-row"
+                        key={task.id}
+                        onClick={() => openHomework(task)}
+                      >
+                        <Icon icon={MessageCircle} size={20} />
+                        <span className="row-main">
+                          <strong>{task.title}</strong>
+                          <span>Submitted by Snir</span>
+                        </span>
+                        <Icon icon={ChevronRight} size={17} />
+                      </button>
+                    ))}
+                    <Button onClick={() => go("homework")} icon={ArrowRight}>
+                      {submitted.length ? "Review homework" : "Open homework"}
                     </Button>
-                    <span>
-                      <Icon icon={Clock3} size={14} />
-                      About 5 min
-                    </span>
-                  </div>
-                </section>
+                  </section>
+                ) : (
+                  <section
+                    className="practice-feature"
+                    aria-labelledby="daily-practice-title"
+                  >
+                    <h2 id="daily-practice-title">
+                      A little practice.
+                      <br />A lot more familiar.
+                    </h2>
+                    <p>
+                      {dueWords.length
+                        ? `${dueWords.length} words you’ve collected are ready for another look.`
+                        : "You’ve reviewed your words. Add a new one or revisit your collection."}
+                    </p>
+                    <div className="bilingual-preview">
+                      <span lang="ro">împreună</span>
+                      <ArrowRight
+                        aria-hidden="true"
+                        size={23}
+                        strokeWidth={1.5}
+                      />
+                      <span>together</span>
+                    </div>
+                    <div className="feature-bottom">
+                      <Button onClick={() => go("practice")} icon={ArrowRight}>
+                        Start a short review
+                      </Button>
+                      <span>
+                        <Icon icon={Clock3} size={14} />
+                        About 5 min
+                      </span>
+                    </div>
+                  </section>
+                )}
                 <section
                   className="homework-section"
                   aria-labelledby="homework-title"
                 >
                   <div className="section-title">
-                    <h2 id="homework-title">Before your next lesson</h2>
+                    <h2 id="homework-title">
+                      {role === "teacher"
+                        ? "Snir’s work in progress"
+                        : "Before your next lesson"}
+                    </h2>
                     <button
                       className="text-link"
                       onClick={() => go("homework")}
@@ -552,7 +604,7 @@ export default function App({
                       <button
                         className="homework-row"
                         key={task.id}
-                        onClick={() => go("homework")}
+                        onClick={() => openHomework(task)}
                       >
                         <span className="check-outline" />
                         <span className="row-main">
@@ -565,8 +617,9 @@ export default function App({
                     ))
                   ) : (
                     <p className="quiet">
-                      Your homework is up to date. Teacher can add the next
-                      assignment.
+                      {role === "teacher"
+                        ? "No assignments are in progress. Add homework for the next lesson."
+                        : "Your homework is up to date. Teacher can add the next assignment."}
                     </p>
                   )}
                 </section>
@@ -596,7 +649,7 @@ export default function App({
                           <GraduationCap size={18} />
                         </span>
                         <span>
-                          Teacher
+                          {role === "teacher" ? "Snir" : "Teacher"}
                           <small>
                             {nextLesson.origin.kind === "google"
                               ? "Imported from Google Calendar"
@@ -609,7 +662,9 @@ export default function App({
                         onClick={() => openLesson(nextLesson.id)}
                         icon={ArrowRight}
                       >
-                        Prepare for your lesson
+                        {role === "teacher"
+                          ? "Open lesson notes"
+                          : "Prepare for your lesson"}
                       </Button>
                     </>
                   ) : (
@@ -677,33 +732,38 @@ export default function App({
                 </section>
               </div>
             </div>
-            <section className="recent-vocabulary">
-              <div className="section-title">
-                <div>
-                  <h2>Words you’re making your own</h2>
-                  <p className="quiet">
-                    Keep the words you meet. Come back to them here.
-                  </p>
-                </div>
-                <button className="text-link" onClick={() => go("vocabulary")}>
-                  Your vocabulary
-                  <ArrowRight size={15} />
-                </button>
-              </div>
-              <div className="word-preview-list">
-                {state.words.slice(0, 3).map((word) => (
+            {role === "student" && (
+              <section className="recent-vocabulary">
+                <div className="section-title">
+                  <div>
+                    <h2>Words you’re making your own</h2>
+                    <p className="quiet">
+                      Keep the words you meet. Come back to them here.
+                    </p>
+                  </div>
                   <button
-                    className="word-preview"
-                    key={word.id}
+                    className="text-link"
                     onClick={() => go("vocabulary")}
                   >
-                    <span lang="ro">{word.romanian}</span>
-                    <span>{word.meaning}</span>
-                    <Icon icon={ArrowRight} size={17} />
+                    Your vocabulary
+                    <ArrowRight size={15} />
                   </button>
-                ))}
-              </div>
-            </section>
+                </div>
+                <div className="word-preview-list">
+                  {state.words.slice(0, 3).map((word) => (
+                    <button
+                      className="word-preview"
+                      key={word.id}
+                      onClick={() => go("vocabulary")}
+                    >
+                      <span lang="ro">{word.romanian}</span>
+                      <span>{word.meaning}</span>
+                      <Icon icon={ArrowRight} size={17} />
+                    </button>
+                  ))}
+                </div>
+              </section>
+            )}
           </>
         )}
         {view === "vocabulary" && (
@@ -747,6 +807,7 @@ export default function App({
         )}
         {view === "homework" && (
           <HomeworkView
+            initialTaskId={homeworkFocus}
             tasks={state.homework}
             role={role}
             onChange={(tasks) => commit({ ...state, homework: tasks })}
@@ -1369,21 +1430,31 @@ function Practice({
 }
 
 function HomeworkView({
+  initialTaskId,
   tasks,
   role,
   onChange,
   notify,
   onAddWord,
 }: {
+  initialTaskId: Homework["id"] | null;
   tasks: Homework[];
   role: Role;
   onChange: (tasks: Homework[]) => void;
   notify: (message: string) => void;
   onAddWord: () => void;
 }) {
-  const [filter, setFilter] = useState("todo");
+  const focusedTask = tasks.find((task) => task.id === initialTaskId);
+  const [filter, setFilter] = useState(
+    focusedTask?.work.kind ?? (role === "teacher" ? "submitted" : "todo"),
+  );
   const [opened, setOpened] = useState<Homework["id"] | null>(
-    tasks.find((task) => task.work.kind === "todo")?.id ?? null,
+    focusedTask?.id ??
+      tasks.find(
+        (task) =>
+          task.work.kind === (role === "teacher" ? "submitted" : "todo"),
+      )?.id ??
+      null,
   );
   const [feedback, setFeedback] = useState("");
   const [adding, setAdding] = useState(false);
@@ -1403,7 +1474,9 @@ function HomeworkView({
           ) : undefined
         }
       >
-        Your assignments, your drafts, and Teacher’s feedback in one place.
+        {role === "teacher"
+          ? "Set assignments for Snir, review his submissions, and leave feedback."
+          : "Your assignments, your drafts, and Teacher’s feedback in one place."}
       </Heading>
       {adding && (
         <form
@@ -1451,11 +1524,13 @@ function HomeworkView({
         </form>
       )}
       <div className="segmented homework-tabs" aria-label="Homework filters">
-        {[
-          { id: "todo", label: "To do" },
-          { id: "submitted", label: "Submitted" },
-          { id: "reviewed", label: "Reviewed" },
-        ].map((tab) => (
+        {(
+          [
+            { id: "todo", label: "To do" },
+            { id: "submitted", label: "Submitted" },
+            { id: "reviewed", label: "Reviewed" },
+          ] satisfies { id: Homework["work"]["kind"]; label: string }[]
+        ).map((tab) => (
           <button
             key={tab.id}
             className={filter === tab.id ? "selected" : ""}
@@ -1504,7 +1579,12 @@ function HomeworkView({
             {opened === task.id && (
               <div className="assignment-body">
                 <p>{task.instructions}</p>
-                {task.work.kind === "todo" ? (
+                {task.work.kind === "todo" && role === "teacher" ? (
+                  <p className="quiet">
+                    Waiting for Snir to submit this assignment. His draft
+                    controls are in his learning space.
+                  </p>
+                ) : task.work.kind === "todo" ? (
                   <>
                     <label>
                       Your draft
@@ -1554,14 +1634,20 @@ function HomeworkView({
                 ) : (
                   <>
                     <div className="submitted-answer">
-                      <span className="quiet">Your submission</span>
+                      <span className="quiet">
+                        {role === "teacher"
+                          ? "Snir’s submission"
+                          : "Your submission"}
+                      </span>
                       <p>{task.work.text}</p>
                     </div>
                     {task.work.kind === "reviewed" ? (
                       <div className="teacher-feedback">
                         <span>
                           <Icon icon={MessageCircle} size={17} />
-                          Teacher’s feedback
+                          {role === "teacher"
+                            ? "Your feedback"
+                            : "Teacher’s feedback"}
                         </span>
                         <p>{task.work.feedback}</p>
                       </div>
@@ -1622,11 +1708,17 @@ function HomeworkView({
                   : "Feedback will live here."
             }
           >
-            {filter === "todo"
-              ? "Teacher can add your next assignment from her account."
-              : filter === "submitted"
-                ? "Submit a completed assignment and it will appear here for review."
-                : "Once Teacher reviews an assignment, you can return to their feedback here."}
+            {role === "teacher"
+              ? filter === "submitted"
+                ? "Snir’s submitted assignments will appear here for your feedback."
+                : filter === "todo"
+                  ? "Add an assignment for Snir to work on before the next lesson."
+                  : "Your feedback will appear here after you review a submission."
+              : filter === "todo"
+                ? "Teacher can add your next assignment from her account."
+                : filter === "submitted"
+                  ? "Submit a completed assignment and it will appear here for review."
+                  : "Once Teacher reviews an assignment, you can return to their feedback here."}
           </Empty>
         )}
       </div>
@@ -1797,8 +1889,9 @@ function Lessons({
           </Button>
         }
       >
-        Four to five lessons a week, with room for everything you practice
-        between them.
+        {role === "teacher"
+          ? "Plan four to five lessons a week around Snir’s available times."
+          : "Four to five lessons a week, with room for everything you practice between them."}
       </Heading>
       <div className="notice calendar-import-notice">
         <Icon icon={CalendarDays} />
@@ -1915,12 +2008,15 @@ function Lessons({
             New bookings: 08:00–14:30, Israel time
           </p>
           <p>
-            Choose 45, 60, or 90 minutes. Teacher picks a time that also works
-            for her.
+            {role === "teacher"
+              ? "Choose 45, 60, or 90 minutes. Pick an available time that also works for you."
+              : "Choose 45, 60, or 90 minutes. Teacher picks a time that also works for her."}
           </p>
           <div className="schedule-rule">
             <Icon icon={Check} size={17} />
-            Your OOO can stay available.
+            {role === "teacher"
+              ? "Snir’s OOO can stay available."
+              : "Your OOO can stay available."}
           </div>
           <div className="schedule-rule">
             <Icon icon={LockKeyhole} size={17} />

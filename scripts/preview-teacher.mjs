@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { createApplication } from "../server/index.ts";
-import { addDays } from "../src/model.ts";
+import { addDays, stateSchema } from "../src/model.ts";
 import { jerusalemDate, jerusalemTime } from "../server/calendar.ts";
 
 // A separate local database and a closed Calendar fixture keep production out of this preview.
@@ -99,12 +99,48 @@ const teacher = await app.store.claim(
   "disposable-preview-password",
 );
 const session = await app.store.session(teacher);
+const student = await app.store.claim(
+  await app.store.invite(config.ownerEmail, "student"),
+  "disposable-preview-password",
+);
+const studentSession = await app.store.session(student);
+const current = await app.store.workspace();
+await app.store.save(
+  stateSchema.parse({
+    ...current.state,
+    homework: [
+      {
+        id: "preview-submitted",
+        title: "Introduce yourself in Romanian and describe a favourite place",
+        instructions:
+          "Write a few sentences about yourself and a place you enjoy.",
+        minutes: 15,
+        due: day,
+        lessonTitle: "Conversation",
+        work: {
+          kind: "submitted",
+          text: "Bună! Mă numesc Snir. Îmi place să învăț limba română.",
+        },
+      },
+      {
+        id: "preview-todo",
+        title: "A short conversation at the café",
+        instructions: "Prepare a greeting and order a coffee in Romanian.",
+        minutes: 10,
+        due: day,
+        lessonTitle: "Everyday Romanian",
+        work: { kind: "todo", draft: "Unfinished learner draft" },
+      },
+    ],
+  }),
+  current.revision,
+);
 const banner = `<aside aria-label="Teacher preview" style="background:#242b30;color:#fff;padding:12px 20px;font:15px/1.5 Figtree,sans-serif;text-align:center"><strong>Teacher's preview</strong> · Simulated calendar and disposable learning data. Confirming a booking creates a test lesson only. <a href="/#/lessons" style="color:#f1d044;text-decoration:underline">Lessons</a></aside>`;
 const server = createServer(async (request, response) => {
-  if (request.url === "/preview/start") {
+  if (request.url === "/preview/start" || request.url === "/preview/student") {
     response.writeHead(302, {
       Location: "/#/lessons",
-      "Set-Cookie": `buna_session=${session}; HttpOnly; SameSite=Lax; Path=/`,
+      "Set-Cookie": `buna_session=${request.url === "/preview/student" ? studentSession : session}; HttpOnly; SameSite=Lax; Path=/`,
       "Cache-Control": "no-store",
     });
     response.end();
@@ -117,7 +153,10 @@ const server = createServer(async (request, response) => {
       "Content-Type": "text/html; charset=utf-8",
       "Cache-Control": "no-store",
     });
-    response.end(html.replace("<body>", `<body>${banner}`));
+    const previewBanner = request.headers.cookie?.includes(studentSession)
+      ? banner.replace("Teacher's preview", "Snir's preview")
+      : banner;
+    response.end(html.replace("<body>", `<body>${previewBanner}`));
   } else {
     await app.handler(request, response);
   }

@@ -1,0 +1,25 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { canOpenView, resolveView } from "./navigation.ts";
+
+test("Teacher can open only Today, Lessons, and Homework", () => {
+  for (const view of ["today", "lessons", "homework"] as const) {
+    assert.equal(canOpenView("teacher", view), true);
+    assert.equal(resolveView("teacher", `#/${view}`), view);
+  }
+  for (const hash of [
+    "#/practice",
+    "#/vocabulary",
+    "#/settings",
+    "#/unknown",
+  ]) {
+    assert.equal(resolveView("teacher", hash), "today");
+  }
+});
+
+test("Snir retains vocabulary, practice, and account settings", () => {
+  assert.equal(resolveView("student", "#/vocabulary"), "vocabulary");
+  assert.equal(resolveView("student", "#/practice"), "practice");
+  assert.equal(resolveView("student", "#/settings"), "settings");
+  assert.equal(resolveView("student", "#/unknown"), "today");
+});

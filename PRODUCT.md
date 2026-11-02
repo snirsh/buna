@@ -8,6 +8,14 @@ Words have a Romanian spelling, meaning, optional example, and optional personal
 
 Snir drafts and submits homework. Teacher creates assignments and reviews submitted work. Both can record lesson notes and vocabulary. Practice progress belongs to Snir. The server enforces these roles. Changes persist in a shared database, and revision checks prevent silent overwrites.
 
+## Teacher workspace
+
+Teacher's navigation contains only Today, Lessons, and Homework. Teacher links to Vocabulary, Practice, Settings, or an unknown view resolve to Today. This navigation rule complements the server's role enforcement.
+
+Today opens with submitted homework ready for review, followed by Snir's work in progress and the next lesson. Homework defaults to Submitted for Teacher. She can create assignments and save feedback, but does not get Snir's draft editor or submission controls. Snir keeps his word capture, personal connections, and practice views.
+
+The teacher and student layouts have been checked in Chromium at an iPhone 17 Pro-sized viewport. Actual iPhone and iOS Safari testing remains outstanding. See docs/TEACHER-MOBILE-VALIDATION.md for evidence and limits. The existing visual identity remains defined by DESIGN.md and .impeccable/design.json.
+
 ## Scheduling
 
 Aim for four or five lessons a week. Offer new bookings Sunday through Thursday, 08:00 to 14:30, in Asia/Jerusalem, with 45, 60 or 90 minute durations and 15-minute start increments. Existing calendar lessons retain their actual times even outside those preferences.
