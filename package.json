@@ -13,7 +13,7 @@
     "setup": "node scripts/setup.mjs",
     "bootstrap": "node --env-file-if-exists=.env scripts/bootstrap.ts",
     "check": "tsc -b",
-    "verify": "npm test && npm run build && node scripts/verify-package.mjs",
+    "verify": "node scripts/verify-registry.mjs && npm test && npm run build && node scripts/verify-package.mjs",
     "backup": "node --env-file-if-exists=.env scripts/backup.ts",
     "migrate:sqlite": "node --env-file-if-exists=.env scripts/migrate-sqlite.ts",
     "import:backup": "node --env-file-if-exists=.env scripts/import-backup.ts"
