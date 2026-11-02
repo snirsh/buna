@@ -1,0 +1,145 @@
+import { createServer } from "node:http";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { randomBytes } from "node:crypto";
+import { createApplication } from "../server/index.ts";
+import { addDays } from "../src/model.ts";
+import { jerusalemDate, jerusalemTime } from "../server/calendar.ts";
+
+// A separate local database and a closed Calendar fixture keep production out of this preview.
+const port = 3188;
+const origin = `http://localhost:${port}`;
+const directory = await mkdtemp(join(tmpdir(), "buna-teacher-preview-"));
+const config = {
+  origin,
+  port,
+  production: false,
+  vercel: false,
+  ownerEmail: "learner@example.com",
+  teacherEmail: "teacher@example.com",
+  googleClientId: "preview-only",
+  googleClientSecret: "preview-only",
+  encryptionKey: randomBytes(32).toString("base64"),
+  databasePath: join(directory, "database"),
+  databaseUrl: null,
+};
+const app = await createApplication(config);
+let day = addDays(jerusalemDate(), 1);
+while ([5, 6].includes(new Date(`${day}T12:00:00Z`).getUTCDay()))
+  day = addDays(day, 1);
+function event(id, summary, start, duration) {
+  return {
+    id,
+    summary,
+    start: { dateTime: jerusalemTime(day, start).toISOString() },
+    end: { dateTime: jerusalemTime(day, start + duration).toISOString() },
+  };
+}
+const events = [
+  event("preview-lesson", "Romanian Lesson", 510, 60),
+  event("preview-meeting", "Example private meeting", 600, 60),
+  {
+    id: "preview-ooo",
+    summary: "Out of office",
+    eventType: "outOfOffice",
+    start: { date: day },
+    end: { date: addDays(day, 1) },
+  },
+];
+app.calendar.fetch = async (value, init = {}) => {
+  const url = new URL(value);
+  if (
+    url.origin === "https://oauth2.googleapis.com" &&
+    url.pathname === "/token"
+  ) {
+    return Response.json({ access_token: "preview-only" });
+  }
+  const base = `/calendar/v3/calendars/${encodeURIComponent(config.ownerEmail)}/events`;
+  if (
+    url.origin !== "https://www.googleapis.com" ||
+    !url.pathname.startsWith(base)
+  ) {
+    throw new Error("The teacher preview blocks external calendar requests.");
+  }
+  if (url.pathname !== base) {
+    const found = events.find(
+      (item) =>
+        item.id === decodeURIComponent(url.pathname.slice(base.length + 1)),
+    );
+    return found ? Response.json(found) : new Response(null, { status: 404 });
+  }
+  if (init.method === "POST") {
+    const created = JSON.parse(String(init.body));
+    events.push(created);
+    return Response.json(created);
+  }
+  const from = Date.parse(url.searchParams.get("timeMin") ?? "1970-01-01");
+  const to = Date.parse(url.searchParams.get("timeMax") ?? "2100-01-01");
+  return Response.json({
+    items: events.filter((item) => {
+      const start = item.start.dateTime
+        ? Date.parse(item.start.dateTime)
+        : jerusalemTime(item.start.date, 0).getTime();
+      const end = item.end.dateTime
+        ? Date.parse(item.end.dateTime)
+        : jerusalemTime(item.end.date, 0).getTime();
+      return end > from && start < to;
+    }),
+  });
+};
+await app.store.setSecret(
+  "google-refresh",
+  app.calendar.encrypt("preview-only"),
+);
+await app.store.setSecret("vacations-calendar", "preview-only");
+await app.calendar.sync();
+const teacher = await app.store.claim(
+  await app.store.invite(config.teacherEmail, "teacher"),
+  "disposable-preview-password",
+);
+const session = await app.store.session(teacher);
+const banner = `<aside aria-label="Teacher preview" style="background:#242b30;color:#fff;padding:12px 20px;font:15px/1.5 Figtree,sans-serif;text-align:center"><strong>Teacher's preview</strong> · Simulated calendar and disposable learning data. Confirming a booking creates a test lesson only. <a href="/#/lessons" style="color:#f1d044;text-decoration:underline">Lessons</a></aside>`;
+const server = createServer(async (request, response) => {
+  if (request.url === "/preview/start") {
+    response.writeHead(302, {
+      Location: "/#/lessons",
+      "Set-Cookie": `buna_session=${session}; HttpOnly; SameSite=Lax; Path=/`,
+      "Cache-Control": "no-store",
+    });
+    response.end();
+  } else if (request.url === "/" && request.method === "GET") {
+    const html = await readFile(
+      new URL("../dist/index.html", import.meta.url),
+      "utf8",
+    );
+    response.writeHead(200, {
+      "Content-Type": "text/html; charset=utf-8",
+      "Cache-Control": "no-store",
+    });
+    response.end(html.replace("<body>", `<body>${banner}`));
+  } else {
+    await app.handler(request, response);
+  }
+});
+server.on("error", async (error) => {
+  console.error(error.message);
+  await app.store.close();
+  await rm(directory, { recursive: true, force: true });
+  process.exitCode = 1;
+});
+server.listen(port, "127.0.0.1", () => {
+  console.log(`Teacher preview: ${origin}/preview/start`);
+  console.log(
+    `Example lesson and busy period: ${day}. Real Google requests are blocked.`,
+  );
+});
+for (const signal of ["SIGINT", "SIGTERM"]) {
+  process.once(signal, () =>
+    server.close(async () => {
+      await app.store.close();
+      await rm(directory, { recursive: true, force: true });
+      process.exit(0);
+    }),
+  );
+}

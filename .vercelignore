@@ -5,3 +5,5 @@ data
 .impeccable
 docs
 tsconfig.tsbuildinfo
+
+scripts/preview-teacher.mjs
