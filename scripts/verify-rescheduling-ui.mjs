@@ -70,6 +70,26 @@ try {
   )
     await login();
   await page.getByRole("button", { name: "Sign out", exact: true }).waitFor();
+  const shared = await (
+    await context.request.get(origin + "/api/state")
+  ).json();
+  const source = shared.state.lessons.find(
+    (lesson) => lesson.origin.kind === "google",
+  );
+  assert.ok(source);
+  const manageUrl = `${origin}/#/lessons?event=${encodeURIComponent(source.origin.eventId)}`;
+  await page.goto(manageUrl);
+  await page.getByLabel("Lesson notes", { exact: true }).waitFor();
+  await page.getByRole("button", { name: "Sign out", exact: true }).click();
+  await page.getByRole("textbox", { name: "Email", exact: true }).waitFor();
+  await login();
+  await page.getByLabel("Lesson notes", { exact: true }).waitFor();
+  assert.equal(
+    page.url(),
+    manageUrl,
+    "Calendar link must survive sign-in and expand its lesson",
+  );
+  console.log("Verified authenticated Calendar management deep link");
   await page.goto(origin + "/#/lessons");
   const link = page
     .getByRole("region", { name: "Open lesson suggestions" })

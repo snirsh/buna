@@ -96,3 +96,15 @@ Cancellation adds `lesson_cancellations` to schema, backups and imports. Old bac
 Gmail sends the saved note to the fixed other participant only after cancellation is confirmed. Its separately committed attempt cannot repeat after an unknown outcome. The existing Calendar and send-only Gmail grants suffice; no new consent or provider is needed. Review locks retain uncertain outcomes for recovery rather than allowing contradictory actions.
 
 The current lesson interval is explicitly agreed time during rescheduling. Teacher busy time outside it and other owner meetings still block; new bookings do not receive this credit. This supersedes the former conservative self-conflict restriction.
+
+## Add links to existing calendar lessons
+
+New Bună bookings include a unique Google Meet conference and a link to manage the lesson. For lessons created directly in Google Calendar, run:
+
+```sh
+node --env-file=.env.vercel.production scripts/prepare-calendar-lessons.ts
+```
+
+The command updates upcoming Romanian lessons organized by the owner within 180 days. It keeps existing descriptions, times, guests, and conferences. Google sends event updates to existing guests. Run the command again if its output reports pending conferences or a request fails. Completed updates are detected before another write, so a retry does not send the same update again.
+
+Links require Bună sign-in and retain the existing role checks. Opening a link does not change or cancel the lesson. Metadata changes can make an older pending reschedule proposal stale. Create a fresh proposal in that case.

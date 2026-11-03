@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import App from "./App";
+import { lessonEventFromHash } from "./navigation";
 import { z } from "zod";
 import { ProposalReview } from "./Rescheduling";
 import {
@@ -112,7 +113,11 @@ export default function Connection() {
             token={token}
             reviewing={parsedReview.success}
             onSuccess={() => {
-              if (!parsedReview.success) window.location.hash = "/today";
+              if (
+                !parsedReview.success &&
+                !lessonEventFromHash(window.location.hash)
+              )
+                window.location.hash = "/today";
               setAttempt(attempt + 1);
             }}
           />

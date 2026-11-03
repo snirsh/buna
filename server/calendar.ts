@@ -112,6 +112,21 @@ const eventSchema = z.object({
     .object({ private: z.record(z.string(), z.string()).optional() })
     .optional(),
   summary: z.string().optional(),
+  description: z.string().optional(),
+  hangoutLink: z.string().optional(),
+  conferenceData: z
+    .object({
+      entryPoints: z
+        .array(z.object({ entryPointType: z.string(), uri: z.string() }))
+        .optional(),
+      createRequest: z
+        .object({
+          requestId: z.string().optional(),
+          status: z.object({ statusCode: z.string() }).optional(),
+        })
+        .optional(),
+    })
+    .optional(),
   status: z.string().optional(),
   eventType: z.string().optional(),
   transparency: z.string().optional(),
@@ -749,6 +764,131 @@ export class Calendar {
       current.revision,
     );
   }
+  private manageLessonUrl(eventId: string) {
+    return `${this.config.origin}/#/lessons?event=${encodeURIComponent(eventId)}`;
+  }
+  private meetRequest(eventId: string) {
+    return {
+      createRequest: {
+        requestId: digest(`buna-meet-v1:${this.config.ownerEmail}:${eventId}`),
+        conferenceSolutionKey: { type: "hangoutsMeet" },
+      },
+    };
+  }
+  /** Explicit maintenance operation; ordinary calendar reads never mutate events. */
+  async prepareScheduledLessons() {
+    return this.store.db.bookingLock(async () => {
+      const events = await this.events(
+        new Date().toISOString(),
+        jerusalemTime(addDays(jerusalemDate(), 180), 0).toISOString(),
+      );
+      const results: {
+        eventId: string;
+        state: "updated" | "ready" | "pending" | "skipped";
+        meet: string | null;
+      }[] = [];
+      for (const candidate of events.filter(isLesson)) {
+        if (
+          candidate.status === "cancelled" ||
+          eventTime(candidate.start) <= Date.now()
+        )
+          continue;
+        const { event, token, endpoint } = await this.sourceEvent(candidate.id);
+        if (eventTime(event.start) <= Date.now()) continue;
+        if (
+          !(
+            event.organizer?.self ||
+            event.organizer?.email?.toLowerCase() === this.config.ownerEmail
+          ) ||
+          event.recurrence?.length
+        ) {
+          results.push({ eventId: event.id, state: "skipped", meet: null });
+          continue;
+        }
+        this.validSource(event);
+        // A remote change with an unknown outcome must settle before metadata edits.
+        for (const table of ["reschedule_proposals", "lesson_cancellations"]) {
+          const applying = await this.store.db
+            .prepare(
+              `SELECT id FROM ${table} WHERE event_id=? AND status='applying'`,
+            )
+            .get(event.id);
+          if (applying)
+            throw new ApiError(
+              409,
+              "Confirm the pending lesson change before adding its links.",
+            );
+        }
+        const url = this.manageLessonUrl(event.id);
+        const description = event.description ?? "";
+        const meet =
+          event.hangoutLink ??
+          event.conferenceData?.entryPoints?.find(
+            (entry) => entry.entryPointType === "video",
+          )?.uri ??
+          null;
+        const status = event.conferenceData?.createRequest?.status?.statusCode;
+        const pending = status === "pending";
+        const needsConference = !meet && !pending;
+        if (description.includes(url) && !needsConference) {
+          results.push({
+            eventId: event.id,
+            state: pending ? "pending" : "ready",
+            meet,
+          });
+          continue;
+        }
+        const conference = this.meetRequest(event.id);
+        if (status === "failure")
+          conference.createRequest.requestId = randomBytes(24).toString("hex");
+        const response = await this.fetch(
+          endpoint + "?sendUpdates=all&conferenceDataVersion=1",
+          {
+            method: "PATCH",
+            headers: {
+              Authorization: `Bearer ${token}`,
+              "Content-Type": "application/json",
+              "If-Match": event.etag ?? "",
+            },
+            body: JSON.stringify({
+              ...(!description.includes(url)
+                ? {
+                    description: `${description}${description ? "<br><br>" : ""}<a href="${url}">Reschedule or cancel in Bună</a>`,
+                  }
+                : {}),
+              ...(needsConference ? { conferenceData: conference } : {}),
+            }),
+          },
+        );
+        if (!response.ok)
+          throw new ApiError(
+            response.status === 412 ? 409 : 503,
+            "Google did not confirm the lesson links. Retry to check the same event before changing anything else.",
+          );
+        const updated = eventSchema.parse(await response.json());
+        if (
+          updated.conferenceData?.createRequest?.status?.statusCode ===
+          "failure"
+        )
+          throw new ApiError(
+            503,
+            "Google could not create this lesson's Meet conference. Retry the link setup.",
+          );
+        const updatedMeet =
+          updated.hangoutLink ??
+          updated.conferenceData?.entryPoints?.find(
+            (entry) => entry.entryPointType === "video",
+          )?.uri ??
+          null;
+        results.push({
+          eventId: event.id,
+          state: updatedMeet ? "updated" : "pending",
+          meet: updatedMeet,
+        });
+      }
+      return results;
+    });
+  }
   async book(input: {
     date: string;
     start: number;
@@ -820,6 +960,8 @@ export class Calendar {
     const event = {
       id: eventId,
       summary: "Romanian Lesson",
+      description: `<a href="${this.manageLessonUrl(eventId)}">Reschedule or cancel in Bună</a>`,
+      conferenceData: this.meetRequest(eventId),
       attendees: [{ email: this.config.teacherEmail }],
       start: {
         dateTime: jerusalemTime(input.date, input.start).toISOString(),
@@ -833,14 +975,17 @@ export class Calendar {
         timeZone: "Asia/Jerusalem",
       },
     };
-    const response = await this.fetch(endpoint + "?sendUpdates=all", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${token}`,
-        "Content-Type": "application/json",
+    const response = await this.fetch(
+      endpoint + "?sendUpdates=all&conferenceDataVersion=1",
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(event),
       },
-      body: JSON.stringify(event),
-    });
+    );
     if (!response.ok)
       throw new ApiError(
         503,
@@ -1273,42 +1418,45 @@ export class Calendar {
         .run(id);
       try {
         const attendees = event.attendees ?? [];
-        const response = await this.fetch(endpoint + "?sendUpdates=all", {
-          method: "PATCH",
-          headers: {
-            Authorization: `Bearer ${token}`,
-            "Content-Type": "application/json",
-            "If-Match": body.etag,
-          },
-          body: JSON.stringify({
-            start: {
-              dateTime: new Date(targetStart).toISOString(),
-              timeZone: "Asia/Jerusalem",
+        const response = await this.fetch(
+          endpoint + "?sendUpdates=all&conferenceDataVersion=1",
+          {
+            method: "PATCH",
+            headers: {
+              Authorization: `Bearer ${token}`,
+              "Content-Type": "application/json",
+              "If-Match": body.etag,
             },
-            end: {
-              dateTime: new Date(
-                targetStart + body.suggested.duration * 60000,
-              ).toISOString(),
-              timeZone: "Asia/Jerusalem",
-            },
-            extendedProperties: {
-              private: {
-                ...event.extendedProperties?.private,
-                bunaProposalId: id,
+            body: JSON.stringify({
+              start: {
+                dateTime: new Date(targetStart).toISOString(),
+                timeZone: "Asia/Jerusalem",
               },
-            },
-            ...(attendees.some(
-              (a) => a.email?.toLowerCase() === this.config.teacherEmail,
-            )
-              ? {}
-              : {
-                  attendees: [
-                    ...attendees,
-                    { email: this.config.teacherEmail },
-                  ],
-                }),
-          }),
-        });
+              end: {
+                dateTime: new Date(
+                  targetStart + body.suggested.duration * 60000,
+                ).toISOString(),
+                timeZone: "Asia/Jerusalem",
+              },
+              extendedProperties: {
+                private: {
+                  ...event.extendedProperties?.private,
+                  bunaProposalId: id,
+                },
+              },
+              ...(attendees.some(
+                (a) => a.email?.toLowerCase() === this.config.teacherEmail,
+              )
+                ? {}
+                : {
+                    attendees: [
+                      ...attendees,
+                      { email: this.config.teacherEmail },
+                    ],
+                  }),
+            }),
+          },
+        );
         if (response.status === 412) {
           await this.store.db
             .prepare(

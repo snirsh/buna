@@ -23,3 +23,12 @@ test("Snir retains vocabulary, practice, and account settings", () => {
   assert.equal(resolveView("student", "#/settings"), "settings");
   assert.equal(resolveView("student", "#/unknown"), "today");
 });
+
+test("Calendar management links open Lessons for either participant", async () => {
+  const { lessonEventFromHash } = await import("./navigation.ts");
+  const hash = "#/lessons?event=source%2Blesson";
+  assert.equal(resolveView("teacher", hash), "lessons");
+  assert.equal(resolveView("student", hash), "lessons");
+  assert.equal(lessonEventFromHash(hash), "source+lesson");
+  assert.equal(lessonEventFromHash("#/today?event=source"), null);
+});

@@ -432,6 +432,29 @@ test("calendar adapter fixtures filter OOO and private details and reconcile an 
         });
       if (init.method === "POST") {
         posts++;
+        const inserted = z
+          .object({
+            id: z.string(),
+            description: z.string(),
+            conferenceData: z.object({
+              createRequest: z.object({
+                requestId: z.string().min(1),
+                conferenceSolutionKey: z.object({
+                  type: z.literal("hangoutsMeet"),
+                }),
+              }),
+            }),
+          })
+          .parse(JSON.parse(String(init.body)));
+        assert.equal(
+          new URL(url).searchParams.get("conferenceDataVersion"),
+          "1",
+        );
+        assert.ok(
+          inserted.description.includes(
+            `${f.config.origin}/#/lessons?event=${inserted.id}`,
+          ),
+        );
         remote = {
           ...JSON.parse(String(init.body)),
           htmlLink: "https://calendar.google.com/event?eid=lesson",
@@ -2541,6 +2564,128 @@ test("a restored Google event remains active after replaying its old cancellatio
       ).length,
       2,
     );
+  } finally {
+    await f.close();
+  }
+});
+
+test("scheduled lesson links preserve event content, recover lost responses and create separate Meet conferences", async () => {
+  const f = await fixture();
+  try {
+    f.config.googleClientId = "client";
+    f.config.googleClientSecret = "secret";
+    await f.app.store.setSecret(
+      "google-refresh",
+      f.app.calendar.encrypt("refresh"),
+    );
+    const remoteSchema = z.object({
+      id: z.string(),
+      etag: z.string(),
+      summary: z.string(),
+      description: z.string(),
+      organizer: z.object({ self: z.boolean() }),
+      start: z.object({ dateTime: z.string() }),
+      end: z.object({ dateTime: z.string() }),
+      attendees: z.array(z.object({ email: z.string() })),
+      hangoutLink: z.string().optional(),
+      conferenceData: z
+        .object({
+          createRequest: z.object({
+            requestId: z.string(),
+            status: z.object({ statusCode: z.string() }).optional(),
+            conferenceSolutionKey: z
+              .object({ type: z.literal("hangoutsMeet") })
+              .optional(),
+          }),
+        })
+        .optional(),
+    });
+    const events = ["first", "second", "existing"].map((id) =>
+      remoteSchema.parse({
+        id,
+        etag: '"original"',
+        summary: "Romanian Lesson",
+        description: "<b>Keep these notes</b>",
+        organizer: { self: true },
+        start: { dateTime: "2030-01-06T14:00:00+02:00" },
+        end: { dateTime: "2030-01-06T15:00:00+02:00" },
+        attendees: [{ email: "teacher@example.com" }],
+        ...(id === "existing"
+          ? { hangoutLink: "https://meet.google.com/existing" }
+          : {}),
+      }),
+    );
+    let patches = 0,
+      loseResponse = true,
+      stale = false;
+    const conferenceRequests = new Set<string>();
+    f.app.calendar.fetch = async (url, init = {}) => {
+      if (url.includes("/token"))
+        return Response.json({ access_token: "access" });
+      if (url.includes("/events?")) return Response.json({ items: events });
+      const endpoint = new URL(url);
+      const event = events.find((event) =>
+        endpoint.pathname.endsWith("/" + event.id),
+      );
+      assert.ok(event);
+      if (init.method === "PATCH") {
+        assert.equal(endpoint.searchParams.get("sendUpdates"), "all");
+        assert.equal(endpoint.searchParams.get("conferenceDataVersion"), "1");
+        assert.equal(new Headers(init.headers).get("If-Match"), event.etag);
+        const change = remoteSchema
+          .pick({ description: true, conferenceData: true })
+          .strict()
+          .parse(JSON.parse(String(init.body)));
+        if (stale) return new Response(null, { status: 412 });
+        patches++;
+        event.description = change.description;
+        event.etag = '"updated"';
+        if (change.conferenceData) {
+          assert.ok(
+            !conferenceRequests.has(
+              change.conferenceData.createRequest.requestId,
+            ),
+          );
+          conferenceRequests.add(change.conferenceData.createRequest.requestId);
+          event.conferenceData = change.conferenceData;
+          event.hangoutLink = `https://meet.google.com/${event.id}`;
+        }
+        if (loseResponse) {
+          loseResponse = false;
+          throw new Error("Lost update response");
+        }
+      }
+      return Response.json(event);
+    };
+    await assert.rejects(
+      f.app.calendar.prepareScheduledLessons(),
+      /Lost update response/,
+    );
+    const results = await f.app.calendar.prepareScheduledLessons();
+    assert.equal(results.length, 3);
+    assert.equal(new Set(results.map((result) => result.meet)).size, 3);
+    assert.equal(patches, 3);
+    assert.equal(conferenceRequests.size, 2);
+    for (const event of events) {
+      assert.equal(event.start.dateTime, "2030-01-06T14:00:00+02:00");
+      assert.equal(event.end.dateTime, "2030-01-06T15:00:00+02:00");
+      assert.deepEqual(event.attendees, [{ email: "teacher@example.com" }]);
+      assert.ok(event.description.startsWith("<b>Keep these notes</b>"));
+      assert.ok(
+        event.description.includes(
+          `${f.config.origin}/#/lessons?event=${event.id}`,
+        ),
+      );
+    }
+    await f.app.calendar.prepareScheduledLessons();
+    assert.equal(patches, 3, "replays must not patch or notify again");
+    events[0].description = "Edited externally";
+    stale = true;
+    await assert.rejects(
+      f.app.calendar.prepareScheduledLessons(),
+      /Google did not confirm/,
+    );
+    assert.equal(events[0].description, "Edited externally");
   } finally {
     await f.close();
   }

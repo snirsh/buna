@@ -65,7 +65,12 @@ import { ProposalComposer, ProposalInbox } from "./Rescheduling";
 import { CalendarConnection } from "./CalendarConnection";
 import { SharedSettings } from "./SharedSettings";
 
-import { canOpenView, resolveView, type View } from "./navigation";
+import {
+  canOpenView,
+  lessonEventFromHash,
+  resolveView,
+  type View,
+} from "./navigation";
 type Role = Session["role"];
 type Capture =
   { kind: "closed" } | { kind: "add" } | { kind: "edit"; word: Word };
@@ -204,7 +209,15 @@ export default function App({
     const change = () => {
       if (/^#\/review\//.test(window.location.hash)) return;
       const next = resolveView(role, window.location.hash);
-      if (window.location.hash !== `#/${next}`) {
+      const eventId = lessonEventFromHash(window.location.hash);
+      if (next === "lessons" && eventId) {
+        const lesson = draft.current.lessons.find(
+          (item) =>
+            item.origin.kind === "google" && item.origin.eventId === eventId,
+        );
+        setLessonOpen(lesson?.id ?? null);
+      }
+      if (!eventId && window.location.hash !== `#/${next}`) {
         window.history.replaceState(null, "", `#/${next}`);
       }
       setView(next);
@@ -214,6 +227,17 @@ export default function App({
     window.addEventListener("hashchange", change);
     return () => window.removeEventListener("hashchange", change);
   }, [role]);
+  useEffect(() => {
+    if (
+      view === "lessons" &&
+      lessonOpen &&
+      lessonEventFromHash(window.location.hash)
+    ) {
+      document
+        .getElementById(`lesson-${lessonOpen}`)
+        ?.scrollIntoView({ block: "start" });
+    }
+  }, [view, lessonOpen]);
   useEffect(() => {
     if (!toast) return;
     const timer = window.setTimeout(() => setToast(null), 6500);
@@ -1926,6 +1950,7 @@ function Lessons({
             .sort((a, b) => a.date.localeCompare(b.date) || a.start - b.start)
             .map((lesson) => (
               <article
+                id={`lesson-${lesson.id}`}
                 className={`lesson-list-item ${opened === lesson.id ? "lesson-expanded" : ""}`}
                 key={lesson.id}
               >

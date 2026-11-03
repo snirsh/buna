@@ -27,8 +27,13 @@ export function canOpenView(role: Session["role"], view: View): boolean {
 }
 
 export function resolveView(role: Session["role"], hash: string): View {
-  const parsed = viewSchema.safeParse(hash.replace(/^#\//, ""));
+  const parsed = viewSchema.safeParse(hash.replace(/^#\//, "").split("?")[0]);
   return parsed.success && canOpenView(role, parsed.data)
     ? parsed.data
     : "today";
+}
+
+export function lessonEventFromHash(hash: string): string | null {
+  if (!hash.startsWith("#/lessons?")) return null;
+  return new URLSearchParams(hash.split("?")[1]).get("event") || null;
 }
