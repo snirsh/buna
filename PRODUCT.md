@@ -31,3 +31,7 @@ Only an operator-created owner account and an invited teacher can sign in. One-u
 ## Remaining setup
 
 Teacher’s confirmed email is set-in-vercel-env-TEACHER_EMAIL. The Vercel deployment and Neon database are provisioned. Both Bună accounts and both Calendar connections were verified on 2 November 2026. Gmail sending requires separate owner consent. Snir has completed live Google consent; Google OAuth is published In production and post-publication owner reconnection is complete. Public about and privacy pages are deployed at /about.html and /privacy.html. The private GitHub repository is snirsh/buna. Vercel hosts the application, with PostgreSQL for durable shared data and cross-instance booking locks. Vercel authorization and production provisioning are complete. See docs/DEPLOYMENT.md for deployment instructions.
+
+## Vocabulary from lesson notes
+
+Vocabulary can be refreshed on request from Teacher's multi-tab lesson document. Only dated meeting tabs establish covered material. Future lesson plans stay outside the current study list. The import preserves existing vocabulary fields and practice progress, adds missing words as unreviewed Lesson entries, and keeps private document revision and paragraph references. There is no scheduled refresh. See docs/VOCABULARY-SYNC.md for the source and import procedure.
