@@ -1,3 +1,4 @@
+import { Logo } from "./Logo";
 import { buildPracticeQueue } from "./practice";
 import { WrittenRecall } from "./WrittenRecall";
 import {
@@ -396,7 +397,7 @@ export default function App({
       <header className="app-header">
         <div className="header-inner">
           <a href="#/today" className="wordmark" aria-label="Bună home">
-            bună<span>.</span>
+            <Logo />
           </a>
           <nav className="desktop-nav" aria-label="Main navigation">
             {visibleNavigation.map((item) => (

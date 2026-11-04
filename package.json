@@ -19,7 +19,8 @@
     "import:backup": "node --env-file-if-exists=.env scripts/import-backup.ts",
     "preview:teacher": "npm run build && node scripts/preview-teacher.mjs",
     "verify:rescheduling": "node scripts/verify-rescheduling-ui.mjs",
-    "verify:practice": "node scripts/verify-practice-ui.mjs"
+    "verify:practice": "node scripts/verify-practice-ui.mjs",
+    "verify:brand": "node scripts/verify-brand-ui.mjs"
   },
   "dependencies": {
     "@electric-sql/pglite": "0.5.10",

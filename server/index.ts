@@ -510,6 +510,14 @@ export async function createApplication(config: Config) {
         ["/about.html", ["about.html", "text/html; charset=utf-8"]],
         ["/privacy.html", ["privacy.html", "text/html; charset=utf-8"]],
         ["/information.css", ["information.css", "text/css; charset=utf-8"]],
+        ["/brand/buna-logo.svg", ["brand/buna-logo.svg", "image/svg+xml"]],
+        ["/brand/buna-icon.svg", ["brand/buna-icon.svg", "image/svg+xml"]],
+        ["/brand/buna-logo.png", ["brand/buna-logo.png", "image/png"]],
+        ["/brand/favicon-32.png", ["brand/favicon-32.png", "image/png"]],
+        [
+          "/brand/apple-touch-icon.png",
+          ["brand/apple-touch-icon.png", "image/png"],
+        ],
         ["/figtree-400.woff2", ["figtree-400.woff2", "font/woff2"]],
         ["/figtree-600.woff2", ["figtree-600.woff2", "font/woff2"]],
         [

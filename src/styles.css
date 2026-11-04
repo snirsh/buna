@@ -177,14 +177,16 @@
     gap: 54px;
   }
   .wordmark {
-    font-weight: 700;
-    font-size: 37px;
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+    flex-shrink: 0;
     line-height: 1;
-    letter-spacing: -0.065em;
-    padding-bottom: 4px;
   }
-  .wordmark span {
-    color: white;
+  .buna-logo {
+    display: block;
+    width: 138px;
+    height: auto;
   }
   .desktop-nav {
     display: flex;
@@ -1670,8 +1672,8 @@
       padding-inline: 24px;
       gap: 16px;
     }
-    .wordmark {
-      font-size: 33px;
+    .buna-logo {
+      width: 118px;
     }
     .desktop-nav {
       display: none;

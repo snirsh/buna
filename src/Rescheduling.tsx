@@ -1,3 +1,4 @@
+import { Logo } from "./Logo";
 import { useEffect, useRef, useState } from "react";
 import { z } from "zod";
 import { request, type Session } from "./api";
@@ -466,7 +467,7 @@ export function ProposalReview({
       </a>
       <header>
         <a className="wordmark" href="#/today">
-          bună.
+          <Logo />
         </a>
         <span>{session.name}</span>
         <button className="text-link" onClick={() => void onLogout()}>

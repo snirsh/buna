@@ -15,12 +15,6 @@ colors:
   field-border: "#b8c2c8"
   primary-hover: "#3b464e"
 typography:
-  wordmark:
-    fontFamily: "Figtree, sans-serif"
-    fontSize: "37px"
-    fontWeight: 700
-    lineHeight: 1
-    letterSpacing: "-0.065em"
   display:
     fontFamily: "Figtree, sans-serif"
     fontSize: "48px"
@@ -177,6 +171,8 @@ The palette combines saturated yellow with cool neutrals and small semantic acce
 
 Figtree is the display and body family, with a sans-serif fallback. The project bundles its Latin and Latin Extended files at weights 400, 500, 600, and 700 through `@fontsource/figtree`. Romanian diacritics use the same family. There is no separate monospace face.
 
+The logo uses outlined Figtree Bold lettering and a custom mark rather than a live text style. Its asset geometry is separate from the typography tokens.
+
 The frontmatter records the desktop roles. Page headings use `headline`; the yellow practice heading uses `practice-headline`; recall words use `display`. Section titles vary with context, including compact section labels at 18px. Body paragraphs have a maximum width of 72ch.
 
 At widths up to 800px, page headings reduce to 31px. At widths up to 540px, the practice heading is 31px and recall words are 39px. Lesson times and booking slots use tabular numerals.
@@ -202,6 +198,14 @@ Work areas are flat. White fills, cool gray ground, thin borders, and inset tone
 Controls have modest rounded corners. Status labels are tighter than fields and buttons; panels are broader. The frontmatter records these radii. Avatars and small completion dots are circular. Vocabulary and review containers clip their internal rows to the panel edge. Thin one-pixel borders define panels, fields, rows, and booking selections.
 
 ## Components
+
+### Brand logo
+
+The full logo pairs a custom lowercase b mark with the outlined bună wordmark. The mark has a speech-shaped counter and a breve curve above its bowl. Preserve the Romanian breve in the wordmark and omit a trailing period. Both use `ink`; the compact icon places the mark on a rounded `yellow` square.
+
+Use `public/brand/buna-logo.svg` for the full logo in the app header, sign-in, proposal review, and public information pages. The shared React `Logo` component supplies the Bună accessible name. The full logo displays at 138px wide, reducing to 118px at the app's 800px breakpoint and the public pages' 540px breakpoint. Keep its aspect ratio and use the asset rather than recreating its lettering with text.
+
+Use `public/brand/buna-logo.png`, the transparent 516 × 174 export, in email. Reserve the standalone mark for browser and device icons: `public/brand/buna-icon.svg`, `public/brand/favicon-32.png`, and the 180 × 180 `public/brand/apple-touch-icon.png`. Use the full logo wherever the product name introduces the app. The source generator is `scripts/create-brand-assets.py`; `scripts/render-brand-assets.mjs` produces the PNG exports.
 
 ### Buttons
 

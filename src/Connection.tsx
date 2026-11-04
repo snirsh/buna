@@ -1,3 +1,4 @@
+import { Logo } from "./Logo";
 import { useEffect, useState, type FormEvent } from "react";
 import App from "./App";
 import { lessonEventFromHash } from "./navigation";
@@ -88,7 +89,7 @@ export default function Connection() {
   return (
     <main className="auth-page">
       <a className="wordmark" href="#/today">
-        bună<span>.</span>
+        <Logo />
       </a>
       <section className="auth-card">
         {connection.kind === "loading" ? (
