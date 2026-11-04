@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { todayInIsrael, type Word } from "./model.ts";
 
 export const practiceResultSchema = z.object({
   verdict: z.enum(["correct", "close", "incorrect"]),
@@ -115,4 +116,21 @@ export function checkPracticeAnswer({
   )
     return { verdict: "close", expected };
   return { verdict: "incorrect", expected };
+}
+
+export function buildPracticeQueue({
+  words,
+  today = todayInIsrael(),
+  random = Math.random,
+}: {
+  words: readonly Word[];
+  today?: string;
+  random?: () => number;
+}): Word[] {
+  const queue: Word[] = [];
+  for (const word of words) {
+    if (word.due <= today)
+      queue.splice(Math.floor(random() * (queue.length + 1)), 0, word);
+  }
+  return queue;
 }

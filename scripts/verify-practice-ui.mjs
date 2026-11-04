@@ -18,6 +18,10 @@ await context.route("**/*", (route) =>
     ? route.continue()
     : route.abort(),
 );
+// Keep the grading scenario deterministic; exercise a different shuffle below.
+await context.addInitScript(() => {
+  Math.random = () => 0.999999;
+});
 const page = await context.newPage();
 page.setDefaultTimeout(10000);
 const input = () => page.locator("#practice-answer");
@@ -160,8 +164,26 @@ try {
   );
   assert.deepEqual(after.state.lessons, before.state.lessons);
   assert.deepEqual(after.state.homework, before.state.homework);
+  await page.evaluate(() => {
+    Math.random = () => 0;
+  });
+  await page
+    .getByRole("button", { name: "Review remaining words", exact: true })
+    .click();
+  await page.getByRole("heading", { name: "a avea", exact: true }).waitFor();
+  await page.evaluate(() => {
+    Math.random = () => 0.999999;
+  });
+  await input().fill("a draft answer");
+  await page.getByRole("heading", { name: "a avea", exact: true }).waitFor();
+  await page.goto(origin + "/#/vocabulary");
+  await page
+    .getByRole("heading", { name: "Words worth keeping.", exact: true })
+    .waitFor();
+  await page.goto(origin + "/#/practice");
+  await page.getByRole("heading", { name: "pisică", exact: true }).waitFor();
   console.log(
-    "Verified isolated written practice: Hebrew, Enter submission, retry without lost text, wrong answers, skip, spelling, reverse direction, override, hint scheduling and persistence. Captured desktop and phone. No external requests allowed.",
+    "Verified fresh session shuffles and a stable queue during answering. Verified isolated written practice: Hebrew, Enter submission, retry without lost text, wrong answers, skip, spelling, reverse direction, override, hint scheduling and persistence. Captured desktop and phone. No external requests allowed.",
   );
 } finally {
   await browser.close();

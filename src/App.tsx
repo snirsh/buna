@@ -1,3 +1,4 @@
+import { buildPracticeQueue } from "./practice";
 import { WrittenRecall } from "./WrittenRecall";
 import {
   useEffect,
@@ -1276,9 +1277,7 @@ function Practice({
   onVocabulary: () => void;
   onAdd: () => void;
 }) {
-  const [queue, setQueue] = useState(() =>
-    words.filter((word) => word.due <= TODAY),
-  );
+  const [queue, setQueue] = useState(() => buildPracticeQueue({ words }));
   const [index, setIndex] = useState(0);
   const [reverse, setReverse] = useState(false);
   const [missed, setMissed] = useState(0);
@@ -1290,7 +1289,7 @@ function Practice({
     setIndex(index + 1);
   }
   function restart() {
-    setQueue(words.filter((item) => item.due <= TODAY));
+    setQueue(buildPracticeQueue({ words }));
     setIndex(0);
     setMissed(0);
   }
