@@ -58,12 +58,11 @@ header nav {
   display: inline-flex;
   align-items: center;
   flex-shrink: 0;
+  font-size: 37px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: -0.04em;
   text-decoration: none;
-}
-.wordmark img {
-  display: block;
-  width: 138px;
-  height: auto;
 }
 
 .enter {
@@ -175,11 +174,5 @@ footer {
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
-  }
-}
-
-@media (max-width: 540px) {
-  .wordmark img {
-    width: 118px;
   }
 }

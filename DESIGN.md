@@ -171,7 +171,7 @@ The palette combines saturated yellow with cool neutrals and small semantic acce
 
 Figtree is the display and body family, with a sans-serif fallback. The project bundles its Latin and Latin Extended files at weights 400, 500, 600, and 700 through `@fontsource/figtree`. Romanian diacritics use the same family. There is no separate monospace face.
 
-The logo uses exact outlined Figtree Bold glyphs rather than a live text style. Its asset geometry is separate from the typography tokens.
+The in-page wordmark is live Figtree text. Standalone thumbnail artwork uses exact font outlines and is separate from the typography tokens.
 
 The frontmatter records the desktop roles. Page headings use `headline`; the yellow practice heading uses `practice-headline`; recall words use `display`. Section titles vary with context, including compact section labels at 18px. Body paragraphs have a maximum width of 72ch.
 
@@ -199,13 +199,11 @@ Controls have modest rounded corners. Status labels are tighter than fields and 
 
 ## Components
 
-### Brand logo
+### Brand name and thumbnail icon
 
-The full logo pairs a lowercase b mark with the outlined bună wordmark. Both the b and its smile are exact outlines from Figtree Bold. The smile is the breve component used in the font’s ă. The two glyphs keep the same uniform scale and are positioned together without redrawing their contours. Preserve the Romanian breve in the wordmark and omit a trailing period. Both use `ink`; the compact icon places the mark on a rounded `yellow` square.
+In-page branding uses the original plain `bună.` text wordmark. The shared React `Wordmark` component contains text only, with Figtree Bold at 37px, reducing to 33px at the app's 800px breakpoint. Keep its 44px minimum tap target. Public pages retain their 37px Figtree semibold wordmark, and email headers use text.
 
-Use `public/brand/buna-logo.svg` for the full logo in the app header, sign-in, proposal review, and public information pages. The shared React `Logo` component supplies the Bună accessible name. The full logo displays at 138px wide, reducing to 118px at the app's 800px breakpoint and the public pages' 540px breakpoint. Keep its aspect ratio and use the asset rather than recreating its lettering with text.
-
-Use `public/brand/buna-logo.png`, the transparent 516 × 174 export, in email. Reserve the standalone mark for browser and device icons: `public/brand/buna-icon.svg`, `public/brand/favicon-32.png`, and the 180 × 180 `public/brand/apple-touch-icon.png`. Use the full logo wherever the product name introduces the app. The source generator is `scripts/create-brand-assets.py`; `scripts/render-brand-assets.mjs` produces the PNG exports.
+The standalone symbol is reserved for thumbnail contexts such as browser and Home Screen icons. Do not place it beside the wordmark in app headers, sign-in, proposal review, public pages, or emails. The current icon files are `public/brand/buna-icon.svg`, `public/brand/favicon-32.png`, and `public/brand/apple-touch-icon.png`. The active b and breve icon uses exact Figtree Bold outlines while the Arena explores its replacement. Full lockup SVG and PNG exports are retained as earlier design references, not active header assets.
 
 ### Buttons
 

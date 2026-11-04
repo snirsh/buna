@@ -22,12 +22,9 @@ const page = await context.newPage();
 page.setDefaultTimeout(10000);
 async function capture(name, width, height) {
   await page.setViewportSize({ width, height });
-  await page.locator(".wordmark img").waitFor();
-  await page.waitForFunction(() =>
-    [...document.querySelectorAll(".wordmark img")].every(
-      (image) => image.complete && image.naturalWidth > 0,
-    ),
-  );
+  await page.locator(".wordmark").waitFor();
+  assert.equal(await page.locator(".wordmark img, .wordmark svg").count(), 0);
+  assert.equal((await page.locator(".wordmark").textContent()).trim(), "bună.");
   await page.evaluate(() => document.fonts.ready);
   await page.evaluate(
     () =>
@@ -79,7 +76,7 @@ try {
   await capture("brand-about-mobile", 402, 874);
   await page.goto(origin + "/privacy.html");
   await page.waitForFunction(
-    () => document.querySelector(".wordmark img")?.naturalWidth > 0,
+    () => document.querySelector(".wordmark")?.textContent.trim() === "bună.",
   );
   await page.goto(origin + "/preview/student");
   await page.getByRole("button", { name: "Sign out", exact: true }).waitFor();
@@ -104,13 +101,14 @@ try {
     ),
   );
   const emailLogo = page.getByRole("img", { name: "Bună", exact: true });
-  assert.equal(await emailLogo.count(), 1);
+  assert.equal(await emailLogo.count(), 0);
+  await page.getByText("bună.", { exact: true }).waitFor();
   await page.screenshot({
     path: new URL("brand-email-mobile.jpg", output).pathname,
     fullPage: true,
   });
   console.log(
-    "Verified brand SVG and PNG assets, favicon and Apple icon links, sign-in, app header at desktop/intermediate/phone sizes, public pages, proposal review, and email logo. Read-only disposable preview; no external requests.",
+    "Verified original text wordmark in sign-in, desktop/intermediate/phone headers, public pages, proposal review, and email; standalone icons remain separate. Read-only disposable preview; no external requests.",
   );
 } finally {
   await browser.close();

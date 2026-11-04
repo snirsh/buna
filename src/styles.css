@@ -181,12 +181,13 @@
     display: inline-flex;
     align-items: center;
     flex-shrink: 0;
+    font-weight: 700;
+    font-size: 37px;
     line-height: 1;
+    letter-spacing: -0.065em;
   }
-  .buna-logo {
-    display: block;
-    width: 138px;
-    height: auto;
+  .app-header .wordmark-dot {
+    color: white;
   }
   .desktop-nav {
     display: flex;
@@ -1672,8 +1673,8 @@
       padding-inline: 24px;
       gap: 16px;
     }
-    .buna-logo {
-      width: 118px;
+    .wordmark {
+      font-size: 33px;
     }
     .desktop-nav {
       display: none;
