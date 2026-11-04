@@ -33,6 +33,10 @@ export const lessonVocabularyInput = z
           romanian: z.string().trim().min(1),
           meaning: z.string().trim().min(1),
           example: z.string(),
+          acceptedAnswers: z
+            .array(z.string().min(1).max(500))
+            .max(50)
+            .default([]),
           tabId: z.string(),
           paragraph: z.number().int().nonnegative(),
         }),

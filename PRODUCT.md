@@ -8,6 +8,12 @@ Words have a Romanian spelling, meaning, optional example, and optional personal
 
 Snir drafts and submits homework. Teacher creates assignments and reviews submitted work. Both can record lesson notes and vocabulary. Practice progress belongs to Snir. The server enforces these roles. Changes persist in a shared database, and revision checks prevent silent overwrites.
 
+## Written practice
+
+Snir types a meaning in English or Hebrew and checks it before seeing the saved meaning and example. The checker accepts saved definitions, configured translations, and common formatting variants. It is a conservative matcher, not a general semantic model. Close spelling or missing Romanian diacritics need another review. A valid unmatched phrasing can be marked correct manually. Reverse practice asks for Romanian spelling.
+
+Next word saves the review. Correct answers without a hint use the existing Easy schedule. Correct answers with a connection hint and close spellings use Difficult. Wrong or revealed answers use Forgot and return today. Checking alone does not change progress. Accepted translations are bound to the word's spelling and meaning, so edits disable stale translations. Hebrew equivalents were prepared for the 100 current vocabulary entries on 4 November 2026. Future document imports can include `acceptedAnswers`; private source data and translations stay out of the frontend bundle.
+
 ## Teacher workspace
 
 Teacher's navigation contains only Today, Lessons, and Homework. Teacher links to Vocabulary, Practice, Settings, or an unknown view resolve to Today. This navigation rule complements the server's role enforcement.

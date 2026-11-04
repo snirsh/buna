@@ -1,3 +1,4 @@
+import { WrittenRecall } from "./WrittenRecall";
 import {
   useEffect,
   useRef,
@@ -1279,8 +1280,6 @@ function Practice({
     words.filter((word) => word.due <= TODAY),
   );
   const [index, setIndex] = useState(0);
-  const [revealed, setRevealed] = useState(false);
-  const [connectionShown, setConnectionShown] = useState(false);
   const [reverse, setReverse] = useState(false);
   const [missed, setMissed] = useState(0);
   const word = queue[index];
@@ -1289,20 +1288,16 @@ function Practice({
     onRate(word, rating);
     if (rating !== "easy") setMissed(missed + 1);
     setIndex(index + 1);
-    setRevealed(false);
-    setConnectionShown(false);
   }
   function restart() {
     setQueue(words.filter((item) => item.due <= TODAY));
     setIndex(0);
-    setRevealed(false);
     setMissed(0);
-    setConnectionShown(false);
   }
   return (
     <>
       <Heading title="Make the words familiar.">
-        A few minutes of recall, using the vocabulary you’ve collected.
+        Write what each word means and check your answer.
       </Heading>
       <div className="practice-layout">
         <section className="review-workspace">
@@ -1342,8 +1337,6 @@ function Practice({
                   className="text-link"
                   onClick={() => {
                     setReverse(!reverse);
-                    setRevealed(false);
-                    setConnectionShown(false);
                   }}
                 >
                   <Icon icon={ArrowDownUp} size={15} />
@@ -1356,85 +1349,12 @@ function Practice({
               >
                 <span style={{ width: `${(index / queue.length) * 100}%` }} />
               </div>
-              <div className="flashcard">
-                <p className="quiet">
-                  {reverse
-                    ? "How would you say this in Romanian?"
-                    : "What does this mean?"}
-                </p>
-                <h2 lang={reverse ? "en" : "ro"}>
-                  {reverse ? word.meaning : word.romanian}
-                </h2>
-                {word.connection && !revealed && (
-                  <button
-                    className="text-link connection-hint-toggle"
-                    aria-expanded={connectionShown}
-                    onClick={() => setConnectionShown(!connectionShown)}
-                  >
-                    <Icon icon={Lightbulb} size={15} />
-                    {connectionShown ? "Hide connection" : "Show connection"}
-                  </button>
-                )}
-                {word.connection && (connectionShown || revealed) && (
-                  <div className="recall-connection">
-                    <span>Your connection</span>
-                    <p dir="auto">{word.connection}</p>
-                  </div>
-                )}
-                {revealed ? (
-                  <div className="answer-reveal">
-                    <div className="answer-divider" />
-                    <p
-                      className="revealed-meaning"
-                      lang={reverse ? "ro" : "en"}
-                    >
-                      {reverse ? word.romanian : word.meaning}
-                    </p>
-                    {word.example && (
-                      <p lang="ro" className="example-sentence">
-                        {word.example}
-                      </p>
-                    )}
-                  </div>
-                ) : (
-                  <Button
-                    variant="secondary"
-                    onClick={() => setRevealed(true)}
-                    icon={ArrowRight}
-                  >
-                    Show {reverse ? "Romanian" : "meaning"}
-                  </Button>
-                )}
-              </div>
-              {revealed ? (
-                <div className="rating-area">
-                  <p>How well did you remember it?</p>
-                  <div className="rating-buttons">
-                    <button onClick={() => rate("forgot")}>
-                      <span>Forgot</span>
-                      <small>Again today</small>
-                    </button>
-                    <button onClick={() => rate("difficult")}>
-                      <span>Difficult</span>
-                      <small>Tomorrow</small>
-                    </button>
-                    <button
-                      className="easy-rating"
-                      onClick={() => rate("easy")}
-                    >
-                      <span>
-                        Easy
-                        <Check size={16} />
-                      </span>
-                      <small>A little later</small>
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <p className="review-hint">
-                  Try to recall it before you reveal the answer.
-                </p>
-              )}
+              <WrittenRecall
+                key={`${word.id}-${reverse}`}
+                word={word}
+                reverse={reverse}
+                onComplete={rate}
+              />
             </>
           )}
         </section>
@@ -1446,7 +1366,11 @@ function Practice({
           <p>
             Say a sentence out loud using the word. Make it about your own day.
           </p>
-          <p>If the meaning feels uncertain, keep it for Teacher to check.</p>
+          <p>
+            Answers are checked against the saved meaning and accepted
+            alternatives. If a valid phrasing is missed, you can mark it
+            correct.
+          </p>
           <button className="text-link" onClick={onVocabulary}>
             Open your vocabulary
             <ArrowRight size={16} />

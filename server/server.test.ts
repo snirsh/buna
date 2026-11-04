@@ -2690,3 +2690,76 @@ test("scheduled lesson links preserve event content, recover lost responses and 
     await f.close();
   }
 });
+
+test("written practice is private, checks Hebrew aliases without changing progress, and rejects stale translations", async () => {
+  const f = await fixture();
+  try {
+    const owner = await f.claim(f.config.ownerEmail, "student");
+    const teacher = await f.claim(f.config.teacherEmail ?? "", "teacher");
+    const word = createWord({
+      romanian: "mamă",
+      meaning: "mother",
+      example: "Mama mea.",
+      connection: "A memory",
+    });
+    const current = await f.app.store.workspace();
+    await f.app.store.save(
+      { ...current.state, words: [word] },
+      current.revision,
+    );
+    await f.app.store.setSecret(
+      "practice-accepted-answers",
+      JSON.stringify({
+        [word.id]: {
+          romanian: "mamă",
+          meaning: "mother",
+          answers: ["אמא", "mom"],
+        },
+      }),
+    );
+    const input = {
+      wordId: word.id,
+      direction: "meaning",
+      prompt: "mamă",
+      answer: "אמא",
+    };
+    assert.equal(
+      (await f.call("/api/practice/check", "POST", input)).status,
+      401,
+    );
+    assert.equal(
+      (await f.call("/api/practice/check", "POST", input, teacher)).status,
+      403,
+    );
+    const before = await f.app.store.workspace();
+    const response = await f.call("/api/practice/check", "POST", input, owner);
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), {
+      verdict: "correct",
+      expected: "mother",
+    });
+    assert.deepEqual(await f.app.store.workspace(), before);
+    assert.equal(
+      (
+        await f.call(
+          "/api/practice/check",
+          "POST",
+          { ...input, prompt: "tată" },
+          owner,
+        )
+      ).status,
+      409,
+    );
+    await f.app.store.save(
+      { ...before.state, words: [{ ...word, meaning: "parent" }] },
+      before.revision,
+    );
+    const stale = await f.call("/api/practice/check", "POST", input, owner);
+    assert.deepEqual(await stale.json(), {
+      verdict: "incorrect",
+      expected: "parent",
+    });
+  } finally {
+    await f.close();
+  }
+});

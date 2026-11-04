@@ -1,3 +1,4 @@
+import { practiceAliasesSchema } from "../src/practice.ts";
 import { readFile } from "node:fs/promises";
 import { configuration } from "../server/index.ts";
 import { Store } from "../server/store.ts";
@@ -22,6 +23,30 @@ try {
     const merged = mergeLessonVocabulary(current.state, input);
     if (mode === "--apply") {
       if (merged.added) await store.save(merged.state, current.revision);
+      const savedAliases = await store.getSecret("practice-accepted-answers");
+      const aliases = savedAliases
+        ? practiceAliasesSchema.parse(JSON.parse(savedAliases))
+        : {};
+      for (const [index, candidate] of input.words.entries()) {
+        const reference = merged.sources[index];
+        const word = merged.state.words.find(
+          (word) => word.id === reference?.wordId,
+        );
+        if (
+          word &&
+          candidate.acceptedAnswers.length &&
+          word.meaning === candidate.meaning
+        )
+          aliases[word.id] = {
+            romanian: word.romanian,
+            meaning: word.meaning,
+            answers: candidate.acceptedAnswers,
+          };
+      }
+      await store.setSecret(
+        "practice-accepted-answers",
+        JSON.stringify(aliases),
+      );
       await store.setSecret(
         `lesson-vocabulary-source:${input.documentId}`,
         JSON.stringify({

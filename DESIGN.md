@@ -227,9 +227,11 @@ The yellow header holds the wordmark, labeled icon links, prototype badge, and p
 
 Lucide icons use consistent strokes, usually 1.8px through the shared icon wrapper. Use SVG icons with accessible labels on icon-only buttons. Decorative icons stay hidden from assistive technology.
 
-### Bilingual reveal
+### Written bilingual recall
 
-Practice first shows a word and a request to recall its meaning. A secondary button reveals the meaning and optional example sentence. Rating controls then offer Forgot, Difficult, and Easy. The direction switch reverses the prompt between Romanian and meaning.
+Practice places the Romanian word above a labeled answer field. Snir types its meaning in English or Hebrew, then submits with Enter or the charcoal Check answer button. The direction switch reverses the exercise to a Romanian answer. A personal connection remains an optional hint, and I don’t know reveals the answer without a typed response.
+
+Feedback replaces the field with the submitted answer, saved meaning, and optional example sentence. Correct feedback uses green text and a check icon; retry feedback uses red text and an explicit result label. A text action lets Snir mark an unrecognized equivalent answer correct. The Next word footer states when the word will return and saves the result when pressed. On narrow screens, the footer stacks and the primary action fills its width.
 
 The answer enters over 220ms with `cubic-bezier(0.16, 1, 0.3, 1)`, moving upward from five pixels while blur and opacity resolve. Review progress changes width over 220ms with `ease-out`. Reduced-motion preferences disable animations, transitions, and smooth scrolling.
 

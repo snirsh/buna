@@ -12,6 +12,7 @@ import { Calendar, type CalendarConfig } from "./calendar.ts";
 import { cancelRequestSchema } from "../src/cancellations.ts";
 import { renderProposalEmail } from "./mail.ts";
 import { authorizeSave } from "./policy.ts";
+import { checkPracticeAnswer, practiceAliasesSchema } from "../src/practice.ts";
 export type Config = CalendarConfig & {
   databasePath: string;
   databaseUrl: string | null;
@@ -217,6 +218,51 @@ export async function createApplication(config: Config) {
           actor = await store.actor(token);
         if (url.pathname === "/api/session" && method === "GET")
           return json(response, 200, actor);
+        if (url.pathname === "/api/practice/check" && method === "POST") {
+          owner(actor);
+          const input = z
+            .object({
+              wordId: z.string().min(1),
+              direction: z.enum(["meaning", "romanian"]),
+              prompt: z.string(),
+              answer: z.string().trim().min(1).max(500),
+            })
+            .parse(await body(request));
+          const word = (await store.workspace()).state.words.find(
+            (word) => word.id === input.wordId,
+          );
+          if (!word)
+            throw new ApiError(
+              404,
+              "This word was removed. Reload your vocabulary.",
+            );
+          const reverse = input.direction === "romanian";
+          if (input.prompt !== (reverse ? word.meaning : word.romanian))
+            throw new ApiError(
+              409,
+              "This word changed. Reload practice before checking it.",
+            );
+          const saved = await store.getSecret("practice-accepted-answers");
+          const aliases = saved
+            ? practiceAliasesSchema.parse(JSON.parse(saved))
+            : {};
+          const entry = aliases[word.id];
+          return json(
+            response,
+            200,
+            checkPracticeAnswer({
+              answer: input.answer,
+              expected: reverse ? word.romanian : word.meaning,
+              romanian: reverse,
+              accepted:
+                !reverse &&
+                entry?.romanian === word.romanian &&
+                entry.meaning === word.meaning
+                  ? entry.answers
+                  : [],
+            }),
+          );
+        }
         if (url.pathname === "/api/logout" && method === "POST") {
           await store.logout(token);
           response.setHeader(

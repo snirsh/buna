@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomBytes, randomUUID } from "node:crypto";
 import { createApplication } from "../server/index.ts";
-import { addDays, stateSchema } from "../src/model.ts";
+import { addDays, stateSchema, createWord } from "../src/model.ts";
 import { jerusalemDate, jerusalemTime } from "../server/calendar.ts";
 
 // A separate local database and a closed Calendar fixture keep production out of this preview.
@@ -155,9 +155,31 @@ const student = await app.store.claim(
 );
 const studentSession = await app.store.session(student);
 const current = await app.store.workspace();
+const practiceWords = [
+  ["mamă", "mother", "family breakfast"],
+  ["pisică", "cat", ""],
+  ["a avea", "to have", ""],
+  ["frate", "brother", ""],
+  ["fată", "daughter", ""],
+  ["tată", "father", ""],
+  ["bunic", "grandfather", "a favourite story"],
+].map(([romanian, meaning, connection]) =>
+  createWord({ romanian, meaning, connection, example: "Familia mea." }),
+);
+await app.store.setSecret(
+  "practice-accepted-answers",
+  JSON.stringify({
+    [practiceWords[0].id]: {
+      romanian: "mamă",
+      meaning: "mother",
+      answers: ["אמא", "mom", "mum"],
+    },
+  }),
+);
 await app.store.save(
   stateSchema.parse({
     ...current.state,
+    words: practiceWords,
     homework: [
       {
         id: "preview-submitted",

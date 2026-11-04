@@ -22,3 +22,11 @@ node --env-file=.env.vercel.production scripts/sync-lesson-vocabulary.ts data/im
 The importer adds missing entries with the Lesson source. Matching entries keep their meanings, examples, personal connections, teacher review, and practice progress. A repeat import adds no duplicates. Romanian accents remain significant, so `fată` and `față` remain separate words. Existing words are never removed because a document changes.
 
 The workspace save and source record commit in one database transaction. The private source record is stored under `lesson-vocabulary-source:<documentId>` with the document revision, source paragraphs, and matching vocabulary IDs. Local source files and backups remain ignored by Git. Re-read the live workspace after importing and verify the old entries, lessons, and homework are intact.
+
+## Accepted practice answers
+
+A curated word may include an `acceptedAnswers` array with Hebrew translations or English synonyms. The sync stores these alternatives privately with the word's current spelling and meaning. Edits to either value disable the old alternatives. Existing edited meanings are not overwritten during sync.
+
+For existing words, `scripts/set-practice-answers.ts` accepts a private JSON map from the Romanian spelling to `{ "meaning": "saved meaning", "answers": ["accepted alternative"] }`. It updates only exact spelling and meaning matches. Run it with the production environment file and the private input path. This changes accepted answers without changing vocabulary or review progress.
+
+`npm run verify:practice` drives the disposable teacher-preview server as the student and verifies written answers, retries, hints, overrides, reverse spelling, and persisted review progress. It blocks external requests.
