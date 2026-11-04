@@ -171,7 +171,7 @@ The palette combines saturated yellow with cool neutrals and small semantic acce
 
 Figtree is the display and body family, with a sans-serif fallback. The project bundles its Latin and Latin Extended files at weights 400, 500, 600, and 700 through `@fontsource/figtree`. Romanian diacritics use the same family. There is no separate monospace face.
 
-The logo uses outlined Figtree Bold lettering and a custom mark rather than a live text style. Its asset geometry is separate from the typography tokens.
+The logo uses exact outlined Figtree Bold glyphs rather than a live text style. Its asset geometry is separate from the typography tokens.
 
 The frontmatter records the desktop roles. Page headings use `headline`; the yellow practice heading uses `practice-headline`; recall words use `display`. Section titles vary with context, including compact section labels at 18px. Body paragraphs have a maximum width of 72ch.
 
@@ -201,7 +201,7 @@ Controls have modest rounded corners. Status labels are tighter than fields and 
 
 ### Brand logo
 
-The full logo pairs a custom lowercase b mark with the outlined bună wordmark. The mark has a speech-shaped counter and a breve curve above its bowl. Preserve the Romanian breve in the wordmark and omit a trailing period. Both use `ink`; the compact icon places the mark on a rounded `yellow` square.
+The full logo pairs a lowercase b mark with the outlined bună wordmark. Both the b and its smile are exact outlines from Figtree Bold. The smile is the breve component used in the font’s ă. The two glyphs keep the same uniform scale and are positioned together without redrawing their contours. Preserve the Romanian breve in the wordmark and omit a trailing period. Both use `ink`; the compact icon places the mark on a rounded `yellow` square.
 
 Use `public/brand/buna-logo.svg` for the full logo in the app header, sign-in, proposal review, and public information pages. The shared React `Logo` component supplies the Bună accessible name. The full logo displays at 138px wide, reducing to 118px at the app's 800px breakpoint and the public pages' 540px breakpoint. Keep its aspect ratio and use the asset rather than recreating its lettering with text.
 
