@@ -203,7 +203,7 @@ Controls have modest rounded corners. Status labels are tighter than fields and 
 
 In-page branding uses the original plain `bună.` text wordmark. The shared React `Wordmark` component contains text only, with Figtree Bold at 37px, reducing to 33px at the app's 800px breakpoint. Keep its 44px minimum tap target. Public pages retain their 37px Figtree semibold wordmark, and email headers use text.
 
-The standalone symbol is reserved for thumbnail contexts such as browser and Home Screen icons. Do not place it beside the wordmark in app headers, sign-in, proposal review, public pages, or emails. The current icon files are `public/brand/buna-icon.svg`, `public/brand/favicon-32.png`, and `public/brand/apple-touch-icon.png`. The active b and breve icon uses exact Figtree Bold outlines while the Arena explores its replacement. Full lockup SVG and PNG exports are retained as earlier design references, not active header assets.
+The standalone symbol is reserved for thumbnail contexts such as browser and Home Screen icons. Do not place it beside the wordmark in app headers, sign-in, proposal review, public pages, or emails. The current icon files are `public/brand/buna-icon.svg`, `public/brand/favicon-32.png`, and `public/brand/apple-touch-icon.png`. The active icon is the complete native ă from Figtree Regular 400, selected in the two-round Arena review. Its accent retains its original placement. Full lockup SVG and PNG exports are retained as earlier design references, not active header assets.
 
 ### Buttons
 

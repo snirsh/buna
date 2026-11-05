@@ -51,10 +51,12 @@ logo = (
     f'<g fill="#242b30" color="#242b30">{mark}{"".join(paths)}</g></svg>'
 )
 (root / 'public/brand/buna-logo.svg').write_text(logo)
-icon = (
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">'
-    '<title>Bună</title><rect width="64" height="64" rx="14" fill="#f1d044"/>'
-    f'<g transform="translate(8 3) scale(.94)" fill="#242b30" color="#242b30">{mark}</g></svg>'
-)
-(root / 'public/brand/buna-icon.svg').write_text(icon)
+# The reviewed thumbnail is the complete native Figtree Regular ă.
+# Keep the selected outline and geometry identical to the Arena artifact.
+import runpy
+import shutil
+
+proposal = root / '.impeccable/arena-logo/final'
+runpy.run_path(str(proposal / 'generate.py'), run_name='__main__')
+shutil.copyfile(proposal / 'icon.svg', root / 'public/brand/buna-icon.svg')
 print({'logoViewBox': f'0 0 {width} 58', 'markGlyphs': [b_name, accents[0]]})

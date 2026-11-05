@@ -2,7 +2,7 @@
 
 A standalone ă from Figtree Regular 400 on the existing yellow tile. It is the final letter of Bună, retaining the spelling mark used in its Romanian name. The full native glyph keeps the letter and breve together. It is not a pictogram for friendship or lessons, and the letter is not exclusive to Romanian.
 
-Use it only as a thumbnail: browser tab or Home Screen icon. The original plain bună. header has been restored in production. This proposal is not the deployed icon.
+Use it only as a thumbnail: browser tab or Home Screen icon. The original plain bună. header has been restored in production. Snir approved publishing this reviewed icon on November 5, 2026. It is now the production thumbnail.
 
 The base is round 2 candidate 2: uniform scale 0.08, native accent placement and a centered x translation with baseline 59 on a 64-unit tile. Candidate1 contributed the recorded source outline and dependency-free generator. No contours or accent placement were modified. The font's lighter regular weight opens its counter and breve better at small sizes than the bold first-round proposals.
 
