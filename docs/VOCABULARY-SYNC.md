@@ -4,6 +4,8 @@ The source is [Teacher's lesson document](https://docs.google.com/document/d/BUN
 
 Read the document through the connected Google Drive tools when Snir asks for a refresh. Inspect the tab tree first. Use dated `מפגש` meeting tabs through the current date in Israel. The syllabus and `שיעור` lesson plans include future material and do not establish that a topic was covered.
 
+If the connector times out, the supported signed-in browser export can read each meeting tab as Markdown. Capture tab IDs from the visible navigation. If a native revision is unavailable, use `browser-export-sha256:<digest>` as an explicitly labelled content fingerprint in `revisionId`.
+
 Save a private input under `data/imports/` with the document ID, revision, retrieval time, meeting titles, dates, paragraphs, and curated words. Each word must name a meeting tab and paragraph. Add useful words, conjugated forms, and phrases from the actual notes. Normalize Romanian diacritics and obvious spelling errors. The initial sync uses English meanings, matching Snir's existing vocabulary. Examples may normalize the source sentence. Imported vocabulary is not marked as reviewed by Teacher.
 
 Preview the import before applying it:
