@@ -231,11 +231,15 @@ Lucide icons use consistent strokes, usually 1.8px through the shared icon wrapp
 
 ### Written bilingual recall
 
-Practice places the Romanian word above a labeled answer field. Snir types its meaning in English or Hebrew, then submits with Enter or the charcoal Check answer button. The direction switch reverses the exercise to a Romanian answer. A personal connection remains an optional hint, and I don’t know reveals the answer without a typed response.
+Practice places the Romanian word above a labeled answer field. Snir types its meaning in English or Hebrew, then submits with Enter or the charcoal Check answer button. The direction switch reverses the exercise to a Romanian answer and adds a row of 44px accent buttons for ă, â, î, ș and ț. A personal connection remains an optional hint, and I don’t know reveals the answer without a typed response.
 
-Feedback replaces the field with the submitted answer, saved meaning, and optional example sentence. Correct feedback uses green text and a check icon; retry feedback uses red text and an explicit result label. A text action lets Snir mark an unrecognized equivalent answer correct. The Next word footer states when the word will return and saves the result when pressed. On narrow screens, the footer stacks and the primary action fills its width.
+A first wrong or almost answer stays in the field with a warm `#d4b634` border and a short amber (`#74571a`) message. Wrong text is selected for replacement; almost text keeps the caret at the end for a fix. Check stays disabled until the text changes, and I don’t know becomes Show answer.
 
-The answer enters over 220ms with `cubic-bezier(0.16, 1, 0.3, 1)`, moving upward from five pixels while blur and opacity resolve. Review progress changes width over 220ms with `ease-out`. Reduced-motion preferences disable animations, transitions, and smooth scrolling.
+Feedback replaces the field with the submitted answers, saved meaning, and optional example sentence. Correct feedback uses green text and a check in a green-soft circle. Almost feedback uses amber; wrong feedback uses red. Both carry an explicit result label. When the answer slipped, a comparison line shows the typed answer beside the saved spelling, with changed letters marked by a pale yellow `#fbf2d2` tint and a yellow underline. A text action lets Snir mark an unrecognized equivalent answer correct. The Next word footer states when the word will return and saves the result when pressed; it ignores presses in the first 400ms so a double Enter cannot skip the feedback. On narrow screens, the footer stacks and the primary action fills its width.
+
+Words returning in the same session carry a yellow One more look label beside the count. The session ends with a summary that lists each practiced word with a text status: Remembered in green, Tomorrow in yellow, Again today in neutral.
+
+Motion stays inside the review card and uses `cubic-bezier(0.16, 1, 0.3, 1)` without bounce. Each new word enters over 320ms, moving 14px from the right while blur and opacity resolve. The answer enters over 220ms, moving upward from five pixels. The check scales in over 260ms and draws its stroke over 360ms. A first miss nudges the field sideways by at most four pixels over 300ms. The footer rises eight pixels over 220ms. Summary words rise in sequence, 35ms apart, with the total delay capped at 400ms. Review progress scales horizontally over 320ms. Reduced-motion preferences disable animations, transitions, and smooth scrolling; color and text still carry every state.
 
 ## Do's and Don'ts
 

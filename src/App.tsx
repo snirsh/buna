@@ -1,10 +1,15 @@
 import { Wordmark } from "./Wordmark";
-import { buildPracticeQueue } from "./practice";
+import {
+  advancePracticeSession,
+  startPracticeSession,
+  type PracticeSession,
+} from "./practice";
 import { WrittenRecall } from "./WrittenRecall";
 import {
   useEffect,
   useRef,
   useState,
+  type CSSProperties,
   type FormEvent,
   type ReactNode,
 } from "react";
@@ -1267,6 +1272,45 @@ function Vocabulary({
   );
 }
 
+const sessionOutcomes = {
+  easy: {
+    label: "Remembered",
+    tone: "status-green",
+    one: "remembered",
+    many: "remembered",
+  },
+  difficult: {
+    label: "Tomorrow",
+    tone: "status-yellow",
+    one: "returns tomorrow",
+    many: "return tomorrow",
+  },
+  forgot: {
+    label: "Again today",
+    tone: "",
+    one: "comes back later today",
+    many: "come back later today",
+  },
+} satisfies Record<
+  Rating,
+  { label: string; tone: string; one: string; many: string }
+>;
+
+function sessionSentence(outcomes: PracticeSession["outcomes"]) {
+  const ratings = [...outcomes.values()];
+  const parts = (["easy", "difficult", "forgot"] as const).flatMap((rating) => {
+    const count = ratings.filter((value) => value === rating).length;
+    const { one, many } = sessionOutcomes[rating];
+    return count ? [`${count} ${count === 1 ? one : many}`] : [];
+  });
+  const list =
+    parts.length > 1
+      ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`
+      : (parts[0] ?? "");
+  const total = outcomes.size;
+  return `You practiced ${total} ${total === 1 ? "word" : "words"}. ${list.charAt(0).toUpperCase()}${list.slice(1)}.`;
+}
+
 function Practice({
   words,
   onRate,
@@ -1278,22 +1322,37 @@ function Practice({
   onVocabulary: () => void;
   onAdd: () => void;
 }) {
-  const [queue, setQueue] = useState(() => buildPracticeQueue({ words }));
-  const [index, setIndex] = useState(0);
+  const [session, setSession] = useState(() => startPracticeSession(words));
   const [reverse, setReverse] = useState(false);
-  const [missed, setMissed] = useState(0);
-  const word = queue[index];
+  const { items, index, outcomes } = session;
+  const item = items[index];
   function rate(rating: Rating) {
-    if (!word) return;
-    onRate(word, rating);
-    if (rating !== "easy") setMissed(missed + 1);
-    setIndex(index + 1);
+    if (!item) return;
+    onRate(item.word, rating);
+    setSession(advancePracticeSession(session, rating));
   }
-  function restart() {
-    setQueue(buildPracticeQueue({ words }));
-    setIndex(0);
-    setMissed(0);
-  }
+  const practiced = [
+    ...new Map(items.map((entry) => [entry.word.id, entry.word])).values(),
+  ].filter((word) => outcomes.has(word.id));
+  const actions = (
+    <div className="button-row">
+      <Button variant="secondary" onClick={onVocabulary}>
+        Your vocabulary
+      </Button>
+      {words.some((word) => word.due <= TODAY) ? (
+        <Button
+          onClick={() => setSession(startPracticeSession(words))}
+          icon={ArrowRight}
+        >
+          Review remaining words
+        </Button>
+      ) : (
+        <Button onClick={onAdd} icon={Plus}>
+          Add a word
+        </Button>
+      )}
+    </div>
+  );
   return (
     <>
       <Heading title="Make the words familiar.">
@@ -1301,37 +1360,46 @@ function Practice({
       </Heading>
       <div className="practice-layout">
         <section className="review-workspace">
-          {!word ? (
-            <Empty
-              title={
-                index > 0 ? "A little more familiar." : "You’re up to date."
-              }
-              action={
-                <div className="button-row">
-                  <Button variant="secondary" onClick={onVocabulary}>
-                    Your vocabulary
-                  </Button>
-                  {words.some((item) => item.due <= TODAY) ? (
-                    <Button onClick={restart} icon={ArrowRight}>
-                      Review remaining words
-                    </Button>
-                  ) : (
-                    <Button onClick={onAdd} icon={Plus}>
-                      Add a word
-                    </Button>
-                  )}
-                </div>
-              }
-            >
-              {index > 0
-                ? `You practiced ${index} words. ${missed ? `${missed} could use another look. They will return to your review queue.` : "Your next reviews are scheduled."}`
-                : "New words appear here when you add them, and familiar words return on their review date."}
+          {!item && index === 0 ? (
+            <Empty title="You’re up to date." action={actions}>
+              New words appear here when you add them, and familiar words return
+              on their review date.
             </Empty>
+          ) : !item ? (
+            <div className="session-summary">
+              <span className="result-mark" aria-hidden="true">
+                <Icon icon={Check} size={18} />
+              </span>
+              <h2>A little more familiar.</h2>
+              <p>{sessionSentence(outcomes)}</p>
+              <ul className="session-words" aria-label="Words in this session">
+                {practiced.map((word, position) => {
+                  const outcome = sessionOutcomes[outcomes.get(word.id)!];
+                  return (
+                    <li
+                      key={word.id}
+                      style={{ "--position": position } as CSSProperties}
+                    >
+                      <span lang="ro">{word.romanian}</span>
+                      <span className={`status ${outcome.tone}`}>
+                        {outcome.label}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+              {actions}
+            </div>
           ) : (
             <>
               <div className="review-toolbar">
-                <span>
-                  Word {index + 1} of {queue.length}
+                <span className="review-count">
+                  <span>
+                    Word {index + 1} of {items.length}
+                  </span>
+                  {item.again && (
+                    <span className="status status-yellow">One more look</span>
+                  )}
                 </span>
                 <button
                   className="text-link"
@@ -1345,14 +1413,21 @@ function Practice({
               </div>
               <div
                 className="review-progress"
-                aria-label={`${index} of ${queue.length} words reviewed`}
+                role="progressbar"
+                aria-label="Words reviewed"
+                aria-valuemin={0}
+                aria-valuemax={items.length}
+                aria-valuenow={index}
               >
-                <span style={{ width: `${(index / queue.length) * 100}%` }} />
+                <span
+                  style={{ transform: `scaleX(${index / items.length})` }}
+                />
               </div>
               <WrittenRecall
-                key={`${word.id}-${reverse}`}
-                word={word}
+                key={`${index}-${reverse}`}
+                word={item.word}
                 reverse={reverse}
+                again={item.again}
                 onComplete={rate}
               />
             </>
@@ -1368,8 +1443,9 @@ function Practice({
           </p>
           <p>
             Answers are checked against the saved meaning and accepted
-            alternatives. If a valid phrasing is missed, you can mark it
-            correct.
+            alternatives. Small typos still count, and you get one more try
+            before the answer shows. If a valid phrasing is missed, you can mark
+            it correct.
           </p>
           <button className="text-link" onClick={onVocabulary}>
             Open your vocabulary

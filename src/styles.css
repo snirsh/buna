@@ -1018,7 +1018,8 @@
     display: block;
     background: var(--yellow);
     height: 100%;
-    transition: width 220ms ease-out;
+    transform-origin: left;
+    transition: transform 320ms cubic-bezier(0.16, 1, 0.3, 1);
   }
   .flashcard {
     padding: 42px 30px 28px;
@@ -2786,6 +2787,9 @@
 .practice-retry h3 {
   color: #963e3a;
 }
+.practice-almost h3 {
+  color: #74571a;
+}
 .practice-feedback .submitted-answer {
   font-size: 14px;
   margin: 0 auto 24px;
@@ -2828,5 +2832,206 @@
   }
   .written-answer-actions {
     gap: 20px;
+  }
+}
+.review-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+.written-recall {
+  animation: word-enter 320ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.practice-next {
+  animation: footer-rise 220ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.written-answer-miss input {
+  border-color: #d4b634;
+  animation: answer-nudge 300ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.retry-message {
+  margin-top: 14px;
+  color: #74571a;
+  font-size: 14px;
+  font-weight: 600;
+  animation: reveal-meaning 220ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.accent-keys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+.accent-keys > button {
+  min-width: 44px;
+  min-height: 44px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: white;
+  color: var(--ink);
+  font-size: 18px;
+  line-height: 1;
+  transition:
+    background 150ms ease-out,
+    border-color 150ms ease-out,
+    transform 100ms ease-out;
+}
+.accent-keys > button:hover:not(:disabled) {
+  background: #f5f6f7;
+  border-color: #b8c2c8;
+}
+.accent-keys > button:active:not(:disabled) {
+  background: #fbf2d2;
+  border-color: #d4b634;
+  transform: scale(0.94);
+}
+.accent-keys > button:disabled {
+  opacity: 0.48;
+}
+.result-mark {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: #e6f0e9;
+  color: var(--green);
+  animation: mark-in 260ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.result-mark path {
+  stroke-dasharray: 24;
+  animation: mark-draw 360ms 90ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.practice-feedback h3 {
+  gap: 10px;
+}
+.answer-separator {
+  color: var(--muted);
+}
+.slip-compare {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px 10px;
+  margin: -10px auto 24px;
+  font-size: 17px;
+  overflow-wrap: anywhere;
+}
+.slip-compare > span:first-child {
+  color: var(--muted);
+}
+.slip-compare > svg {
+  color: var(--muted);
+}
+.slip-compare mark {
+  color: inherit;
+  background: #fbf2d2;
+  border-bottom: 2px solid var(--yellow);
+  border-radius: 2px;
+  padding: 0 1px;
+}
+.slip-note {
+  flex-basis: 100%;
+  color: var(--muted);
+  font-size: 12px;
+}
+.session-summary {
+  padding: 48px 30px 44px;
+  text-align: center;
+  animation: word-enter 320ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.session-summary > .result-mark {
+  width: 40px;
+  height: 40px;
+}
+.session-summary h2 {
+  font-size: 25px;
+  margin: 16px 0 10px;
+}
+.session-summary > p {
+  max-width: 52ch;
+  margin: 0 auto 24px;
+  color: var(--muted);
+  font-size: 14px;
+}
+.session-words {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  max-width: 600px;
+  margin: 0 auto 30px;
+  padding: 0;
+  list-style: none;
+}
+.session-words > li {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  padding: 5px 6px 5px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-size: 15px;
+  font-weight: 600;
+  animation: chip-in 320ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation-delay: min(calc(var(--position, 0) * 35ms), 400ms);
+}
+@keyframes word-enter {
+  from {
+    transform: translateX(14px);
+    filter: blur(3px);
+    opacity: 0.3;
+  }
+}
+@keyframes footer-rise {
+  from {
+    transform: translateY(8px);
+    opacity: 0.4;
+  }
+}
+@keyframes answer-nudge {
+  20% {
+    transform: translateX(-4px);
+  }
+  40% {
+    transform: translateX(4px);
+  }
+  60% {
+    transform: translateX(-3px);
+  }
+  80% {
+    transform: translateX(2px);
+  }
+}
+@keyframes mark-in {
+  from {
+    transform: scale(0.6);
+    opacity: 0;
+  }
+}
+@keyframes mark-draw {
+  from {
+    stroke-dashoffset: 24;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes chip-in {
+  from {
+    transform: translateY(6px);
+    opacity: 0;
+  }
+}
+@media (max-width: 540px) {
+  .session-summary {
+    padding: 36px 20px 32px;
+  }
+  .slip-compare {
+    font-size: 16px;
+  }
+  .review-count {
+    gap: 8px;
   }
 }

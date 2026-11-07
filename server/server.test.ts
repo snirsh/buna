@@ -2736,7 +2736,9 @@ test("written practice is private, checks Hebrew aliases without changing progre
     assert.equal(response.status, 200);
     assert.deepEqual(await response.json(), {
       verdict: "correct",
+      slip: null,
       expected: "mother",
+      match: null,
     });
     assert.deepEqual(await f.app.store.workspace(), before);
     assert.equal(
@@ -2757,7 +2759,9 @@ test("written practice is private, checks Hebrew aliases without changing progre
     const stale = await f.call("/api/practice/check", "POST", input, owner);
     assert.deepEqual(await stale.json(), {
       verdict: "incorrect",
+      slip: null,
       expected: "parent",
+      match: null,
     });
   } finally {
     await f.close();

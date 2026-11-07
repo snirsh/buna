@@ -1,9 +1,11 @@
 import { z } from "zod";
-import { todayInIsrael, type Word } from "./model.ts";
+import { todayInIsrael, type Rating, type Word } from "./model.ts";
 
 export const practiceResultSchema = z.object({
   verdict: z.enum(["correct", "close", "incorrect"]),
+  slip: z.enum(["spelling", "accents"]).nullable(),
   expected: z.string(),
+  match: z.string().nullable(),
 });
 export type PracticeResult = z.infer<typeof practiceResultSchema>;
 export const practiceAliasesSchema = z.record(
@@ -61,30 +63,124 @@ function alternatives(expected: string) {
     .filter(Boolean);
 }
 
-function nearSpelling(answer: string, expected: string) {
-  if (
-    answer.length < 5 ||
-    expected.length < 5 ||
-    answer.split(" ").length !== expected.split(" ").length
-  )
-    return false;
-  if (Math.abs(answer.length - expected.length) > 1) return false;
-  for (
-    let index = 0;
-    index < Math.max(answer.length, expected.length);
-    index++
-  ) {
-    if (answer[index] === expected[index]) continue;
-    return (
-      answer.slice(index + 1) === expected.slice(index + 1) ||
-      answer.slice(index + 1) === expected.slice(index) ||
-      answer.slice(index) === expected.slice(index + 1) ||
-      (answer[index] === expected[index + 1] &&
-        answer[index + 1] === expected[index] &&
-        answer.slice(index + 2) === expected.slice(index + 2))
-    );
+// Short words and function words differ by one letter from other real words.
+const exactWords = new Set([
+  "they",
+  "them",
+  "their",
+  "this",
+  "that",
+  "these",
+  "those",
+  "your",
+  "yours",
+  "mine",
+  "ours",
+  "hers",
+  "his",
+  "not",
+  "none",
+]);
+
+function editTable(answer: string[], target: string[]) {
+  const table = Array.from({ length: answer.length + 1 }, (_, i) =>
+    Array.from({ length: target.length + 1 }, (_, j) =>
+      i === 0 ? j : j === 0 ? i : 0,
+    ),
+  );
+  for (let i = 1; i <= answer.length; i++)
+    for (let j = 1; j <= target.length; j++) {
+      const cost = answer[i - 1] === target[j - 1] ? 0 : 1;
+      table[i]![j] = Math.min(
+        table[i - 1]![j]! + 1,
+        table[i]![j - 1]! + 1,
+        table[i - 1]![j - 1]! + cost,
+      );
+      if (
+        i > 1 &&
+        j > 1 &&
+        answer[i - 1] === target[j - 2] &&
+        answer[i - 2] === target[j - 1]
+      )
+        table[i]![j] = Math.min(table[i]![j]!, table[i - 2]![j - 2]! + 1);
+    }
+  return table;
+}
+
+function distance(answer: string, target: string) {
+  const a = Array.from(answer),
+    b = Array.from(target);
+  return editTable(a, b)[a.length]![b.length]!;
+}
+
+function allowedEdits(target: string) {
+  const length = Array.from(target).length;
+  if (exactWords.has(target)) return 0;
+  return length >= 9 ? 2 : length >= 4 ? 1 : 0;
+}
+
+function withinTolerance(answer: string, target: string) {
+  const answerWords = answer.split(" "),
+    targetWords = target.split(" ");
+  if (answerWords.length !== targetWords.length) return false;
+  return targetWords.every((word, index) => {
+    const typed = answerWords[index] ?? "";
+    if (typed === word) return true;
+    if (typed === `${word}s` || word === `${typed}s`) return false;
+    const allowed = allowedEdits(word);
+    return allowed > 0 && distance(typed, word) <= allowed;
+  });
+}
+
+const withoutAccents = (text: string) =>
+  text.normalize("NFD").replace(/\p{M}/gu, "").normalize("NFC");
+
+export function markDifferences(
+  answer: string,
+  target: string,
+): { text: string; changed: boolean }[] {
+  const a = Array.from(normalize(answer)),
+    b = Array.from(target);
+  const table = editTable(a, b);
+  const changed = b.map(() => false);
+  let i = a.length,
+    j = b.length;
+  while (i > 0 || j > 0) {
+    const here = table[i]![j]!;
+    if (
+      i > 0 &&
+      j > 0 &&
+      a[i - 1] === b[j - 1] &&
+      here === table[i - 1]![j - 1]
+    ) {
+      i--;
+      j--;
+    } else if (
+      i > 1 &&
+      j > 1 &&
+      a[i - 1] === b[j - 2] &&
+      a[i - 2] === b[j - 1] &&
+      here === table[i - 2]![j - 2]! + 1
+    ) {
+      changed[j - 1] = changed[j - 2] = true;
+      i -= 2;
+      j -= 2;
+    } else if (i > 0 && j > 0 && here === table[i - 1]![j - 1]! + 1) {
+      changed[j - 1] = true;
+      i--;
+      j--;
+    } else if (j > 0 && here === table[i]![j - 1]! + 1) {
+      changed[j - 1] = true;
+      j--;
+    } else i--;
   }
-  return false;
+  const segments: { text: string; changed: boolean }[] = [];
+  b.forEach((letter, index) => {
+    const last = segments.at(-1);
+    if (last && last.changed === changed[index]) last.text += letter;
+    else segments.push({ text: letter, changed: changed[index]! });
+  });
+  return segments;
 }
 
 export function checkPracticeAnswer({
@@ -103,19 +199,25 @@ export function checkPracticeAnswer({
     ...alternatives(expected),
     ...accepted.flatMap(alternatives),
   ];
-  if (value && choices.includes(value)) return { verdict: "correct", expected };
-  const withoutAccents = (text: string) =>
-    text.normalize("NFD").replace(/\p{M}/gu, "");
-  if (
-    value &&
-    choices.some(
-      (choice) =>
-        (romanian && withoutAccents(value) === withoutAccents(choice)) ||
-        nearSpelling(value, choice),
-    )
-  )
-    return { verdict: "close", expected };
-  return { verdict: "incorrect", expected };
+  const result = (
+    verdict: PracticeResult["verdict"],
+    slip: PracticeResult["slip"] = null,
+    match: string | null = null,
+  ): PracticeResult => ({ verdict, slip, expected, match });
+  if (!value) return result("incorrect");
+  if (choices.includes(value)) return result("correct");
+  if (romanian) {
+    const bare = withoutAccents(value);
+    const accents = choices.find((choice) => withoutAccents(choice) === bare);
+    if (accents) return result("close", "accents", accents);
+    const spelling = choices.find((choice) =>
+      withinTolerance(bare, withoutAccents(choice)),
+    );
+    if (spelling) return result("close", "spelling", spelling);
+    return result("incorrect");
+  }
+  const typo = choices.find((choice) => withinTolerance(value, choice));
+  return typo ? result("correct", "spelling", typo) : result("incorrect");
 }
 
 export function buildPracticeQueue({
@@ -133,4 +235,51 @@ export function buildPracticeQueue({
       queue.splice(Math.floor(random() * (queue.length + 1)), 0, word);
   }
   return queue;
+}
+
+export type PracticeSession = {
+  items: { word: Word; again: boolean }[];
+  index: number;
+  outcomes: ReadonlyMap<Word["id"], Rating>;
+};
+
+export function startPracticeSession(
+  words: readonly Word[],
+  random = Math.random,
+): PracticeSession {
+  return {
+    items: buildPracticeQueue({ words, random }).map((word) => ({
+      word,
+      again: false,
+    })),
+    index: 0,
+    outcomes: new Map(),
+  };
+}
+
+export function advancePracticeSession(
+  session: PracticeSession,
+  rating: Rating,
+  random = Math.random,
+): PracticeSession {
+  const current = session.items[session.index];
+  if (!current) return session;
+  let items = session.items;
+  if (rating === "forgot" && !current.again) {
+    const from = Math.max(
+      items.filter((item) => !item.again).length,
+      session.index + 1,
+    );
+    const at = from + Math.floor(random() * (items.length - from + 1));
+    items = [
+      ...items.slice(0, at),
+      { word: current.word, again: true },
+      ...items.slice(at),
+    ];
+  }
+  return {
+    items,
+    index: session.index + 1,
+    outcomes: new Map(session.outcomes).set(current.word.id, rating),
+  };
 }

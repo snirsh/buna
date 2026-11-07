@@ -1,51 +1,116 @@
-import { useState } from "react";
-import { Check, Lightbulb } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { ArrowRight, Check, Lightbulb } from "lucide-react";
 import { request } from "./api";
-import { practiceResultSchema, type PracticeResult } from "./practice";
+import {
+  markDifferences,
+  practiceResultSchema,
+  type PracticeResult,
+} from "./practice";
 import type { Word, Rating } from "./model";
 
+type Miss = { text: string; result: PracticeResult };
+type Done = {
+  kind: "done";
+  text: string;
+  miss: Miss | null;
+  result: PracticeResult | null;
+  overridden: boolean;
+};
 type Attempt =
-  | { kind: "answering"; text: string; error: string }
-  | { kind: "checking"; text: string }
-  | {
-      kind: "checked";
-      text: string;
-      result: PracticeResult;
-      overridden: boolean;
-    }
-  | { kind: "revealed"; text: string };
+  | { kind: "answering"; text: string; miss: Miss | null; error: string }
+  | { kind: "checking"; text: string; miss: Miss | null }
+  | Done;
+
+const accentLetters = ["ă", "â", "î", "ș", "ț"];
+
+function isCorrect(done: Done) {
+  return done.overridden || done.result?.verdict === "correct";
+}
+
+function ratingFor(done: Done, hintUsed: boolean): Rating {
+  if (done.overridden) return hintUsed ? "difficult" : "easy";
+  if (done.result?.verdict === "correct")
+    return hintUsed || done.miss ? "difficult" : "easy";
+  if (done.result?.verdict === "close") return "difficult";
+  return "forgot";
+}
+
+function almost(result: PracticeResult) {
+  return result.slip === "accents"
+    ? "Almost. Check the accents."
+    : "Almost. Check the spelling.";
+}
+
+function heading(done: Done) {
+  if (done.overridden) return "Marked correct";
+  if (!done.result) return "Let’s learn it";
+  if (done.result.verdict === "correct")
+    return done.miss ? "Correct on the second try" : "Correct";
+  if (done.result.verdict === "close") return almost(done.result);
+  return "Not quite";
+}
+
+function nextStep(
+  done: Done,
+  rating: Rating,
+  hintUsed: boolean,
+  again: boolean,
+) {
+  if (rating === "easy") return "Remembered. Your next review will be later.";
+  if (rating === "difficult") {
+    if (isCorrect(done) && hintUsed)
+      return "Correct with a hint. Review again tomorrow.";
+    if (isCorrect(done) && done.miss)
+      return "Second try counts. Review again tomorrow.";
+    return "A little more practice. Review again tomorrow.";
+  }
+  return again
+    ? "This word will return for another try today."
+    : "This word comes back once more before you finish.";
+}
 
 export function WrittenRecall({
   word,
   reverse,
+  again,
   onComplete,
 }: {
   word: Word;
   reverse: boolean;
+  again: boolean;
   onComplete: (rating: Rating) => void;
 }) {
   const [attempt, setAttempt] = useState<Attempt>({
     kind: "answering",
     text: "",
+    miss: null,
     error: "",
   });
   const [hintUsed, setHintUsed] = useState(false);
   const [hintShown, setHintShown] = useState(false);
-  const answered = attempt.kind === "checked" || attempt.kind === "revealed";
-  const correct =
-    attempt.kind === "checked" &&
-    (attempt.overridden || attempt.result.verdict === "correct");
-  const rating: Rating = correct
-    ? hintUsed
-      ? "difficult"
-      : "easy"
-    : attempt.kind === "checked" && attempt.result.verdict === "close"
-      ? "difficult"
-      : "forgot";
+  const input = useRef<HTMLInputElement>(null);
+  const doneAt = useRef(0);
+  const miss = attempt.kind === "done" ? null : attempt.miss;
+
+  useEffect(() => {
+    const field = input.current;
+    if (!miss || !field) return;
+    field.focus();
+    if (miss.result.verdict === "incorrect") field.select();
+    else field.setSelectionRange(field.value.length, field.value.length);
+  }, [miss]);
+
+  function finish(done: Omit<Done, "kind">) {
+    doneAt.current = performance.now();
+    setAttempt({ kind: "done", ...done });
+  }
+
   async function check() {
     if (attempt.kind !== "answering" || !attempt.text.trim()) return;
-    const text = attempt.text;
-    setAttempt({ kind: "checking", text });
+    if (attempt.miss && attempt.text.trim() === attempt.miss.text.trim())
+      return;
+    const { text, miss } = attempt;
+    setAttempt({ kind: "checking", text, miss });
     try {
       const result = await request(
         "/api/practice/check",
@@ -57,11 +122,20 @@ export function WrittenRecall({
           answer: text,
         },
       );
-      setAttempt({ kind: "checked", text, result, overridden: false });
+      if (result.verdict === "correct" || miss)
+        finish({ text, miss, result, overridden: false });
+      else
+        setAttempt({
+          kind: "answering",
+          text,
+          miss: { text, result },
+          error: "",
+        });
     } catch (error) {
       setAttempt({
         kind: "answering",
         text,
+        miss,
         error:
           error instanceof Error
             ? error.message
@@ -69,6 +143,27 @@ export function WrittenRecall({
       });
     }
   }
+
+  function insert(letter: string) {
+    const field = input.current;
+    if (!field || attempt.kind !== "answering") return;
+    const start = field.selectionStart ?? field.value.length;
+    const end = field.selectionEnd ?? start;
+    setAttempt({
+      kind: "answering",
+      text: field.value.slice(0, start) + letter + field.value.slice(end),
+      miss: attempt.miss,
+      error: "",
+    });
+    requestAnimationFrame(() => {
+      field.focus();
+      field.setSelectionRange(start + 1, start + 1);
+    });
+  }
+
+  const done = attempt.kind === "done" ? attempt : null;
+  const unchanged = !!miss && attempt.text.trim() === miss.text.trim();
+
   return (
     <>
       <div className="flashcard written-recall">
@@ -80,7 +175,7 @@ export function WrittenRecall({
         <h2 lang={reverse ? "en" : "ro"} dir="auto">
           {reverse ? word.meaning : word.romanian}
         </h2>
-        {word.connection && !answered && (
+        {word.connection && !done && (
           <button
             className="text-link connection-hint-toggle"
             aria-expanded={hintShown}
@@ -93,15 +188,15 @@ export function WrittenRecall({
             {hintShown ? "Hide connection" : "Show connection"}
           </button>
         )}
-        {word.connection && (hintShown || answered) && (
+        {word.connection && (hintShown || done) && (
           <div className="recall-connection">
             <span>Your connection</span>
             <p dir="auto">{word.connection}</p>
           </div>
         )}
-        {!answered ? (
+        {!done ? (
           <form
-            className="written-answer"
+            className={`written-answer${miss ? " written-answer-miss" : ""}`}
             onSubmit={(event) => {
               event.preventDefault();
               void check();
@@ -114,26 +209,62 @@ export function WrittenRecall({
             </label>
             <input
               id="practice-answer"
+              ref={input}
               autoFocus
               dir="auto"
+              lang={reverse ? "ro" : undefined}
               value={attempt.text}
               maxLength={500}
               autoComplete="off"
               autoCapitalize="none"
               spellCheck={false}
+              aria-describedby={miss ? "practice-retry" : undefined}
               disabled={attempt.kind === "checking"}
               onChange={(event) =>
                 setAttempt({
                   kind: "answering",
                   text: event.target.value,
+                  miss,
                   error: "",
                 })
               }
             />
+            {reverse && (
+              <div
+                className="accent-keys"
+                role="group"
+                aria-label="Romanian letters"
+              >
+                {accentLetters.map((letter) => (
+                  <button
+                    key={letter}
+                    type="button"
+                    lang="ro"
+                    aria-label={`Insert ${letter}`}
+                    disabled={attempt.kind === "checking"}
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={() => insert(letter)}
+                  >
+                    {letter}
+                  </button>
+                ))}
+              </div>
+            )}
+            {miss && (
+              <p id="practice-retry" className="retry-message" role="status">
+                {miss.result.verdict === "close"
+                  ? almost(miss.result)
+                  : "Not quite. Give it one more try."}
+              </p>
+            )}
             <div className="written-answer-actions">
               <button
                 className="button button-primary"
-                disabled={attempt.kind === "checking" || !attempt.text.trim()}
+                disabled={
+                  attempt.kind === "checking" ||
+                  !attempt.text.trim() ||
+                  unchanged
+                }
               >
                 {attempt.kind === "checking" ? "Checking…" : "Check answer"}
               </button>
@@ -142,10 +273,15 @@ export function WrittenRecall({
                 type="button"
                 disabled={attempt.kind === "checking"}
                 onClick={() =>
-                  setAttempt({ kind: "revealed", text: attempt.text })
+                  finish({
+                    text: attempt.text,
+                    miss,
+                    result: null,
+                    overridden: false,
+                  })
                 }
               >
-                I don’t know
+                {miss ? "Show answer" : "I don’t know"}
               </button>
             </div>
             {attempt.kind === "answering" && attempt.error && (
@@ -155,85 +291,119 @@ export function WrittenRecall({
             )}
           </form>
         ) : (
-          <div
-            role="status"
-            className={`answer-reveal practice-feedback ${correct ? "practice-correct" : "practice-retry"}`}
-          >
-            <h3>
-              {correct ? (
-                <>
-                  <Check size={20} />
-                  {attempt.kind === "checked" && attempt.overridden
-                    ? "Marked correct"
-                    : "Correct"}
-                </>
-              ) : attempt.kind === "revealed" ? (
-                "Let’s learn it"
-              ) : attempt.result.verdict === "close" ? (
-                "Almost. Check the spelling."
-              ) : (
-                "Not quite"
-              )}
-            </h3>
-            {attempt.text && (
-              <p className="submitted-answer" dir="auto">
-                Your answer: <strong dir="auto">{attempt.text}</strong>
-              </p>
-            )}
-            <span className="practice-answer-label">
-              {reverse ? "Romanian" : "Saved meaning"}
-            </span>
-            <p
-              className="revealed-meaning"
-              dir="auto"
-              lang={reverse ? "ro" : "en"}
-            >
-              {attempt.kind === "checked"
-                ? attempt.result.expected
-                : reverse
-                  ? word.romanian
-                  : word.meaning}
-            </p>
-            {word.example && (
-              <p lang="ro" className="example-sentence">
-                {word.example}
-              </p>
-            )}
-            {attempt.kind === "checked" && !correct && (
-              <button
-                className="text-link answer-override"
-                onClick={() => setAttempt({ ...attempt, overridden: true })}
-              >
-                My answer means the same
-              </button>
-            )}
-          </div>
+          <Feedback
+            done={done}
+            word={word}
+            reverse={reverse}
+            onOverride={() => setAttempt({ ...done, overridden: true })}
+          />
         )}
       </div>
-      {answered ? (
+      {done ? (
         <div className="practice-next">
-          <p>
-            {rating === "easy"
-              ? "Remembered. Your next review will be later."
-              : rating === "difficult"
-                ? hintUsed && correct
-                  ? "Correct with a hint. Review again tomorrow."
-                  : "A little more practice. Review again tomorrow."
-                : "This word will return for another try today."}
-          </p>
+          <p>{nextStep(done, ratingFor(done, hintUsed), hintUsed, again)}</p>
           <button
             className="button button-primary"
             autoFocus
-            onClick={() => onComplete(rating)}
+            onClick={() => {
+              if (performance.now() - doneAt.current < 400) return;
+              onComplete(ratingFor(done, hintUsed));
+            }}
           >
             Next word
           </button>
         </div>
       ) : (
         <p className="review-hint">
-          Type your answer, then press Enter or Check answer.
+          {miss
+            ? "Edit your answer and check again, or show the answer."
+            : "Type your answer, then press Enter or Check answer."}
         </p>
       )}
     </>
+  );
+}
+
+function Feedback({
+  done,
+  word,
+  reverse,
+  onOverride,
+}: {
+  done: Done;
+  word: Word;
+  reverse: boolean;
+  onOverride: () => void;
+}) {
+  const correct = isCorrect(done);
+  const answers = [
+    done.miss?.text,
+    done.result || !done.miss ? done.text : undefined,
+  ].filter((text): text is string => !!text?.trim());
+  const slip = done.result?.slip && done.result.match ? done.result : null;
+  return (
+    <div
+      role="status"
+      className={`answer-reveal practice-feedback ${correct ? "practice-correct" : done.result?.verdict === "close" ? "practice-almost" : "practice-retry"}`}
+    >
+      <h3>
+        {correct && (
+          <span className="result-mark" aria-hidden="true">
+            <Check size={16} strokeWidth={2.4} />
+          </span>
+        )}
+        {heading(done)}
+      </h3>
+      {answers.length > 0 && (
+        <p className="submitted-answer" dir="auto">
+          {answers.length > 1 ? "Your answers: " : "Your answer: "}
+          {answers.map((text, index) => (
+            <span key={index}>
+              {index > 0 && <span className="answer-separator"> · </span>}
+              <strong dir="auto">{text}</strong>
+            </span>
+          ))}
+        </p>
+      )}
+      {slip && (
+        <p className="slip-compare" lang={reverse ? "ro" : undefined}>
+          <span dir="auto">{done.text.trim()}</span>
+          <ArrowRight size={15} aria-hidden="true" />
+          <span className="sr-only">saved spelling</span>
+          <span dir="auto">
+            {markDifferences(done.text, slip.match ?? "").map((part, index) =>
+              part.changed ? (
+                <mark key={index}>{part.text}</mark>
+              ) : (
+                <span key={index}>{part.text}</span>
+              ),
+            )}
+          </span>
+          {!reverse && correct && (
+            <span className="slip-note">Small typo, counted.</span>
+          )}
+        </p>
+      )}
+      <span className="practice-answer-label">
+        {reverse ? "Romanian" : "Saved meaning"}
+      </span>
+      <p className="revealed-meaning" dir="auto" lang={reverse ? "ro" : "en"}>
+        {done.result
+          ? done.result.expected
+          : reverse
+            ? word.romanian
+            : word.meaning}
+      </p>
+      {word.example && (
+        <p lang="ro" className="example-sentence">
+          {word.example}
+        </p>
+      )}
+      {done.result && !correct && (
+        <button className="text-link answer-override" onClick={onOverride}>
+          My answer means the same
+        </button>
+      )}
+    </div>
   );
 }

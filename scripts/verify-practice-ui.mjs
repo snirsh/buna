@@ -25,8 +25,14 @@ await context.addInitScript(() => {
 const page = await context.newPage();
 page.setDefaultTimeout(10000);
 const input = () => page.locator("#practice-answer");
-const next = () =>
-  page.getByRole("button", { name: "Next word", exact: true }).click();
+const heading = (name) =>
+  page.getByRole("heading", { name, exact: true }).waitFor();
+const text = (value) => page.getByText(value, { exact: true }).waitFor();
+// Next word ignores presses in the first 400ms after feedback appears.
+const next = async () => {
+  await page.waitForTimeout(450);
+  await page.getByRole("button", { name: "Next word", exact: true }).click();
+};
 async function capture(name) {
   for (const [device, width, height] of [
     ["desktop", 1280, 900],
@@ -90,7 +96,7 @@ try {
     .waitFor();
   assert.equal(await input().inputValue(), "אמא");
   await input().press("Enter");
-  await page.getByRole("heading", { name: "Correct", exact: true }).waitFor();
+  await heading("Correct");
   await capture("correct");
   assert.equal(
     (await (await context.request.get(origin + "/api/state")).json()).state
@@ -98,65 +104,126 @@ try {
     before.state.reviewCount,
   );
   await next();
+
+  await heading("pisică");
   await input().fill("dog");
   await input().press("Enter");
-  await page.getByRole("heading", { name: "Not quite", exact: true }).waitFor();
-  await capture("retry");
-  await next();
-  await page.getByRole("button", { name: "I don’t know", exact: true }).click();
+  await text("Not quite. Give it one more try.");
+  assert.equal(await input().inputValue(), "dog");
+  assert.equal(
+    await page
+      .getByRole("button", { name: "Check answer", exact: true })
+      .isDisabled(),
+    true,
+  );
   await page
-    .getByRole("heading", { name: "Let’s learn it", exact: true })
+    .getByRole("button", { name: "Show answer", exact: true })
     .waitFor();
+  await capture("retry");
+  await input().fill("puppy");
+  await input().press("Enter");
+  await heading("Not quite");
+  await text("Your answers: dog · puppy");
+  await text("This word comes back once more before you finish.");
   await next();
+
+  await heading("a avea");
+  await page.getByRole("button", { name: "I don’t know", exact: true }).click();
+  await heading("Let’s learn it");
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(100);
+  await heading("Let’s learn it");
+  await next();
+
+  await heading("frate");
   await input().fill("brohter");
   await input().press("Enter");
-  await page
-    .getByRole("heading", { name: "Almost. Check the spelling.", exact: true })
-    .waitFor();
+  await heading("Correct");
+  await text("Small typo, counted.");
+  await text("Remembered. Your next review will be later.");
   await next();
+
+  await heading("fată");
   await input().fill("discard this on switching");
   await page
     .getByRole("button", { name: "Romanian → meaning", exact: true })
     .click();
   assert.equal(await input().inputValue(), "");
+  await heading("daughter");
   await input().fill("fata");
   await input().press("Enter");
-  await page
-    .getByRole("heading", { name: "Almost. Check the spelling.", exact: true })
-    .waitFor();
+  await text("Almost. Check the accents.");
+  assert.equal(await input().inputValue(), "fata");
+  await input().press("Backspace");
+  await page.getByRole("button", { name: "Insert ă", exact: true }).click();
+  assert.equal(await input().inputValue(), "fată");
+  assert.equal(
+    await page.evaluate(() => document.activeElement?.id),
+    "practice-answer",
+  );
+  await input().press("Enter");
+  await heading("Correct on the second try");
+  await text("Second try counts. Review again tomorrow.");
   await next();
+
+  await heading("father");
+  await input().fill("dad");
+  await input().press("Enter");
+  await text("Not quite. Give it one more try.");
+  await input().fill("tata");
+  await input().press("Enter");
+  await heading("Almost. Check the accents.");
+  assert.equal(
+    await page.locator(".slip-compare mark").first().textContent(),
+    "ă",
+  );
+  await capture("almost");
+  await next();
+
   await page
     .getByRole("button", { name: "Meaning → Romanian", exact: true })
     .click();
-  await input().fill("dad");
-  await input().press("Enter");
-  await page.getByRole("heading", { name: "Not quite", exact: true }).waitFor();
-  await page
-    .getByRole("button", { name: "My answer means the same", exact: true })
-    .click();
-  await page
-    .getByRole("heading", { name: "Marked correct", exact: true })
-    .waitFor();
-  await next();
+  await heading("bunic");
   await page
     .getByRole("button", { name: "Show connection", exact: true })
     .click();
-  await input().fill("grandfather");
+  await input().fill("grandfater");
   await input().press("Enter");
-  await page.getByRole("heading", { name: "Correct", exact: true }).waitFor();
-  await page
-    .getByText("Correct with a hint. Review again tomorrow.", { exact: true })
-    .waitFor();
+  await heading("Correct");
+  await text("Correct with a hint. Review again tomorrow.");
   await next();
+
+  await heading("pisică");
+  await text("One more look");
+  await text("Word 8 of 9");
+  await input().fill("kitty");
+  await input().press("Enter");
+  await text("Not quite. Give it one more try.");
+  await input().fill("kitten");
+  await input().press("Enter");
+  await heading("Not quite");
   await page
-    .getByRole("heading", { name: "A little more familiar.", exact: true })
-    .waitFor();
+    .getByRole("button", { name: "My answer means the same", exact: true })
+    .click();
+  await heading("Marked correct");
+  await next();
+
+  await heading("a avea");
+  await page.getByRole("button", { name: "I don’t know", exact: true }).click();
+  await text("This word will return for another try today.");
+  await next();
+
+  await heading("A little more familiar.");
+  await text(
+    "You practiced 7 words. 3 remembered, 3 return tomorrow and 1 comes back later today.",
+  );
   await page.getByText("Shared space · Saved", { exact: true }).waitFor();
+  await capture("summary");
   const after = await (await context.request.get(origin + "/api/state")).json();
-  assert.equal(after.state.reviewCount, before.state.reviewCount + 7);
+  assert.equal(after.state.reviewCount, before.state.reviewCount + 9);
   assert.deepEqual(
     after.state.words.map((word) => word.successes),
-    [1, 0, 0, 0, 0, 1, 0],
+    [1, 1, 0, 1, 0, 0, 0],
   );
   assert.deepEqual(
     after.state.words.map((word) => word.connection),
@@ -164,26 +231,20 @@ try {
   );
   assert.deepEqual(after.state.lessons, before.state.lessons);
   assert.deepEqual(after.state.homework, before.state.homework);
-  await page.evaluate(() => {
-    Math.random = () => 0;
-  });
   await page
     .getByRole("button", { name: "Review remaining words", exact: true })
     .click();
-  await page.getByRole("heading", { name: "a avea", exact: true }).waitFor();
-  await page.evaluate(() => {
-    Math.random = () => 0.999999;
-  });
+  await heading("a avea");
   await input().fill("a draft answer");
-  await page.getByRole("heading", { name: "a avea", exact: true }).waitFor();
+  await heading("a avea");
   await page.goto(origin + "/#/vocabulary");
   await page
     .getByRole("heading", { name: "Words worth keeping.", exact: true })
     .waitFor();
   await page.goto(origin + "/#/practice");
-  await page.getByRole("heading", { name: "pisică", exact: true }).waitFor();
+  await heading("a avea");
   console.log(
-    "Verified fresh session shuffles and a stable queue during answering. Verified isolated written practice: Hebrew, Enter submission, retry without lost text, wrong answers, skip, spelling, reverse direction, override, hint scheduling and persistence. Captured desktop and phone. No external requests allowed.",
+    "Verified forgiving written practice: Hebrew, failed check retry without lost text, one more try before reveal, counted English typos, Romanian accent buttons and accent feedback, double Enter guard, override, hint scheduling, one loop-back pass for missed words, the session summary and persistence. Captured desktop and phone. No external requests allowed.",
   );
 } finally {
   await browser.close();
