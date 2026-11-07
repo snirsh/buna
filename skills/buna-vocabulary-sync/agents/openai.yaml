@@ -1,0 +1,4 @@
+interface:
+  display_name: "Bună vocabulary sync"
+  short_description: "Refresh Bună vocabulary from Teacher’s meeting notes"
+  default_prompt: "Use $buna-vocabulary-sync to refresh my vocabulary from the latest meeting notes."
