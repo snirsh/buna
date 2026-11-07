@@ -6,6 +6,7 @@ import {
   createLesson,
   createWord,
   formatTime,
+  groupLessons,
   initialState,
   rateWord,
   stateSchema,
@@ -268,4 +269,56 @@ test("the upcoming lesson week shows the actual November 8–12 dates", () => {
     "2026-11-11",
     "2026-11-12",
   ]);
+});
+
+test("lessons group into today, tomorrow, this week, later and past", () => {
+  const at = (
+    date: string,
+    start = 600,
+    status: "booked" | "completed" = "booked",
+  ) => ({
+    ...createLesson({ date, start, duration: 60 }),
+    status,
+  });
+  // Tuesday 2026-11-03; the week runs Sunday 1 – Saturday 7.
+  const lessons = [
+    at("2026-11-20"),
+    at("2026-10-28"),
+    at("2026-11-03", 700),
+    at("2026-11-12"),
+    at("2026-11-05"),
+    at("2026-11-04"),
+    at("2026-11-03", 540),
+    at("2026-11-01"),
+    at("2026-11-03", 480, "completed"),
+  ];
+  const groups = groupLessons(lessons, "2026-11-03");
+  assert.deepEqual(
+    groups.map((group) => [
+      group.id,
+      group.lessons.map((lesson) => `${lesson.date}@${lesson.start}`),
+    ]),
+    [
+      ["today", ["2026-11-03@540", "2026-11-03@700"]],
+      ["tomorrow", ["2026-11-04@600"]],
+      ["this-week", ["2026-11-05@600"]],
+      ["next-week", ["2026-11-12@600"]],
+      ["later", ["2026-11-20@600"]],
+      ["past", ["2026-11-03@480", "2026-11-01@600", "2026-10-28@600"]],
+    ],
+  );
+});
+
+test("on a Saturday, tomorrow starts next week and empty groups are dropped", () => {
+  const groups = groupLessons(
+    [
+      createLesson({ date: "2026-11-08", start: 600, duration: 45 }),
+      createLesson({ date: "2026-11-10", start: 600, duration: 45 }),
+    ],
+    "2026-11-07",
+  );
+  assert.deepEqual(
+    groups.map((group) => group.id),
+    ["tomorrow", "next-week"],
+  );
 });

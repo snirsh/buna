@@ -248,6 +248,54 @@ export function addDays(date: string, amount: number): string {
   return value.toISOString().slice(0, 10);
 }
 
+export type LessonGroupId =
+  "today" | "tomorrow" | "this-week" | "next-week" | "later" | "past";
+
+const lessonGroupLabels: Record<LessonGroupId, string> = {
+  today: "Today",
+  tomorrow: "Tomorrow",
+  "this-week": "This week",
+  "next-week": "Next week",
+  later: "Later",
+  past: "Past lessons",
+};
+
+/**
+ * Buckets lessons by when they happen relative to `today` (weeks start on
+ * Sunday). Upcoming groups run soonest-first; past lessons come last, most
+ * recent first. Empty groups are omitted.
+ */
+export function groupLessons(
+  lessons: Lesson[],
+  today: string,
+): { id: LessonGroupId; label: string; lessons: Lesson[] }[] {
+  const tomorrow = addDays(today, 1);
+  const weekday = new Date(`${today}T12:00:00Z`).getUTCDay();
+  const endOfWeek = addDays(today, 6 - weekday);
+  const endOfNextWeek = addDays(endOfWeek, 7);
+  const groupOf = (lesson: Lesson): LessonGroupId => {
+    if (lesson.status === "completed" || lesson.date < today) return "past";
+    if (lesson.date === today) return "today";
+    if (lesson.date === tomorrow) return "tomorrow";
+    if (lesson.date <= endOfWeek) return "this-week";
+    if (lesson.date <= endOfNextWeek) return "next-week";
+    return "later";
+  };
+  const chronological = [...lessons].sort(
+    (a, b) => a.date.localeCompare(b.date) || a.start - b.start,
+  );
+  return (Object.keys(lessonGroupLabels) as LessonGroupId[])
+    .map((id) => {
+      const members = chronological.filter((lesson) => groupOf(lesson) === id);
+      return {
+        id,
+        label: lessonGroupLabels[id],
+        lessons: id === "past" ? members.reverse() : members,
+      };
+    })
+    .filter((group) => group.lessons.length > 0);
+}
+
 export function formatTime(minutes: number): string {
   return `${Math.floor(minutes / 60)
     .toString()

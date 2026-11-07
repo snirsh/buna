@@ -1248,6 +1248,43 @@
     grid-template-columns: minmax(0, 1fr) 270px;
     gap: 40px;
   }
+  .lesson-group + .lesson-group {
+    margin-top: 30px;
+  }
+  .lesson-group-title {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    margin-bottom: 12px;
+    font-size: 15px;
+    font-weight: 600;
+  }
+  .lesson-group-count {
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+  }
+  .lesson-group-past {
+    margin-top: 44px;
+    padding-top: 26px;
+    border-top: 1px solid var(--line);
+  }
+  .lesson-group-past .lesson-group-title {
+    color: var(--muted);
+  }
+  .lesson-group-past .lesson-list-item:not(.lesson-expanded) .lesson-row {
+    background: #fafbfb;
+  }
+  .lesson-group-past .lesson-list-item:not(.lesson-expanded) .date-block {
+    background: transparent;
+  }
+  .lesson-group-past
+    .lesson-list-item:not(.lesson-expanded)
+    .lesson-row-copy
+    h3 {
+    color: #4b565d;
+  }
   .lesson-list-item {
     background: white;
     border: 1px solid var(--line);
@@ -1290,8 +1327,9 @@
   .lesson-row-copy {
     flex: 1;
   }
-  .lesson-row-copy h2 {
+  .lesson-row-copy h3 {
     font-size: 17px;
+    letter-spacing: -0.025em;
   }
   .lesson-row-copy > span {
     display: block;
@@ -2105,7 +2143,7 @@
       display: grid;
       grid-template-columns: 42px minmax(0, 1fr) 18px;
     }
-    .lesson-row-copy h2 {
+    .lesson-row-copy h3 {
       font-size: 15px;
     }
     .lesson-row > .status {
