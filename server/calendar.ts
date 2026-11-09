@@ -54,7 +54,7 @@ type CancellationRow = z.infer<typeof cancellationRowSchema>;
 
 import {
   addDays,
-  bookingWindow,
+  bookingStarts,
   durationSchema,
   stateSchema,
   type Duration,
@@ -683,11 +683,7 @@ export class Calendar {
         !e.attendees?.some((a) => a.self && a.responseStatus === "declined"),
     );
     const slots: number[] = [];
-    for (
-      let minute = bookingWindow.start;
-      minute + duration <= bookingWindow.end;
-      minute += bookingWindow.step
-    ) {
+    for (const minute of bookingStarts(date, duration)) {
       const from = jerusalemTime(date, minute).getTime(),
         to = from + duration * 60000;
       if (from <= Date.now()) continue;

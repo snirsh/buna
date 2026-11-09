@@ -6,7 +6,7 @@ import {
 import { readFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 import { z } from "zod";
-import { stateSchema, durationSchema, bookingWindow } from "../src/model.ts";
+import { stateSchema, durationSchema } from "../src/model.ts";
 import { Store, ApiError, type Actor } from "./store.ts";
 import { Calendar, type CalendarConfig } from "./calendar.ts";
 import { cancelRequestSchema } from "../src/cancellations.ts";
@@ -85,8 +85,8 @@ const bookingSchema = z.object({
   start: z
     .number()
     .int()
-    .min(bookingWindow.start)
-    .max(bookingWindow.end - 45),
+    .min(0)
+    .max(24 * 60 - 45),
   duration: durationSchema,
   requestId: z.uuid(),
 });
