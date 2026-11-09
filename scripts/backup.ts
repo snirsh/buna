@@ -21,6 +21,7 @@ try {
     "bookings",
     "auth_attempts",
     "reschedule_proposals",
+    "booking_requests",
     "lesson_cancellations",
   ];
   const snapshot: Record<string, unknown[]> = {};

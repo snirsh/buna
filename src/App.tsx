@@ -21,7 +21,6 @@ import {
   Check,
   CheckCheck,
   ChevronDown,
-  ChevronLeft,
   ChevronRight,
   CircleCheck,
   Clock3,
@@ -47,30 +46,25 @@ import {
   createWord,
   dateLabel,
   TODAY,
-  durationSchema,
   formatTime,
   groupLessons,
   rateWord,
   studyWeekDates,
   taskId,
   type AppState,
-  type Duration,
   type Homework,
   type Lesson,
   type Rating,
   type Word,
 } from "./model";
 
-import { z } from "zod";
-import {
-  ApiError,
-  request,
-  workspaceSchema,
-  type Session,
-  type Workspace,
-} from "./api";
+import { request, workspaceSchema, type Session, type Workspace } from "./api";
 import { CancelLesson, CancellationHistory } from "./CancellationControls";
-import { ProposalComposer, ProposalInbox } from "./Rescheduling";
+import {
+  ProposalComposer,
+  ProposalInbox,
+  readPendingBooking,
+} from "./Rescheduling";
 import { CalendarConnection } from "./CalendarConnection";
 import { SharedSettings } from "./SharedSettings";
 
@@ -764,7 +758,7 @@ export default function App({
                   </div>
                   <div className="week-caption">
                     <span className="small-dot" />
-                    New bookings: Sun–Thu · 08:00–15:30
+                    Usual hours: Sun–Thu · 08:00–15:30
                   </div>
                 </section>
               </div>
@@ -1755,24 +1749,6 @@ function HomeworkView({
   );
 }
 
-const pendingBookingSchema = z.object({
-  date: z.iso.date(),
-  start: z.number().int(),
-  duration: durationSchema,
-  requestId: z.uuid(),
-});
-function readPendingBooking() {
-  try {
-    return pendingBookingSchema
-      .nullable()
-      .parse(
-        JSON.parse(sessionStorage.getItem("buna-pending-booking") ?? "null"),
-      );
-  } catch {
-    return null;
-  }
-}
-
 function Lessons({
   lessons,
   role,
@@ -1796,17 +1772,7 @@ function Lessons({
 }) {
   const [proposing, setProposing] = useState<string | null>(null);
   const [proposalRefresh, setProposalRefresh] = useState(0);
-  const [pendingBooking, setPendingBooking] = useState(readPendingBooking);
   const [booking, setBooking] = useState(() => readPendingBooking() !== null);
-  const [weekOffset, setWeekOffset] = useState(0);
-  const [date, setDate] = useState(pendingBooking?.date ?? TODAY);
-  const [duration, setDuration] = useState<Duration>(
-    pendingBooking?.duration ?? 45,
-  );
-  const [selected, setSelected] = useState<number | null>(
-    pendingBooking?.start ?? null,
-  );
-  const [error, setError] = useState("");
   const bookingRef = useRef<HTMLElement>(null);
   useEffect(() => {
     if (booking) {
@@ -1817,98 +1783,14 @@ function Lessons({
       bookingRef.current?.focus({ preventScroll: true });
     }
   }, [booking]);
-  const dates = weekDates.map((value) => addDays(value, weekOffset * 7));
-  const [available, setAvailable] = useState<number[]>([]);
-  const [loadingSlots, setLoadingSlots] = useState(false);
-  const [confirming, setConfirming] = useState(false);
-  const requestId = useRef(pendingBooking?.requestId ?? crypto.randomUUID());
-  useEffect(() => {
-    if (!booking) return;
-    let active = true;
-    setLoadingSlots(true);
-    setAvailable([]);
-    setError("");
-    void request(
-      `/api/availability?date=${date}&duration=${duration}`,
-      z.object({ slots: z.array(z.number().int()) }),
-    )
-      .then((result) => {
-        if (active) setAvailable(result.slots);
-      })
-      .catch((failure: unknown) => {
-        if (active)
-          setError(
-            failure instanceof Error
-              ? failure.message
-              : "Calendar availability is unavailable.",
-          );
-      })
-      .finally(() => {
-        if (active) setLoadingSlots(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [booking, date, duration]);
-  function chooseDate(value: string) {
-    setDate(value);
-    setSelected(null);
-    setError("");
-  }
   function startBooking() {
     if (!canChange()) {
-      notify("Wait for your learning edits to save before booking.");
-      return;
-    }
-    if (!pendingBooking) requestId.current = crypto.randomUUID();
-    setBooking(true);
-    if (!pendingBooking) setSelected(null);
-    setError("");
-  }
-  async function confirm() {
-    if (selected === null || confirming) return;
-    if (!canChange()) {
-      setError("Save or discard your pending learning edit before booking.");
-      return;
-    }
-    setConfirming(true);
-    setError("");
-    try {
-      const input = {
-        date,
-        start: selected,
-        duration,
-        requestId: requestId.current,
-      };
-      sessionStorage.setItem("buna-pending-booking", JSON.stringify(input));
-      setPendingBooking(input);
-      const saved = await request("/api/bookings", workspaceSchema, input);
-      sessionStorage.removeItem("buna-pending-booking");
-      setPendingBooking(null);
-      onWorkspace(saved);
-      setBooking(false);
       notify(
-        `Lesson booked in Google Calendar for ${dateLabel(date)} at ${formatTime(selected)}.`,
+        "Wait for your learning edits to save before requesting a lesson.",
       );
-    } catch (failure) {
-      if (
-        failure instanceof ApiError &&
-        (failure.status === 400 ||
-          failure.status === 409 ||
-          failure.status === 422)
-      ) {
-        sessionStorage.removeItem("buna-pending-booking");
-        setPendingBooking(null);
-        setSelected(null);
-      }
-      setError(
-        failure instanceof Error
-          ? failure.message
-          : "Booking could not be confirmed. Retry this same request.",
-      );
-    } finally {
-      setConfirming(false);
+      return;
     }
+    setBooking(true);
   }
   return (
     <>
@@ -2118,9 +2000,11 @@ function Lessons({
           <p>
             Sunday–Thursday
             <br />
-            New bookings: 08:00–15:30, Israel time
+            Usual hours: 08:00–15:30, Israel time
           </p>
-          <p>Choose 45, 60, or 90 minutes. Offered times fit both calendars.</p>
+          <p>
+            Choose 45, 60, or 90 minutes at any time. Both people must approve.
+          </p>
           <div className="schedule-rule">
             <Icon icon={Check} size={17} />
             {role === "teacher"
@@ -2132,8 +2016,8 @@ function Lessons({
             Work event details stay private.
           </div>
           <p className="sample-caption">
-            Slots come from live calendar checks. Booking stays unavailable when
-            either calendar cannot be checked.
+            Availability warnings help you choose. Requests outside usual hours
+            or during conflicts are allowed with confirmation.
           </p>
         </aside>
       </div>
@@ -2145,15 +2029,6 @@ function Lessons({
           setProposalRefresh((value) => value + 1);
         }}
       />
-      {pendingBooking && !booking && (
-        <div className="notice">
-          <span>
-            A booking is awaiting confirmation. Retry it before choosing another
-            time.
-          </span>
-          <Button onClick={() => startBooking()}>Resume booking</Button>
-        </div>
-      )}
       {booking && (
         <section
           ref={bookingRef}
@@ -2162,12 +2037,7 @@ function Lessons({
           aria-labelledby="booking-title"
         >
           <div className="section-title">
-            <div>
-              <h2 id="booking-title">Find your next lesson time</h2>
-              <p className="quiet">
-                Live availability · Israel time · Every lesson finishes by 15:30
-              </p>
-            </div>
+            <h2 id="booking-title">Request your next lesson</h2>
             <button
               className="icon-button"
               aria-label="Close booking"
@@ -2176,138 +2046,10 @@ function Lessons({
               <Icon icon={X} />
             </button>
           </div>
-          {pendingBooking && (
-            <p className="notice" role="status">
-              This booking is awaiting confirmation. Retry the same request so
-              Bună can check whether Google created it.
-            </p>
-          )}
-          <div className="booking-controls">
-            <div className="segmented" aria-label="Lesson duration">
-              {[45, 60, 90].map((value) => (
-                <button
-                  disabled={pendingBooking !== null || confirming}
-                  className={duration === value ? "selected" : ""}
-                  aria-pressed={duration === value}
-                  key={value}
-                  onClick={() => {
-                    const result = durationSchema.safeParse(value);
-                    if (result.success) setDuration(result.data);
-                    setSelected(null);
-                  }}
-                >
-                  {value === 60
-                    ? "1 hour"
-                    : value === 90
-                      ? "1.5 hours"
-                      : "45 min"}
-                </button>
-              ))}
-            </div>
-            <div className="week-switch">
-              <button
-                className="icon-button"
-                aria-label="Previous week"
-                disabled={
-                  weekOffset === 0 || pendingBooking !== null || confirming
-                }
-                onClick={() => {
-                  setWeekOffset(Math.max(0, weekOffset - 1));
-                  chooseDate(
-                    addDays(
-                      weekDates[0] ?? TODAY,
-                      Math.max(0, weekOffset - 1) * 7,
-                    ),
-                  );
-                }}
-              >
-                <Icon icon={ChevronLeft} />
-              </button>
-              <span>
-                {dateLabel(dates[0] ?? TODAY)} – {dateLabel(dates[4] ?? TODAY)}
-              </span>
-              <button
-                className="icon-button"
-                aria-label="Next week"
-                disabled={
-                  weekOffset >= 12 || pendingBooking !== null || confirming
-                }
-                onClick={() => {
-                  setWeekOffset(weekOffset + 1);
-                  chooseDate(
-                    addDays(weekDates[0] ?? TODAY, (weekOffset + 1) * 7),
-                  );
-                }}
-              >
-                <Icon icon={ChevronRight} />
-              </button>
-            </div>
-          </div>
-          <div className="booking-days">
-            {dates.map((value) => (
-              <button
-                disabled={pendingBooking !== null || confirming}
-                className={date === value ? "selected" : ""}
-                aria-pressed={date === value}
-                onClick={() => chooseDate(value)}
-                key={value}
-              >
-                <span>
-                  {new Intl.DateTimeFormat("en", {
-                    weekday: "short",
-                    timeZone: "UTC",
-                  }).format(new Date(`${value}T12:00:00Z`))}
-                </span>
-                <strong>{Number(value.slice(-2))}</strong>
-              </button>
-            ))}
-          </div>
-          <div className="time-slots" aria-label="Available lesson times">
-            {available.map((start) => (
-              <button
-                disabled={pendingBooking !== null || confirming}
-                className={selected === start ? "selected" : ""}
-                aria-pressed={selected === start}
-                onClick={() => setSelected(start)}
-                key={start}
-              >
-                {formatTime(start)}
-              </button>
-            ))}
-          </div>
-          {loadingSlots && <p role="status">Checking your calendars…</p>}
-          {!available.length && !loadingSlots && !error && (
-            <p>
-              No slots fit this duration. Try another day or a shorter lesson.
-            </p>
-          )}
-          {error && (
-            <p className="form-error" role="alert">
-              {error}
-            </p>
-          )}
-          <div className="booking-confirm">
-            <p>
-              {selected === null
-                ? "Choose a time to continue."
-                : `${dateLabel(date)} · ${formatTime(selected)}–${formatTime(selected + duration)} · ${duration} minutes`}
-              <small>
-                A confirmed booking creates a lesson on Snir’s calendar and
-                sends Teacher a Google Calendar invitation.
-              </small>
-            </p>
-            <Button
-              disabled={selected === null || confirming || loadingSlots}
-              onClick={() => void confirm()}
-              icon={Check}
-            >
-              {confirming
-                ? "Booking…"
-                : pendingBooking
-                  ? "Confirm booking status"
-                  : "Book lesson"}
-            </Button>
-          </div>
+          <ProposalComposer
+            canChange={canChange}
+            onCreated={() => setProposalRefresh((value) => value + 1)}
+          />
         </section>
       )}
     </>

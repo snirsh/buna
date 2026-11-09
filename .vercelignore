@@ -9,3 +9,4 @@ tsconfig.tsbuildinfo
 scripts/preview-teacher.mjs
 
 scripts/verify-rescheduling-ui.mjs
+scripts/verify-scheduling-approval-ui.mjs

@@ -39,12 +39,12 @@ export function CalendarConnection({ role }: { role: "student" | "teacher" }) {
           <>
             <p>
               {status.ownerConnected && status.teacherConnected
-                ? "Both calendars are connected. Each offered time is checked against both calendars again when you book."
+                ? "Both calendars are connected. Availability warnings help you choose, and both people must approve each request."
                 : !status.ownerConnected
-                  ? "Waiting for Snir to connect Google Calendar. Booking will open when both calendars are connected."
+                  ? "Snir needs to connect Google Calendar before approved requests can create events. You can still send a request."
                   : role === "teacher"
                     ? "Connect your Google Calendar to find times when you and Snir are both free."
-                    : "Waiting for Teacher to connect Google Calendar from her Lessons page. Booking will open when both calendars are connected."}
+                    : "Teacher can connect Google Calendar from her Lessons page. Until then, her availability is unknown."}
             </p>
             <p className="quiet">
               Snir: {status.ownerConnected ? "Connected" : "Not connected"} ·
@@ -54,8 +54,8 @@ export function CalendarConnection({ role }: { role: "student" | "teacher" }) {
           </>
         )}
         <p className="quiet">
-          Sunday–Thursday, 08:00–15:30 Israel time. Your choice of 45, 60 or 90
-          minutes. Snir’s OOO stays available.
+          Usual hours are Sunday–Thursday, 08:00–15:30 Israel time. Request any
+          future time for 45, 60 or 90 minutes. Snir’s OOO stays available.
         </p>
         {role === "teacher" && (
           <p className="quiet">

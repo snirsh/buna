@@ -9,19 +9,11 @@ export function todayInIsrael(now = new Date()): string {
   }).format(now);
 }
 export const bookingWindow = { start: 480, end: 930, step: 15 };
-// One-off lessons approved outside the regular window. Matched exactly by date, start and duration.
-export const exceptionalBookings = [
-  { date: "2026-11-12", start: 1080, duration: 60 },
-] as const;
-export function bookingStarts(date: string, duration: number): number[] {
-  const regular = Array.from(
+export function bookingStarts(duration: number): number[] {
+  return Array.from(
     { length: (bookingWindow.end - bookingWindow.start) / bookingWindow.step },
     (_, index) => bookingWindow.start + index * bookingWindow.step,
   ).filter((start) => start + duration <= bookingWindow.end);
-  const extra = exceptionalBookings
-    .filter((item) => item.date === date && item.duration === duration)
-    .map((item) => item.start);
-  return [...regular, ...extra];
 }
 export const TODAY = todayInIsrael();
 export const wordId = z.string().min(1).brand<"WordId">();
@@ -356,7 +348,7 @@ export function availableSlots({
     ),
     ...lessons.filter((lesson) => lesson.date === date),
   ];
-  return bookingStarts(date, duration).filter(
+  return bookingStarts(duration).filter(
     (start) => !blockers.some((block) => overlaps({ start, duration }, block)),
   );
 }

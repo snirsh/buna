@@ -79,6 +79,23 @@ async function fixture() {
     },
   };
 }
+async function approvedBooking(
+  calendar: Calendar,
+  input: Parameters<Calendar["requestBooking"]>[1],
+) {
+  const proposer = {
+    email: "owner@example.com",
+    name: "Snir",
+    role: "student" as const,
+  };
+  const recipient = {
+    email: "teacher@example.com",
+    name: "Teacher",
+    role: "teacher" as const,
+  };
+  const proposal = await calendar.requestBooking(proposer, input);
+  await calendar.decide(recipient, proposal.id, "accept");
+}
 test("the frontend sign-out action revokes the real session and clears its cookie", async (t) => {
   const f = await fixture();
   try {
@@ -344,7 +361,7 @@ test("real HTTP sessions, single-use invites, shared state, roles, conflicts and
           teacher,
         )
       ).status,
-      503,
+      409,
     );
     assert.deepEqual(
       await (
@@ -486,13 +503,62 @@ test("calendar adapter fixtures filter OOO and private details and reconcile an 
       duration: 45,
       requestId: randomUUID(),
     };
+    const owner = await f.claim("owner@example.com", "student");
+    const pending = proposalSchema.parse(
+      await (await f.call("/api/bookings", "POST", request, teacher)).json(),
+    );
+    assert.equal(pending.status, "pending");
+    assert.equal(posts, 0);
     assert.equal(
-      (await f.call("/api/bookings", "POST", request, teacher)).status,
+      (
+        await f.call(
+          `/api/proposals/${pending.id}/decision`,
+          "POST",
+          { action: "accept" },
+          owner,
+        )
+      ).status,
       500,
     );
-    const retry = await f.call("/api/bookings", "POST", request, teacher);
-    assert.equal(retry.status, 201);
-    const result = workspaceSchema.parse(await retry.json());
+    assert.equal(
+      proposalSchema.parse(
+        await (
+          await f.call(`/api/proposals/${pending.id}`, "GET", undefined, owner)
+        ).json(),
+      ).status,
+      "applying",
+    );
+    assert.equal(
+      (
+        await f.call(
+          `/api/proposals/${pending.id}/decision`,
+          "POST",
+          { action: "decline" },
+          owner,
+        )
+      ).status,
+      409,
+    );
+    assert.equal(
+      (
+        await f.call(
+          `/api/proposals/${pending.id}/decision`,
+          "POST",
+          { action: "withdraw" },
+          teacher,
+        )
+      ).status,
+      409,
+    );
+    const retry = await f.call(
+      `/api/proposals/${pending.id}/decision`,
+      "POST",
+      { action: "accept" },
+      owner,
+    );
+    assert.equal(retry.status, 200);
+    assert.equal(proposalSchema.parse(await retry.json()).status, "accepted");
+    const result = await f.app.store.workspace();
     assert.equal(
       result.state.lessons.filter(
         (l) => l.date === "2030-01-06" && l.start === 480,
@@ -734,16 +800,14 @@ test("independent calendar instances share the booking lock and auth limits", as
       start: 480,
       duration: 45,
       requestId: randomUUID(),
-    } satisfies Parameters<Calendar["book"]>[0];
+    } satisfies Parameters<Calendar["requestBooking"]>[1];
     const results = await Promise.allSettled([
-      f.app.calendar.book(firstRequest),
-      calendar.book({ ...firstRequest, requestId: randomUUID() }),
+      approvedBooking(f.app.calendar, firstRequest),
+      approvedBooking(calendar, firstRequest),
     ]);
-    assert.equal(results.filter((r) => r.status === "fulfilled").length, 1);
+    assert.equal(results.filter((r) => r.status === "fulfilled").length, 2);
     assert.equal(posts, 1);
-    const failed = results.find((r) => r.status === "rejected");
-    assert.ok(failed && failed.status === "rejected");
-    assert.equal(failed.reason.status, 409);
+
     for (let i = 0; i < 20; i++)
       await (i % 2 ? second : f.app.store).consumeAuthAttempt(
         "shared-limit-test",
@@ -836,7 +900,7 @@ test("a deferred calendar sync cannot erase a concurrently requested booking", a
     other.fetch = fetchFixture;
     const sync = f.app.calendar.sync();
     await started;
-    const booking = other.book({
+    const booking = approvedBooking(other, {
       date: "2030-01-06",
       start: 480,
       duration: 45,
@@ -892,20 +956,21 @@ test("a post-Google persistence conflict remains retryable without another event
       start: 480,
       duration: 45,
       requestId: randomUUID(),
-    } satisfies Parameters<Calendar["book"]>[0];
+    } satisfies Parameters<Calendar["requestBooking"]>[1];
     const originalSave = f.app.store.save.bind(f.app.store);
     f.app.store.save = async () => {
       throw new ApiError(409, "Simulated competing learning save");
     };
     await assert.rejects(
-      f.app.calendar.book(input),
+      approvedBooking(f.app.calendar, input),
       (error: unknown) =>
         error instanceof ApiError &&
         error.status === 503 &&
         error.message.includes("Retry this same booking"),
     );
     f.app.store.save = originalSave;
-    const recovered = await f.app.calendar.book(input);
+    await approvedBooking(f.app.calendar, input);
+    const recovered = await f.app.store.workspace();
     assert.equal(posts, 1);
     assert.equal(
       recovered.state.lessons.filter(
@@ -1052,7 +1117,7 @@ test("both calendars must agree, and failed teacher availability never becomes a
     );
     mode = "busy";
     await assert.rejects(
-      f.app.calendar.book({
+      approvedBooking(f.app.calendar, {
         date: "2030-01-06",
         start: 480,
         duration: 45,
@@ -1061,7 +1126,7 @@ test("both calendars must agree, and failed teacher availability never becomes a
       (error) => error instanceof ApiError && error.status === 409,
     );
     assert.equal(posts, 0);
-    await f.app.calendar.book({
+    await approvedBooking(f.app.calendar, {
       date: "2030-01-06",
       start: 540,
       duration: 45,
@@ -1200,7 +1265,7 @@ test("teacher OAuth binds consent to her session and verified email without chan
   }
 });
 
-test("live booking accepts 14:00–15:30 and the last 45-minute slot, while rejecting lessons beyond 15:30", async () => {
+test("booking requests require approval and acknowledgment outside usual hours", async () => {
   const f = await fixture();
   try {
     f.config.googleClientId = "client";
@@ -1234,12 +1299,7 @@ test("live booking accepts 14:00–15:30 and the last 45-minute slot, while reje
       teacher,
     );
     assert.equal(booking.status, 201);
-    const workspace = workspaceSchema.parse(await booking.json());
-    assert.ok(
-      workspace.state.lessons.some(
-        (l) => l.date === "2030-01-06" && l.start === 840 && l.duration === 90,
-      ),
-    );
+    assert.equal(proposalSchema.parse(await booking.json()).status, "pending");
     assert.equal(
       (
         await f.call(
@@ -1272,7 +1332,7 @@ test("live booking accepts 14:00–15:30 and the last 45-minute slot, while reje
       ).status,
       409,
     );
-    assert.equal(posts, 2);
+    assert.equal(posts, 0);
   } finally {
     await f.close();
   }
@@ -1740,7 +1800,7 @@ test("proposal expiry, declined and withdrawn decisions keep the original event 
     await f.close();
   }
 });
-test("approval rejects fresh conflicts and stale Google versions without overwriting the event", async () => {
+test("approval rejects stale Google versions without overwriting the event", async () => {
   const f = await rescheduleFixture();
   try {
     const p = proposalSchema.parse(
@@ -1748,20 +1808,6 @@ test("approval rejects fresh conflicts and stale Google versions without overwri
         await f.call("/api/proposals", "POST", f.proposalInput, f.ownerCookie)
       ).json(),
     );
-    f.teacherBlocked = true;
-    assert.equal(
-      (
-        await f.call(
-          `/api/proposals/${p.id}/decision`,
-          "POST",
-          { action: "accept" },
-          f.teacherCookie,
-        )
-      ).status,
-      409,
-    );
-    assert.equal(f.patches, 0);
-    f.teacherBlocked = false;
     f.stale = true;
     const stale = await f.call(
       `/api/proposals/${p.id}/decision`,
@@ -2479,6 +2525,15 @@ test("invalid original timestamps from the list response cannot erase teacher co
               ],
             })
           : realFetch(url, init);
+      assert.deepEqual(
+        await f.app.calendar.schedulingWarnings(actor, {
+          lessonId: f.lesson.id,
+          date: "2030-01-06",
+          start: 840,
+          duration: 90,
+        }),
+        ["teacher-busy"],
+      );
       await assert.rejects(
         f.app.calendar.rescheduleSlots(actor, f.lesson.id, "2030-01-06", 90),
         (error) => error instanceof ApiError && error.status === 503,
@@ -2763,6 +2818,307 @@ test("written practice is private, checks Hebrew aliases without changing progre
       expected: "parent",
       match: null,
     });
+  } finally {
+    await f.close();
+  }
+});
+
+test("either participant can request any future minute, with warnings and counterpart approval", async () => {
+  const f = await fixture();
+  try {
+    f.config.googleClientId = "test";
+    f.config.googleClientSecret = "test";
+    await f.app.store.setSecret(
+      "google-refresh",
+      f.app.calendar.encrypt("refresh"),
+    );
+    await seedTeacher(f);
+    const remote = new Map<string, unknown>();
+    let busy = false,
+      unavailable = false,
+      posts = 0;
+    f.app.calendar.fetch = async (url, init = {}) => {
+      if (url.includes("/token"))
+        return Response.json({ access_token: "test" });
+      if (url.endsWith("/freeBusy")) {
+        if (unavailable) return new Response(null, { status: 503 });
+        return freeBusyResponse(
+          f.config.teacherEmail ?? "",
+          init,
+          busy
+            ? [
+                {
+                  start: "2030-01-05T23:55:00+02:00",
+                  end: "2030-01-06T00:30:00+02:00",
+                },
+              ]
+            : [],
+        );
+      }
+      if (init.method === "POST") {
+        const event = z
+          .object({
+            id: z.string(),
+            start: z.object({ dateTime: z.string() }),
+            end: z.object({ dateTime: z.string() }),
+          })
+          .passthrough()
+          .parse(JSON.parse(String(init.body)));
+        posts++;
+        assert.equal(
+          Date.parse(event.end.dateTime) - Date.parse(event.start.dateTime),
+          90 * 60000,
+        );
+        remote.set(event.id, event);
+        return Response.json(event);
+      }
+      if (url.includes("/events?"))
+        return Response.json({ items: [...remote.values()] });
+      const found = remote.get(url.split("/").at(-1) ?? "");
+      return found ? Response.json(found) : new Response(null, { status: 404 });
+    };
+    const owner = await f.claim(f.config.ownerEmail, "student"),
+      teacher = await f.claim(f.config.teacherEmail ?? "", "teacher");
+    for (const [sender, recipient] of [
+      [owner, teacher],
+      [teacher, owner],
+    ]) {
+      const input = {
+        requestId: randomUUID(),
+        date: "2030-01-05",
+        start: 1433,
+        duration: 90,
+      };
+      assert.equal(
+        (await f.call("/api/bookings", "POST", input, sender)).status,
+        409,
+      );
+      busy = true;
+      assert.equal(
+        (
+          await f.call(
+            "/api/bookings",
+            "POST",
+            { ...input, acknowledgedWarnings: ["outside-hours"] },
+            sender,
+          )
+        ).status,
+        409,
+      );
+      const advice = await f.call(
+        "/api/scheduling-warnings?date=2030-01-05&start=1433&duration=90",
+        "GET",
+        undefined,
+        sender,
+      );
+      const warnings = z
+        .object({ warnings: z.array(z.string()) })
+        .parse(await advice.json()).warnings;
+      assert.ok(warnings.includes("teacher-busy"));
+      assert.ok(warnings.includes("outside-hours"));
+      const before = posts;
+      const response = await f.call(
+        "/api/bookings",
+        "POST",
+        { ...input, acknowledgedWarnings: warnings },
+        sender,
+      );
+      assert.equal(response.status, 201);
+      const pending = proposalSchema.parse(await response.json());
+      assert.equal(pending.kind, "booking");
+      assert.equal(pending.status, "pending");
+      assert.equal(pending.canDecide, false);
+      assert.equal(posts, before);
+      assert.equal(
+        (
+          await f.call(
+            `/api/proposals/${pending.id}/decision`,
+            "POST",
+            { action: "accept" },
+            sender,
+          )
+        ).status,
+        403,
+      );
+      const accepted = await f.call(
+        `/api/proposals/${pending.id}/decision`,
+        "POST",
+        { action: "accept" },
+        recipient,
+      );
+      assert.equal(accepted.status, 200);
+      assert.equal(
+        proposalSchema.parse(await accepted.json()).status,
+        "accepted",
+      );
+      assert.equal(posts, before + 1);
+      await f.call(
+        `/api/proposals/${pending.id}/decision`,
+        "POST",
+        { action: "accept" },
+        recipient,
+      );
+      assert.equal(posts, before + 1);
+      const replay = await f.call("/api/bookings", "POST", input, sender);
+      assert.equal(
+        proposalSchema.parse(await replay.json()).id,
+        pending.id,
+        "acknowledgment changes do not change request identity",
+      );
+    }
+    unavailable = true;
+    const input = {
+      requestId: randomUUID(),
+      date: "2030-01-07",
+      start: 601,
+      duration: 90,
+    };
+    const unknown = await f.call(
+      "/api/scheduling-warnings?date=2030-01-07&start=601&duration=90",
+      "GET",
+      undefined,
+      owner,
+    );
+    assert.deepEqual(await unknown.json(), { warnings: ["teacher-unknown"] });
+    const pending = proposalSchema.parse(
+      await (
+        await f.call(
+          "/api/bookings",
+          "POST",
+          { ...input, acknowledgedWarnings: ["teacher-unknown"] },
+          owner,
+        )
+      ).json(),
+    );
+    const declined = await f.call(
+      `/api/proposals/${pending.id}/decision`,
+      "POST",
+      { action: "decline" },
+      teacher,
+    );
+    assert.equal(
+      proposalSchema.parse(await declined.json()).status,
+      "declined",
+    );
+    assert.equal(posts, 2);
+    assert.equal(
+      (
+        await f.call(
+          "/api/bookings",
+          "POST",
+          { ...input, requestId: randomUUID(), date: "2020-01-01" },
+          owner,
+        )
+      ).status,
+      400,
+    );
+    const lessons = (await f.app.store.workspace()).state.lessons.filter(
+      (l) => l.date === "2030-01-05",
+    );
+    assert.equal(lessons.length, 2);
+    assert.equal(lessons[0]?.start, 1433);
+    assert.equal(lessons[0]?.duration, 90);
+    unavailable = false;
+    const legacyId = randomUUID();
+    const legacyTime = { date: "2030-01-08", start: 600, duration: 90 };
+    await f.app.store.db
+      .prepare("INSERT INTO bookings VALUES(?,?,NULL)")
+      .run(legacyId, JSON.stringify(legacyTime));
+    remote.set(digest(legacyId), {
+      id: digest(legacyId),
+      summary: "Romanian Lesson",
+      start: { dateTime: "2030-01-08T10:00:00+02:00" },
+      end: { dateTime: "2030-01-08T11:30:00+02:00" },
+    });
+    assert.equal(
+      (
+        await f.call(
+          "/api/bookings",
+          "POST",
+          { ...legacyTime, start: 601, requestId: legacyId },
+          owner,
+        )
+      ).status,
+      409,
+    );
+    const recoveredRequest = await f.call(
+      "/api/bookings",
+      "POST",
+      {
+        ...legacyTime,
+        requestId: legacyId,
+        acknowledgedWarnings: ["snir-busy"],
+      },
+      owner,
+    );
+    assert.equal(recoveredRequest.status, 201);
+    assert.equal(
+      proposalSchema.parse(await recoveredRequest.json()).status,
+      "pending",
+    );
+    assert.equal(posts, 2);
+    const recovered = await f.call(
+      `/api/proposals/${legacyId}/decision`,
+      "POST",
+      { action: "accept" },
+      teacher,
+    );
+    assert.equal(recovered.status, 200);
+    assert.equal(
+      proposalSchema.parse(await recovered.json()).status,
+      "accepted",
+    );
+    assert.equal(
+      posts,
+      2,
+      "legacy uncertain events recover without another insert",
+    );
+  } finally {
+    await f.close();
+  }
+});
+
+test("rescheduling conflicts warn but do not veto mutual approval, including old proposal rows", async () => {
+  const f = await rescheduleFixture();
+  try {
+    f.teacherBlocked = true;
+    const input = { ...f.proposalInput, start: 480 };
+    assert.equal(
+      (await f.call("/api/proposals", "POST", input, f.ownerCookie)).status,
+      409,
+    );
+    const response = await f.call(
+      "/api/proposals",
+      "POST",
+      { ...input, acknowledgedWarnings: ["teacher-busy"] },
+      f.ownerCookie,
+    );
+    const pending = proposalSchema.parse(await response.json());
+    assert.deepEqual(pending.warnings, ["teacher-busy"]);
+    const stored = z
+      .object({ body: z.string() })
+      .parse(
+        await f.app.store.db
+          .prepare("SELECT body FROM reschedule_proposals WHERE id=?")
+          .get(pending.id),
+      );
+    const body = JSON.parse(stored.body);
+    delete body.warnings;
+    await f.app.store.db
+      .prepare("UPDATE reschedule_proposals SET body=? WHERE id=?")
+      .run(JSON.stringify(body), pending.id);
+    const accepted = await f.call(
+      `/api/proposals/${pending.id}/decision`,
+      "POST",
+      { action: "accept" },
+      f.teacherCookie,
+    );
+    assert.equal(
+      proposalSchema.parse(await accepted.json()).status,
+      "accepted",
+    );
+    assert.equal(f.patches, 1);
+    assert.equal(f.remote.start.dateTime, "2030-01-07T06:00:00.000Z");
   } finally {
     await f.close();
   }

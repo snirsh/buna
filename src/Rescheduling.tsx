@@ -1,19 +1,25 @@
 import { Wordmark } from "./Wordmark";
 import { useEffect, useRef, useState } from "react";
 import { z } from "zod";
-import { request, type Session } from "./api";
+import { ApiError, request, type Session } from "./api";
 import { durationSchema, TODAY, type Lesson, type Duration } from "./model";
-import { proposalSchema, scheduleLabel, type Proposal } from "./proposals";
+import {
+  proposalSchema,
+  scheduleLabel,
+  warningSchema,
+  warningLabels,
+  type SchedulingWarning,
+  type Proposal,
+} from "./proposals";
 
 const statusCopy: Record<Proposal["status"], string> = {
   pending:
-    "Waiting for the other person to review. Your current booking stays unchanged.",
+    "Waiting for the other person to review. No calendar change is made until approval.",
   applying:
     "The calendar update needs confirmation. The recipient can check its outcome below. Do not create a replacement booking.",
-  accepted:
-    "Approved. The original lesson has been updated in Google Calendar.",
-  declined: "Declined. The original booking stays unchanged.",
-  withdrawn: "Withdrawn. The original booking stays unchanged.",
+  accepted: "Approved. The lesson is confirmed in Google Calendar.",
+  declined: "Declined. No calendar change was made.",
+  withdrawn: "Withdrawn. No calendar change was made.",
   expired: "This proposal expired. Open Lessons to suggest another time.",
   stale:
     "The original event changed in Google Calendar. Sync the schedule and create a fresh proposal.",
@@ -21,10 +27,12 @@ const statusCopy: Record<Proposal["status"], string> = {
 export function ReviewTimes({ proposal }: { proposal: Proposal }) {
   return (
     <dl className="proposal-times">
-      <div>
-        <dt>Current lesson</dt>
-        <dd>{scheduleLabel(proposal.original)}</dd>
-      </div>
+      {proposal.kind === "reschedule" && (
+        <div>
+          <dt>Current lesson</dt>
+          <dd>{scheduleLabel(proposal.original)}</dd>
+        </div>
+      )}
       <div>
         <dt>Suggested time</dt>
         <dd>{scheduleLabel(proposal.suggested)}</dd>
@@ -128,49 +136,79 @@ function ProposalSharing({
     </div>
   );
 }
+const pendingBookingSchema = z.object({
+  requestId: z.uuid(),
+  date: z.iso.date(),
+  start: z.number().int().min(0).max(1439),
+  duration: durationSchema,
+});
+export function readPendingBooking() {
+  try {
+    return pendingBookingSchema
+      .nullable()
+      .parse(
+        JSON.parse(sessionStorage.getItem("buna-pending-booking") ?? "null"),
+      );
+  } catch {
+    return null;
+  }
+}
 export function ProposalComposer({
   lesson,
   canChange,
   onCreated,
 }: {
-  lesson: Lesson;
+  lesson?: Lesson;
   canChange: () => boolean;
   onCreated: () => void;
 }) {
-  const [date, setDate] = useState(lesson.date),
-    [duration, setDuration] = useState<Duration>(lesson.duration);
+  const [pendingBooking, setPendingBooking] = useState(() =>
+    lesson ? null : readPendingBooking(),
+  );
+  const [date, setDate] = useState(
+      lesson?.date ?? pendingBooking?.date ?? TODAY,
+    ),
+    [duration, setDuration] = useState<Duration>(
+      lesson?.duration ?? pendingBooking?.duration ?? 45,
+    );
   const [slots, setSlots] = useState<number[]>([]),
-    [selected, setSelected] = useState<number | null>(null);
+    [selected, setSelected] = useState<number | null>(
+      pendingBooking?.start ?? null,
+    );
   const [loading, setLoading] = useState(false),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
   const [proposal, setProposal] = useState<Proposal | null>(null);
-  const attempt = useRef({ body: "", id: crypto.randomUUID() });
+  const attempt = useRef({
+    body: pendingBooking
+      ? JSON.stringify({
+          date: pendingBooking.date,
+          start: pendingBooking.start,
+          duration: pendingBooking.duration,
+        })
+      : "",
+    id: pendingBooking?.requestId ?? crypto.randomUUID(),
+  });
   useEffect(() => {
     let active = true;
     setLoading(true);
     setSlots([]);
-    setSelected(null);
     setError("");
     const query = new URLSearchParams({
-      lessonId: lesson.id,
+      ...(lesson ? { lessonId: lesson.id } : {}),
       date,
       duration: String(duration),
     });
     void request(
-      `/api/reschedule-availability?${query}`,
+      `${lesson ? "/api/reschedule-availability" : "/api/availability"}?${query}`,
       z.object({ slots: z.array(z.number().int()) }),
     )
       .then((value) => {
         if (active) setSlots(value.slots);
       })
       .catch((failure: unknown) => {
-        if (active)
-          setError(
-            failure instanceof Error
-              ? failure.message
-              : "Could not check both calendars.",
-          );
+        if (active) setSlots([]);
+        void failure;
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -178,28 +216,115 @@ export function ProposalComposer({
     return () => {
       active = false;
     };
-  }, [lesson.id, date, duration]);
-  async function create() {
+  }, [lesson?.id, date, duration]);
+  const [warningError, setWarningError] = useState("");
+  const [warnings, setWarnings] = useState<SchedulingWarning[]>([]);
+  const [checkingWarnings, setCheckingWarnings] = useState(false);
+  const [confirmWarnings, setConfirmWarnings] = useState(false);
+  const [warningRefresh, setWarningRefresh] = useState(0);
+  useEffect(() => {
+    setConfirmWarnings(false);
+    setWarnings([]);
+    setWarningError("");
+    if (selected === null) return;
+    let active = true;
+    setCheckingWarnings(true);
+    const query = new URLSearchParams({
+      date,
+      start: String(selected),
+      duration: String(duration),
+      ...(lesson ? { lessonId: lesson.id } : {}),
+    });
+    void request(
+      `/api/scheduling-warnings?${query}`,
+      z.object({ warnings: z.array(warningSchema) }),
+    )
+      .then((value) => {
+        if (active) {
+          setWarnings(value.warnings);
+        }
+      })
+      .catch((failure: unknown) => {
+        if (active)
+          setWarningError(
+            failure instanceof Error
+              ? failure.message
+              : "Could not check this time.",
+          );
+      })
+      .finally(() => {
+        if (active) setCheckingWarnings(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [date, selected, duration, lesson?.id, warningRefresh]);
+  async function create(acknowledged = false) {
     if (selected === null || busy) return;
     if (!canChange()) {
       setError("Wait for your lesson notes to save before suggesting a time.");
       return;
     }
-    const input = { lessonId: lesson.id, date, start: selected, duration },
-      body = JSON.stringify(input);
+    if (warnings.length && !acknowledged) {
+      setConfirmWarnings(true);
+      return;
+    }
+    setConfirmWarnings(false);
+    const input = {
+        ...(lesson ? { lessonId: lesson.id } : {}),
+        date,
+        start: selected,
+        duration,
+        acknowledgedWarnings: acknowledged ? warnings : [],
+      },
+      body = JSON.stringify({
+        lessonId: lesson?.id,
+        date,
+        start: selected,
+        duration,
+      });
     if (attempt.current.body !== body)
       attempt.current = { body, id: crypto.randomUUID() };
     setBusy(true);
     setError("");
     try {
-      setProposal(
-        await request("/api/proposals", proposalSchema, {
+      if (!lesson) {
+        const savedAttempt = pendingBookingSchema.parse({
           ...input,
           requestId: attempt.current.id,
-        }),
+        });
+        sessionStorage.setItem(
+          "buna-pending-booking",
+          JSON.stringify(savedAttempt),
+        );
+        setPendingBooking(savedAttempt);
+      }
+      setProposal(
+        await request(
+          lesson ? "/api/proposals" : "/api/bookings",
+          proposalSchema,
+          {
+            ...input,
+            requestId: attempt.current.id,
+          },
+        ),
       );
+      if (!lesson) {
+        sessionStorage.removeItem("buna-pending-booking");
+        setPendingBooking(null);
+      }
       onCreated();
     } catch (failure) {
+      if (
+        !lesson &&
+        failure instanceof ApiError &&
+        [400, 409, 422].includes(failure.status)
+      ) {
+        sessionStorage.removeItem("buna-pending-booking");
+        setPendingBooking(null);
+      }
+      if (failure instanceof ApiError && failure.status === 409)
+        setWarningRefresh((value) => value + 1);
       setError(
         failure instanceof Error
           ? failure.message
@@ -245,15 +370,22 @@ export function ProposalComposer({
       className="proposal-composer"
       aria-label="Suggest another lesson time"
     >
-      <h3>Suggest another time</h3>
+      <h3>{lesson ? "Suggest another time" : "Choose a lesson time"}</h3>
       <p>
-        The current lesson stays booked until the other person approves. This
-        suggestion does not reserve the new time.
+        Sending this request is your approval. The other person must approve
+        before the calendar changes. This request does not reserve the time.
       </p>
       <div className="proposal-fields">
+        {pendingBooking && (
+          <p role="status">
+            Resume this request at its saved time to check its outcome before
+            choosing another time.
+          </p>
+        )}
         <label>
           New date
           <input
+            disabled={busy || pendingBooking !== null}
             type="date"
             min={TODAY}
             value={date}
@@ -264,6 +396,7 @@ export function ProposalComposer({
         <label>
           Lesson length
           <select
+            disabled={busy || pendingBooking !== null}
             value={duration}
             onChange={(e) =>
               setDuration(durationSchema.parse(Number(e.target.value)))
@@ -276,9 +409,32 @@ export function ProposalComposer({
         </label>
       </div>
       <p className="quiet">
-        Sunday–Thursday, 08:00–15:30 Israel time. The current lesson does not
-        block its own change. Any extra time must be free on both calendars.
+        Usual hours are Sunday–Thursday, 08:00–15:30 Israel time. You can
+        request any future time.
       </p>
+      <label>
+        Start time (Israel time)
+        <input
+          type="time"
+          value={
+            selected === null
+              ? ""
+              : `${String(Math.floor(selected / 60)).padStart(2, "0")}:${String(selected % 60).padStart(2, "0")}`
+          }
+          disabled={busy || pendingBooking !== null}
+          onChange={(event) => {
+            const [hour, minute] = event.target.value.split(":").map(Number);
+            setSelected(event.target.value ? hour * 60 + minute : null);
+          }}
+        />
+      </label>
+      <SchedulingWarnings warnings={warnings} />
+      {checkingWarnings && <p role="status">Checking this time…</p>}
+      {warningError && (
+        <p className="form-error" role="alert">
+          {warningError}
+        </p>
+      )}
       <div
         className="suggested-time-groups"
         aria-label="Available suggested times"
@@ -295,7 +451,7 @@ export function ProposalComposer({
                 {group.times.map((start) => (
                   <button
                     key={start}
-                    disabled={busy}
+                    disabled={busy || pendingBooking !== null}
                     className={selected === start ? "selected" : ""}
                     aria-pressed={selected === start}
                     onClick={() => setSelected(start)}
@@ -310,12 +466,41 @@ export function ProposalComposer({
       </div>
       {loading && <p role="status">Checking both calendars…</p>}
       {!loading && !slots.length && !error && (
-        <p>No mutually free times fit. Try another date or duration.</p>
+        <p>
+          No suggested free times. You can still enter any future time above.
+        </p>
       )}
       {error && (
         <p className="form-error" role="alert">
           {error}
         </p>
+      )}
+      {confirmWarnings && (
+        <div
+          className="notice"
+          role="alertdialog"
+          aria-label="Send despite availability warnings?"
+        >
+          <div>
+            <strong>Send this request anyway?</strong>
+            <p>
+              The other person must still approve before the calendar changes.
+            </p>
+            <SchedulingWarnings warnings={warnings} />
+            <button
+              className="button button-secondary"
+              onClick={() => setConfirmWarnings(false)}
+            >
+              Go back
+            </button>
+            <button
+              className="button button-primary"
+              onClick={() => void create(true)}
+            >
+              Yes, send request
+            </button>
+          </div>
+        </div>
       )}
       <div className="proposal-submit">
         <div className="proposal-selection" role="status">
@@ -324,16 +509,18 @@ export function ProposalComposer({
           </strong>
           <span>
             {selected === null
-              ? "Select an available time above to continue."
+              ? "Enter a time or choose a suggestion above."
               : `${scheduleLabel({ date, start: selected, duration })} · Israel time`}
           </span>
         </div>
         <button
           className="button button-primary"
-          disabled={busy || selected === null || loading}
+          disabled={
+            busy || selected === null || checkingWarnings || !!warningError
+          }
           onClick={() => void create()}
         >
-          {busy ? "Saving suggestion…" : "Create review link"}
+          {busy ? "Sending request…" : "Send lesson request"}
         </button>
       </div>
     </section>
@@ -485,9 +672,10 @@ export function ProposalReview({
         {proposal && (
           <>
             <p>
-              {proposal.proposer} suggested a change to {proposal.title}.
+              {proposal.proposer} requested {proposal.title}.
             </p>
             <ReviewTimes proposal={proposal} />
+            <SchedulingWarnings warnings={proposal.warnings} />
             <p className="quiet">
               All times are Israel time. Review by{" "}
               {new Intl.DateTimeFormat("en-GB", {
@@ -499,7 +687,7 @@ export function ProposalReview({
             </p>
             <p role="status">
               {proposal.status === "pending" && proposal.canDecide
-                ? "Review this suggestion. The current booking stays unchanged until you approve."
+                ? "Review this request. Approval confirms the lesson even if availability warnings are shown."
                 : statusCopy[proposal.status]}
             </p>
             <div className="proposal-actions">
@@ -522,7 +710,7 @@ export function ProposalReview({
                   disabled={busy}
                   onClick={() => void decide("decline")}
                 >
-                  Keep current time
+                  Decline request
                 </button>
               )}
               {proposal.canWithdraw && (
@@ -537,9 +725,9 @@ export function ProposalReview({
             </div>
             {proposal.status === "pending" && (
               <p className="quiet">
-                Approval rechecks both calendars and updates the original event.
-                Google sends the Calendar update to its guests. The new time is
-                not reserved while you review.
+                Approval confirms the requested time in Google Calendar. Google
+                sends an invitation or update. The time is not reserved while
+                you review.
               </p>
             )}
             {proposal.proposer === session.email && (
@@ -554,5 +742,18 @@ export function ProposalReview({
         )}
       </main>
     </div>
+  );
+}
+
+function SchedulingWarnings({ warnings }: { warnings: SchedulingWarning[] }) {
+  if (!warnings.length) return null;
+  return (
+    <ul className="scheduling-warnings" aria-label="Availability warnings">
+      {warnings.map((warning) => (
+        <li key={warning}>
+          <strong>{warningLabels[warning]}</strong>
+        </li>
+      ))}
+    </ul>
   );
 }

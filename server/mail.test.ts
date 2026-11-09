@@ -16,13 +16,15 @@ test("proposal email renders old and suggested times with an escaped authenticat
     expires: Date.parse("2030-01-06T08:00:00Z"),
   };
   const result = renderProposalEmail(input);
-  assert.ok(result.html.includes("14:00–15:30"));
-  assert.ok(result.html.includes("10:00–11:00"));
+  assert.ok(result.html.includes("14:00 · 90 minutes"));
+  assert.ok(result.html.includes("10:00 · 60 minutes"));
   assert.equal(result.html.includes("<script>alert"), false);
   assert.ok(result.html.includes("&lt;script&gt;"));
   assert.ok(result.html.includes("x=1&amp;y=2"));
   assert.ok(result.text.includes(input.url));
-  assert.ok(result.html.includes("stays unchanged until approval"));
+  assert.ok(
+    result.html.includes("calendar changes only after both people approve"),
+  );
   const raw = Buffer.from(
     gmailRaw(
       { ...input, proposer: "student@example.com" },
@@ -53,7 +55,7 @@ test("cancellation mail includes the saved note and escapes markup", () => {
   const mail = renderCancellationEmail(input);
   assert.ok(mail.subject.includes("cancelled"));
   assert.ok(mail.text.includes(input.note));
-  assert.ok(mail.html.includes("14:00–15:00"));
+  assert.ok(mail.html.includes("14:00 · 60 minutes"));
   assert.equal(mail.html.includes("<script>"), false);
   assert.ok(mail.html.includes("&lt;script&gt;"));
   assert.ok(mail.html.includes("Teacher"));

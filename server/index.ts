@@ -10,6 +10,7 @@ import { stateSchema, durationSchema } from "../src/model.ts";
 import { Store, ApiError, type Actor } from "./store.ts";
 import { Calendar, type CalendarConfig } from "./calendar.ts";
 import { cancelRequestSchema } from "../src/cancellations.ts";
+import { warningSchema } from "../src/proposals.ts";
 import { renderProposalEmail } from "./mail.ts";
 import { authorizeSave } from "./policy.ts";
 import { checkPracticeAnswer, practiceAliasesSchema } from "../src/practice.ts";
@@ -82,13 +83,10 @@ const saveSchema = z.object({
 });
 const bookingSchema = z.object({
   date: z.iso.date(),
-  start: z
-    .number()
-    .int()
-    .min(0)
-    .max(24 * 60 - 45),
+  start: z.number().int().min(0).max(1439),
   duration: durationSchema,
   requestId: z.uuid(),
+  acknowledgedWarnings: z.array(warningSchema).default([]),
 });
 async function body(request: IncomingMessage): Promise<unknown> {
   if (!request.headers["content-type"]?.startsWith("application/json"))
@@ -397,6 +395,19 @@ export async function createApplication(config: Config) {
           owner(actor);
           return json(response, 200, await calendar.sync());
         }
+        if (url.pathname === "/api/scheduling-warnings" && method === "GET") {
+          const input = z
+            .object({
+              date: z.iso.date(),
+              start: z.coerce.number().int().min(0).max(1439),
+              duration: z.coerce.number().pipe(durationSchema),
+              lessonId: z.string().optional(),
+            })
+            .parse(Object.fromEntries(url.searchParams));
+          return json(response, 200, {
+            warnings: await calendar.schedulingWarnings(actor, input),
+          });
+        }
         if (url.pathname === "/api/availability" && method === "GET") {
           const input = z
             .object({
@@ -500,7 +511,10 @@ export async function createApplication(config: Config) {
           return json(
             response,
             201,
-            await calendar.book(bookingSchema.parse(await body(request))),
+            await calendar.requestBooking(
+              actor,
+              bookingSchema.parse(await body(request)),
+            ),
           );
         throw new ApiError(404, "Unknown API endpoint.");
       }

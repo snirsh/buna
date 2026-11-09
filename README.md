@@ -34,9 +34,11 @@ Teacher can add and check words, set homework and review submitted work. Snir ca
 
 Follow [deployment and Google setup](docs/DEPLOYMENT.md). The deployed app needs its own Google OAuth client; the Calendar plugin in this chat cannot supply reusable credentials. After configuring the client, sign in as Snir and choose **Connect Google Calendar** in Settings. Then sync the lesson schedule.
 
-The server checks primary-calendar conflicts before returning slots and again before creating an event. Slots are Sunday through Thursday, 08:00 to 14:30 in Asia/Jerusalem, for 45, 60 or 90 minutes. Native OOO, transparent events, declined invitations, and working-location events do not block. Exact OOO and Out of Office titles are also ignored when Google identifies Snir as the organizer. The vacations calendar is discovered by title; its vacation entries do not block because Snir's OOO remains available and colleagues' vacations are irrelevant.
+The server checks both calendars to suggest free times Sunday through Thursday, 08:00 to 15:30 in Asia/Jerusalem, for 45, 60 or 90 minutes. Either person can enter any valid future date and time. Bold warnings identify who is unavailable, unknown availability, and times outside schedule hours. Sending a request with warnings requires confirmation. Native OOO, transparent events, declined invitations, and working-location events do not count as conflicts. Exact OOO and Out of Office titles are also ignored when Google identifies Snir as the organizer.
 
-Only lesson records and available times reach the shared UI. Work meeting details and encrypted Google refresh tokens remain on the server. New bookings create real Google events. They do not automatically send Teacher calendar invitations. Existing bookings retain their original times, including those outside new-booking hours. Change or cancel a booking in Google Calendar, then sync. In-app rescheduling and cancellation are not implemented.
+Sending a request records the sender's approval. The calendar event is created only after the other person approves in Bună. Approval creates the event with a Google Meet link and sends Teacher a calendar invitation. Both people can also propose a new time for an existing lesson. The current event stays unchanged until the counterpart approves. Availability warnings do not prevent approval. Either participant can cancel an upcoming lesson with a required note.
+
+Only lesson records, suggested times, and availability warnings reach the shared UI. Work meeting details and encrypted Google refresh tokens remain on the server.
 
 Sync recognizes both exact titles **Romanian Lesson** and **Romanian studies**, preserves notes, and reconciles removed events within its rolling 90-day-past to 180-day-future window. An unsupported lesson duration stops sync with an explicit error. Availability reads live conflicts even if the lesson list has not been manually synced. There is no background sync job.
 
@@ -48,7 +50,7 @@ The old app saves learning data in the browser origin where you used it. Copying
 
 Learning edits save after a short pause. The other person's browser checks for updates every ten seconds while no edit is pending. A stale save gets a visible conflict instead of overwriting the newer version. The pending edit remains visible and can be exported. Export it before discarding and reloading, then reapply the changes you want. Retrying a stale revision does not merge changes automatically.
 
-Booking requests have stable IDs and retry recovery. Google does not provide an atomic transaction with our database or other calendar clients. A meeting added externally after the final availability check can still overlap a lesson.
+Booking requests have stable IDs and retry recovery. Google does not provide an atomic transaction with our database or other calendar clients. Approved lessons may overlap other meetings. Availability warnings are advisory, and external calendar changes can introduce new conflicts.
 
 ## Verify
 

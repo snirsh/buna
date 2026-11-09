@@ -64,6 +64,7 @@ export class Store {
       CREATE UNIQUE INDEX IF NOT EXISTS one_open_proposal_per_event ON reschedule_proposals(event_id) WHERE status IN ('pending','applying');
       CREATE TABLE IF NOT EXISTS lesson_cancellations(id TEXT PRIMARY KEY,event_id TEXT NOT NULL,actor TEXT NOT NULL,actor_name TEXT NOT NULL,recipient TEXT NOT NULL,body TEXT NOT NULL,status TEXT NOT NULL,created BIGINT NOT NULL,email_state TEXT NOT NULL DEFAULT 'unsent');
       CREATE UNIQUE INDEX IF NOT EXISTS one_applying_cancellation_per_event ON lesson_cancellations(event_id) WHERE status='applying';
+      CREATE TABLE IF NOT EXISTS booking_requests(id TEXT PRIMARY KEY,event_id TEXT NOT NULL,proposer TEXT NOT NULL,recipient TEXT NOT NULL,body TEXT NOT NULL,status TEXT NOT NULL,created BIGINT NOT NULL,expires BIGINT NOT NULL,email_state TEXT NOT NULL DEFAULT 'unsent');
       CREATE TABLE IF NOT EXISTS bookings(request_id TEXT PRIMARY KEY,body TEXT NOT NULL,result TEXT);
       CREATE TABLE IF NOT EXISTS auth_attempts(address TEXT PRIMARY KEY,count INTEGER NOT NULL,expires BIGINT NOT NULL);
     `);

@@ -147,6 +147,26 @@ test("legacy SQLite migration preserves accounts and learning and refuses to ove
         Date.now(),
         "unknown",
       );
+    await store.db
+      .prepare(
+        "INSERT INTO booking_requests(id,event_id,proposer,recipient,body,status,created,expires,email_state) VALUES(?,?,?,?,?,?,?,?,?)",
+      )
+      .run(
+        "c1111111-1111-4111-8111-111111111111",
+        "future-booking",
+        "owner@example.com",
+        "teacher@example.com",
+        JSON.stringify({
+          kind: "booking",
+          request: "fixture",
+          suggested: { date: "2030-01-07", start: 1080, duration: 60 },
+          warnings: ["outside-hours"],
+        }),
+        "pending",
+        Date.now(),
+        Date.now() + 600000,
+        "unsent",
+      );
     await store.close();
     await assert.rejects(
       execute(process.execPath, [migrate], { env: environment }),
@@ -165,6 +185,8 @@ test("legacy SQLite migration preserves accounts and learning and refuses to ove
     assert.match(text, /original-encrypted-token/);
     assert.match(text, /family/);
     assert.match(text, /reschedule_proposals/);
+    assert.match(text, /booking_requests/);
+    assert.match(text, /c1111111-1111-4111-8111-111111111111/);
     assert.match(text, /a1111111-1111-4111-8111-111111111111/);
     assert.match(text, /unknown/);
     assert.match(text, /lesson_cancellations/);

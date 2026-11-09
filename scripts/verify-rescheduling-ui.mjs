@@ -133,10 +133,9 @@ try {
     .getByRole("button", { name: "Approve new time", exact: true })
     .click();
   await page
-    .getByText(
-      "Approved. The original lesson has been updated in Google Calendar.",
-      { exact: true },
-    )
+    .getByText("Approved. The lesson is confirmed in Google Calendar.", {
+      exact: true,
+    })
     .waitFor();
   await page
     .getByRole("link", { name: "Back to Lessons", exact: true })
@@ -161,7 +160,7 @@ try {
   await capture("reschedule-composer-desktop.jpg", 1280, 900);
   await capture("reschedule-composer-mobile.jpg", 402, 874);
   await composer
-    .getByRole("button", { name: "Create review link", exact: true })
+    .getByRole("button", { name: "Send lesson request", exact: true })
     .click();
   await page
     .getByRole("heading", {

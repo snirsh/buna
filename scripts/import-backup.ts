@@ -20,6 +20,7 @@ const snapshotSchema = z.object({
     bookings: z.array(row),
     auth_attempts: z.array(row),
     reschedule_proposals: z.array(row).default([]),
+    booking_requests: z.array(row).default([]),
     lesson_cancellations: z.array(row).default([]),
   }),
 });
