@@ -1,3 +1,5 @@
+import { LessonTimePicker } from "./LessonTimePicker";
+import { availabilitySchema, type DayAvailability } from "./availability";
 import { Wordmark } from "./Wordmark";
 import { useEffect, useRef, useState } from "react";
 import { z } from "zod";
@@ -155,10 +157,12 @@ export function readPendingBooking() {
 }
 export function ProposalComposer({
   lesson,
+  role,
   canChange,
   onCreated,
 }: {
   lesson?: Lesson;
+  role: Session["role"];
   canChange: () => boolean;
   onCreated: () => void;
 }) {
@@ -171,10 +175,14 @@ export function ProposalComposer({
     [duration, setDuration] = useState<Duration>(
       lesson?.duration ?? pendingBooking?.duration ?? 45,
     );
-  const [slots, setSlots] = useState<number[]>([]),
-    [selected, setSelected] = useState<number | null>(
-      pendingBooking?.start ?? null,
-    );
+  const [availability, setAvailability] = useState<DayAvailability | null>(
+    null,
+  );
+  const slots = availability?.slots ?? [];
+  const [availabilityError, setAvailabilityError] = useState("");
+  const [selected, setSelected] = useState<number | null>(
+    pendingBooking?.start ?? null,
+  );
   const [loading, setLoading] = useState(false),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
@@ -192,23 +200,25 @@ export function ProposalComposer({
   useEffect(() => {
     let active = true;
     setLoading(true);
-    setSlots([]);
+    setAvailability(null);
+    setAvailabilityError("");
     setError("");
     const query = new URLSearchParams({
       ...(lesson ? { lessonId: lesson.id } : {}),
       date,
       duration: String(duration),
     });
-    void request(
-      `${lesson ? "/api/reschedule-availability" : "/api/availability"}?${query}`,
-      z.object({ slots: z.array(z.number().int()) }),
-    )
+    void request(`/api/availability-day?${query}`, availabilitySchema)
       .then((value) => {
-        if (active) setSlots(value.slots);
+        if (active) setAvailability(value);
       })
       .catch((failure: unknown) => {
-        if (active) setSlots([]);
-        void failure;
+        if (active)
+          setAvailabilityError(
+            failure instanceof Error
+              ? failure.message
+              : "Could not load the calendars. Enter a time below to check it.",
+          );
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -396,6 +406,7 @@ export function ProposalComposer({
         <label>
           Lesson length
           <select
+            aria-label="Lesson length"
             disabled={busy || pendingBooking !== null}
             value={duration}
             onChange={(e) =>
@@ -412,7 +423,28 @@ export function ProposalComposer({
         Usual hours are Sunday–Thursday, 08:00–15:30 Israel time. You can
         request any future time.
       </p>
-      <label>
+      {z.iso.date().safeParse(date).success && (
+        <LessonTimePicker
+          date={date}
+          role={role}
+          availability={availability}
+          value={selected === null ? null : { start: selected, duration }}
+          duration={duration}
+          disabled={busy || pendingBooking !== null}
+          onChange={(selection) => {
+            setSelected(selection.start);
+            setDuration(selection.duration);
+          }}
+        />
+      )}
+      {loading && <p role="status">Checking both calendars…</p>}
+      {availabilityError && (
+        <p className="form-error" role="alert">
+          Calendar availability is unknown. {availabilityError} Enter a time
+          below to check it.
+        </p>
+      )}
+      <label className="calendar-manual-time">
         Start time (Israel time)
         <input
           type="time"
@@ -464,7 +496,6 @@ export function ProposalComposer({
             </fieldset>
           ))}
       </div>
-      {loading && <p role="status">Checking both calendars…</p>}
       {!loading && !slots.length && !error && (
         <p>
           No suggested free times. You can still enter any future time above.
@@ -509,7 +540,7 @@ export function ProposalComposer({
           </strong>
           <span>
             {selected === null
-              ? "Enter a time or choose a suggestion above."
+              ? "Select on the calendar, enter a time or choose a suggestion."
               : `${scheduleLabel({ date, start: selected, duration })} · Israel time`}
           </span>
         </div>

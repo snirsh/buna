@@ -1,3 +1,4 @@
+import { availabilitySchema } from "../src/availability.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -497,6 +498,34 @@ test("calendar adapter fixtures filter OOO and private details and reconcile an 
     assert.equal(slots.includes(480), true);
     assert.equal(slots.includes(600), false);
     assert.equal(slots.includes(660), true);
+    const dayResponse = await f.call(
+      "/api/availability-day?date=2030-01-06&duration=45",
+      "GET",
+      undefined,
+      teacher,
+    );
+    const dayText = await dayResponse.text();
+    assert.equal(dayResponse.status, 200);
+    const calendarDay = availabilitySchema.parse(JSON.parse(dayText));
+    assert.deepEqual(calendarDay.calendars, {
+      student: { status: "known", busy: [{ start: 600, end: 660 }] },
+      teacher: { status: "known", busy: [] },
+    });
+    assert.deepEqual(calendarDay.slots, slots);
+    for (const secret of [
+      "confidential",
+      "private-access",
+      "meeting",
+      "ooo",
+      "summary",
+      "organizer",
+    ])
+      assert.equal(dayText.includes(secret), false);
+    assert.equal(
+      (await f.call("/api/availability-day?date=2030-01-06&duration=45"))
+        .status,
+      401,
+    );
     const request = {
       date: "2030-01-06",
       start: 480,
@@ -629,7 +658,29 @@ test("calendar fixture pagination, multi-day conflicts, and partial failures nev
     const slots = await f.app.calendar.slots("2030-01-06", 45);
     assert.equal(slots.includes(480), false);
     assert.equal(slots[0], 540);
+    const actor = {
+      email: f.config.ownerEmail,
+      name: "Snir",
+      role: "student",
+    } satisfies Parameters<Calendar["availabilityDay"]>[0];
+    const completeDay = await f.app.calendar.availabilityDay(actor, {
+      date: "2030-01-06",
+      duration: 45,
+    });
+    assert.deepEqual(completeDay.calendars.student, {
+      status: "known",
+      busy: [{ start: 0, end: 540 }],
+    });
     failSecondPage = true;
+    const partialDay = await f.app.calendar.availabilityDay(actor, {
+      date: "2030-01-06",
+      duration: 45,
+    });
+    assert.deepEqual(partialDay.calendars, {
+      student: { status: "unknown" },
+      teacher: { status: "known", busy: [] },
+    });
+    assert.deepEqual(partialDay.slots, []);
     await assert.rejects(
       f.app.calendar.slots("2030-01-06", 45),
       /Could not verify the work calendar/,

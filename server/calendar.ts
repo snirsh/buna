@@ -1,3 +1,4 @@
+import type { DayAvailability } from "../src/availability.ts";
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { z } from "zod";
 import {
@@ -633,14 +634,24 @@ export class Calendar {
   private async teacherBusy(start: string, end: string) {
     return this.queryTeacherBusy(await this.token("teacher"), start, end);
   }
-  async slots(date: string, duration: Duration, excludeEventId?: string) {
+  private async dayAvailability(
+    date: string,
+    duration: Duration,
+    excludeEventId?: string,
+    requireComplete = false,
+  ): Promise<DayAvailability> {
     const start = jerusalemTime(date, 0).toISOString(),
       end = jerusalemTime(addDays(date, 1), 0).toISOString();
-    const [events, reportedTeacherBusy] = await Promise.all([
-      this.events(start, end),
-      this.teacherBusy(start, end),
+    const ownerQuery = this.events(start, end);
+    const teacherQuery = this.teacherBusy(start, end);
+    if (requireComplete) await Promise.all([ownerQuery, teacherQuery]);
+    const [ownerResult, teacherResult] = await Promise.allSettled([
+      ownerQuery,
+      teacherQuery,
     ]);
-    // The existing lesson is agreed time. Credit only its exact interval, never added time.
+    const events = ownerResult.status === "fulfilled" ? ownerResult.value : [];
+    const reportedTeacherBusy =
+      teacherResult.status === "fulfilled" ? teacherResult.value : [];
     const original = excludeEventId
       ? events.find(
           (event) =>
@@ -649,35 +660,34 @@ export class Calendar {
             isLesson(event),
         )
       : undefined;
-    const credit = original
+    const originalLessonInterval = original
       ? { start: eventTime(original.start), end: eventTime(original.end) }
       : null;
     if (
-      credit &&
-      (!Number.isFinite(credit.start) ||
-        !Number.isFinite(credit.end) ||
-        credit.end <= credit.start)
+      originalLessonInterval &&
+      (!Number.isFinite(originalLessonInterval.start) ||
+        !Number.isFinite(originalLessonInterval.end) ||
+        originalLessonInterval.end <= originalLessonInterval.start)
     )
       throw new ApiError(
         503,
         "Google returned an invalid lesson interval. Availability cannot be verified; try syncing the schedule.",
       );
-    const teacherBusy = credit
+    const teacherBusy = originalLessonInterval
       ? reportedTeacherBusy.flatMap((interval) => {
-          if (interval.end <= credit.start || interval.start >= credit.end)
+          if (interval.end <= originalLessonInterval.start || interval.start >= originalLessonInterval.end)
             return [interval];
           return [
-            ...(interval.start < credit.start
-              ? [{ start: interval.start, end: credit.start }]
+            ...(interval.start < originalLessonInterval.start
+              ? [{ start: interval.start, end: originalLessonInterval.start }]
               : []),
-            ...(interval.end > credit.end
-              ? [{ start: credit.end, end: interval.end }]
+            ...(interval.end > originalLessonInterval.end
+              ? [{ start: originalLessonInterval.end, end: interval.end }]
               : []),
           ];
         })
       : reportedTeacherBusy;
     const day = new Date(date + "T12:00:00Z").getUTCDay();
-    if (day === 5 || day === 6) return [];
     const blockers = events.filter(
       (e) =>
         e.id !== excludeEventId &&
@@ -692,7 +702,58 @@ export class Calendar {
         ) &&
         !e.attendees?.some((a) => a.self && a.responseStatus === "declined"),
     );
+    const localMinute = (time: number) => {
+      if (time <= Date.parse(start)) return 0;
+      if (time >= Date.parse(end)) return 1440;
+      const parts = new Intl.DateTimeFormat("en-GB", {
+        timeZone: "Asia/Jerusalem",
+        hour: "2-digit",
+        minute: "2-digit",
+        hourCycle: "h23",
+      }).formatToParts(time);
+      return (
+        Number(parts.find((part) => part.type === "hour")?.value) * 60 +
+        Number(parts.find((part) => part.type === "minute")?.value)
+      );
+    };
+    const intervals = (values: { start: number; end: number }[]) =>
+      values
+        .filter(
+          (interval) =>
+            interval.start < Date.parse(end) &&
+            interval.end > Date.parse(start),
+        )
+        .map((interval) => ({
+          start: localMinute(interval.start),
+          end: localMinute(interval.end),
+        }))
+        .filter((interval) => interval.end > interval.start);
+    const calendars: DayAvailability["calendars"] = {
+      student:
+        ownerResult.status === "fulfilled"
+          ? {
+              status: "known",
+              busy: intervals(
+                blockers.map((event) => ({
+                  start: eventTime(event.start),
+                  end: eventTime(event.end),
+                })),
+              ),
+            }
+          : { status: "unknown" },
+      teacher:
+        teacherResult.status === "fulfilled"
+          ? { status: "known", busy: intervals(teacherBusy) }
+          : { status: "unknown" },
+    };
     const slots: number[] = [];
+    if (
+      day === 5 ||
+      day === 6 ||
+      ownerResult.status === "rejected" ||
+      teacherResult.status === "rejected"
+    )
+      return { slots, calendars };
     for (const minute of bookingStarts(duration)) {
       const from = jerusalemTime(date, minute).getTime(),
         to = from + duration * 60000;
@@ -707,7 +768,31 @@ export class Calendar {
       )
         slots.push(minute);
     }
-    return slots;
+    return { slots, calendars };
+  }
+  async slots(date: string, duration: Duration, excludeEventId?: string) {
+    const result = await this.dayAvailability(
+      date,
+      duration,
+      excludeEventId,
+      true,
+    );
+    return result.slots;
+  }
+  async availabilityDay(
+    actor: Actor,
+    input: { date: string; duration: Duration; lessonId?: string },
+  ) {
+    this.accountFor(actor);
+    let eventId: string | undefined;
+    if (input.lessonId) {
+      eventId = await this.lessonSource(input.lessonId);
+      const { event } = await this.sourceEvent(eventId);
+      this.validSource(event);
+      if (eventTime(event.start) <= Date.now())
+        throw new ApiError(409, "Only upcoming lessons can be rescheduled.");
+    }
+    return this.dayAvailability(input.date, input.duration, eventId);
   }
   async schedulingWarnings(
     actor: Actor,

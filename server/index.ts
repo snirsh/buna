@@ -408,6 +408,20 @@ export async function createApplication(config: Config) {
             warnings: await calendar.schedulingWarnings(actor, input),
           });
         }
+        if (url.pathname === "/api/availability-day" && method === "GET") {
+          const input = z
+            .object({
+              date: z.iso.date(),
+              duration: z.coerce.number().pipe(durationSchema),
+              lessonId: z.string().optional(),
+            })
+            .parse(Object.fromEntries(url.searchParams));
+          return json(
+            response,
+            200,
+            await calendar.availabilityDay(actor, input),
+          );
+        }
         if (url.pathname === "/api/availability" && method === "GET") {
           const input = z
             .object({

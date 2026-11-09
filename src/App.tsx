@@ -1960,6 +1960,7 @@ function Lessons({
                             </div>
                             {proposing === lesson.id && (
                               <ProposalComposer
+                                role={role}
                                 lesson={lesson}
                                 canChange={canChange}
                                 onCreated={() =>
@@ -2047,6 +2048,7 @@ function Lessons({
             </button>
           </div>
           <ProposalComposer
+            role={role}
             canChange={canChange}
             onCreated={() => setProposalRefresh((value) => value + 1)}
           />
