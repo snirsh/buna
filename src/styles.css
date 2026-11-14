@@ -3275,3 +3275,73 @@
     font-size: 12px;
   }
 }
+
+.round-score,
+.session-rewards,
+.speech-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.round-score {
+  gap: 10px 20px;
+  padding: 16px 24px;
+  border-bottom: 1px solid var(--line);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.round-goal {
+  margin-right: auto;
+  font-weight: 600;
+}
+.recall-streak {
+  color: var(--muted);
+}
+.streak-active {
+  color: var(--green);
+  font-weight: 600;
+}
+.session-rewards {
+  gap: 12px 24px;
+  margin: 24px 0;
+  padding: 18px 0;
+  border-block: 1px solid var(--line);
+  font-size: 14px;
+}
+.session-rewards strong {
+  color: var(--green);
+  font-variant-numeric: tabular-nums;
+}
+.speech-actions {
+  gap: 6px 18px;
+}
+.speech-actions button {
+  min-height: 44px;
+}
+.romanian-speech,
+.speech-availability {
+  margin: 8px 0 14px;
+}
+.speech-availability {
+  max-width: 52ch;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.spoken-example .example-sentence {
+  margin-bottom: 0;
+}
+@media (max-width: 540px) {
+  .round-score {
+    padding: 14px 20px;
+    gap: 8px 16px;
+  }
+  .round-goal {
+    flex-basis: 100%;
+  }
+}
+.written-recall .speech-actions {
+  justify-content: center;
+}
+.written-recall .speech-availability {
+  margin-inline: auto;
+}

@@ -7,6 +7,7 @@ import {
   checkPracticeAnswer,
   markDifferences,
   startPracticeSession,
+  scorePracticeSession,
 } from "./practice.ts";
 
 test("written practice accepts English variants, Hebrew, and shared verb alternatives", () => {
@@ -186,5 +187,78 @@ test("forgotten words come back once after the first pass, then the session ends
       [words[1]!.id, "easy"],
       [words[2]!.id, "forgot"],
     ],
+  );
+});
+
+test("rounds cap a large backlog at ten due words without changing the vocabulary", () => {
+  const words = Array.from({ length: 23 }, (_, index) =>
+    createWord({
+      romanian: `word ${index}`,
+      meaning: `meaning ${index}`,
+      example: "",
+      connection: "",
+    }),
+  );
+  const before = structuredClone(words);
+  const session = startPracticeSession(words, () => 0.999);
+  assert.deepEqual(
+    session.items.map((item) => item.word.romanian),
+    [
+      "word 0",
+      "word 1",
+      "word 2",
+      "word 3",
+      "word 4",
+      "word 5",
+      "word 6",
+      "word 7",
+      "word 8",
+      "word 9",
+    ],
+  );
+  assert.deepEqual(words, before);
+  assert.equal(buildPracticeQueue({ words }).length, 23);
+});
+
+test("session XP follows recall, help, and recovery with no reward after completion", () => {
+  const words = ["unu", "doi", "trei", "patru", "cinci"].map((romanian) =>
+    createWord({ romanian, meaning: romanian, example: "", connection: "" }),
+  );
+  let session = startPracticeSession(words, () => 0.999);
+  assert.deepEqual(scorePracticeSession(session), {
+    xp: 0,
+    streak: 0,
+    bestStreak: 0,
+    recovered: 0,
+  });
+  session = advancePracticeSession(session, "easy");
+  session = advancePracticeSession(session, "easy");
+  assert.deepEqual(scorePracticeSession(session), {
+    xp: 20,
+    streak: 2,
+    bestStreak: 2,
+    recovered: 0,
+  });
+  session = advancePracticeSession(session, "difficult");
+  assert.deepEqual(scorePracticeSession(session), {
+    xp: 25,
+    streak: 0,
+    bestStreak: 2,
+    recovered: 0,
+  });
+  session = advancePracticeSession(session, "forgot");
+  session = advancePracticeSession(session, "easy");
+  session = advancePracticeSession(session, "easy");
+  assert.deepEqual(scorePracticeSession(session), {
+    xp: 45,
+    streak: 2,
+    bestStreak: 2,
+    recovered: 1,
+  });
+  assert.equal(session.outcomes.get(words[3]!.id), "easy");
+  assert.equal(advancePracticeSession(session, "easy"), session);
+  assert.deepEqual(
+    scorePracticeSession(advancePracticeSession(session, "easy")),
+    { xp: 45, streak: 2, bestStreak: 2, recovered: 1 },
   );
 });

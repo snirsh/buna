@@ -7,6 +7,7 @@ import {
   type PracticeResult,
 } from "./practice";
 import type { Word, Rating } from "./model";
+import { RomanianSpeech } from "./RomanianSpeech";
 
 type Miss = { text: string; result: PracticeResult };
 type Done = {
@@ -175,6 +176,7 @@ export function WrittenRecall({
         <h2 lang={reverse ? "en" : "ro"} dir="auto">
           {reverse ? word.meaning : word.romanian}
         </h2>
+        {!reverse && <RomanianSpeech text={word.romanian} />}
         {word.connection && !done && (
           <button
             className="text-link connection-hint-toggle"
@@ -394,10 +396,14 @@ function Feedback({
             ? word.romanian
             : word.meaning}
       </p>
+      {reverse && <RomanianSpeech text={word.romanian} />}
       {word.example && (
-        <p lang="ro" className="example-sentence">
-          {word.example}
-        </p>
+        <div className="spoken-example">
+          <p lang="ro" className="example-sentence">
+            {word.example}
+          </p>
+          <RomanianSpeech text={word.example} subject="example" />
+        </div>
       )}
       {done.result && !correct && (
         <button className="text-link answer-override" onClick={onOverride}>

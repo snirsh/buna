@@ -21,6 +21,42 @@ await context.route("**/*", (route) =>
 // Keep the grading scenario deterministic; exercise a different shuffle below.
 await context.addInitScript(() => {
   Math.random = () => 0.999999;
+  const synthesis = new EventTarget();
+  const speech = { voices: [], calls: [], current: null, cancels: 0 };
+  synthesis.getVoices = () => speech.voices;
+  synthesis.cancel = () => {
+    speech.current = null;
+    speech.cancels++;
+  };
+  synthesis.speak = (utterance) => {
+    speech.current = utterance;
+    speech.calls.push({
+      text: utterance.text,
+      lang: utterance.lang,
+      rate: utterance.rate,
+      voice: utterance.voice.lang,
+    });
+  };
+  speech.load = () => {
+    speech.voices = [
+      { lang: "en-US", name: "English" },
+      { lang: "ro-RO", name: "Romanian" },
+    ];
+    synthesis.dispatchEvent(new Event("voiceschanged"));
+  };
+  Object.defineProperty(window, "speechSynthesis", {
+    value: synthesis,
+    configurable: true,
+  });
+  Object.defineProperty(window, "SpeechSynthesisUtterance", {
+    value: class {
+      constructor(text) {
+        this.text = text;
+      }
+    },
+    configurable: true,
+  });
+  window.__speechTest = speech;
 });
 const page = await context.newPage();
 page.setDefaultTimeout(10000);
@@ -76,6 +112,50 @@ try {
       .isDisabled(),
     true,
   );
+  await text("0 session XP");
+  await text("Practice 7 words");
+  await text(
+    "Romanian audio needs a Romanian voice on this device. Check your device's speech settings or try another browser.",
+  );
+  assert.equal(
+    await page
+      .getByRole("button", { name: "Listen to word in Romanian", exact: true })
+      .count(),
+    0,
+  );
+  await page.evaluate(() => window.__speechTest.load());
+  const listen = () =>
+    page.getByRole("button", {
+      name: "Listen to word in Romanian",
+      exact: true,
+    });
+  await listen().click();
+  assert.deepEqual(
+    await page.evaluate(() => window.__speechTest.calls.at(-1)),
+    { text: "mamă", lang: "ro-RO", rate: 1, voice: "ro-RO" },
+  );
+  await page
+    .getByRole("button", {
+      name: "Listen to word slowly in Romanian",
+      exact: true,
+    })
+    .click();
+  assert.deepEqual(
+    await page.evaluate(() => window.__speechTest.calls.at(-1)),
+    { text: "mamă", lang: "ro-RO", rate: 0.65, voice: "ro-RO" },
+  );
+  await page
+    .getByRole("button", { name: "Stop word audio", exact: true })
+    .click();
+  assert.equal(await page.evaluate(() => window.__speechTest.current), null);
+  await listen().click();
+  await page.evaluate(() => window.__speechTest.current.onerror());
+  await text("Audio could not play. Try Listen again.");
+  await listen().click();
+  await page.evaluate(() => window.__speechTest.current.onend());
+  await page
+    .getByRole("button", { name: "Stop word audio", exact: true })
+    .waitFor({ state: "hidden" });
   await capture("ready");
   await input().fill("אמא");
   await page.route(
@@ -97,6 +177,13 @@ try {
   assert.equal(await input().inputValue(), "אמא");
   await input().press("Enter");
   await heading("Correct");
+  await page
+    .getByRole("button", { name: "Listen to example in Romanian", exact: true })
+    .click();
+  assert.deepEqual(
+    await page.evaluate(() => window.__speechTest.calls.at(-1)),
+    { text: "Familia mea.", lang: "ro-RO", rate: 1, voice: "ro-RO" },
+  );
   await capture("correct");
   assert.equal(
     (await (await context.request.get(origin + "/api/state")).json()).state
@@ -106,6 +193,9 @@ try {
   await next();
 
   await heading("pisică");
+  await text("10 session XP");
+  await text("1 in a row");
+  assert.equal(await page.evaluate(() => window.__speechTest.current), null);
   await input().fill("dog");
   await input().press("Enter");
   await text("Not quite. Give it one more try.");
@@ -150,6 +240,12 @@ try {
     .click();
   assert.equal(await input().inputValue(), "");
   await heading("daughter");
+  assert.equal(
+    await page
+      .getByRole("group", { name: /Romanian (word|example) audio/ })
+      .count(),
+    0,
+  );
   await input().fill("fata");
   await input().press("Enter");
   await text("Almost. Check the accents.");
@@ -163,6 +259,9 @@ try {
   );
   await input().press("Enter");
   await heading("Correct on the second try");
+  await page
+    .getByRole("button", { name: "Listen to word in Romanian", exact: true })
+    .waitFor();
   await text("Second try counts. Review again tomorrow.");
   await next();
 
@@ -196,6 +295,19 @@ try {
   await heading("pisică");
   await text("One more look");
   await text("Word 8 of 9");
+  await text("Bring the tricky words back");
+  assert.equal(
+    await page
+      .getByRole("progressbar", { name: "Words reviewed" })
+      .getAttribute("aria-valuenow"),
+    "7",
+  );
+  assert.equal(
+    await page
+      .getByRole("progressbar", { name: "Words reviewed" })
+      .getAttribute("aria-valuemax"),
+    "7",
+  );
   await input().fill("kitty");
   await input().press("Enter");
   await text("Not quite. Give it one more try.");
@@ -214,6 +326,11 @@ try {
   await next();
 
   await heading("A little more familiar.");
+  await text("1 word brought back");
+  await page
+    .getByLabel("Round rewards")
+    .getByText("45 XP", { exact: true })
+    .waitFor();
   await text(
     "You practiced 7 words. 3 remembered, 3 return tomorrow and 1 comes back later today.",
   );
@@ -241,10 +358,19 @@ try {
   await page
     .getByRole("heading", { name: "Words worth keeping.", exact: true })
     .waitFor();
+  await page.getByRole("button", { name: /^a avea Added by you$/ }).click();
+  await page
+    .getByRole("button", { name: "Listen to word in Romanian", exact: true })
+    .click();
+  assert.equal(
+    await page.evaluate(() => window.__speechTest.calls.at(-1).text),
+    "a avea",
+  );
   await page.goto(origin + "/#/practice");
   await heading("a avea");
+  assert.equal(await page.evaluate(() => window.__speechTest.current), null);
   console.log(
-    "Verified forgiving written practice: Hebrew, failed check retry without lost text, one more try before reveal, counted English typos, Romanian accent buttons and accent feedback, double Enter guard, override, hint scheduling, one loop-back pass for missed words, the session summary and persistence. Captured desktop and phone. No external requests allowed.",
+    "Verified forgiving written practice: Hebrew, failed check retry without lost text, one more try before reveal, counted English typos, Romanian accent buttons and accent feedback, double Enter guard, override, hint scheduling, one loop-back pass for missed words, the session summary and persistence. Verified session XP, recovery rewards, stable retry progress, and Romanian speech availability, delayed voices, language, normal/slow playback, stop, errors, examples and reverse-mode concealment with a deterministic speech adapter. Actual audible synthesis was not tested. Captured desktop and phone. No external requests allowed.",
   );
 } finally {
   await browser.close();

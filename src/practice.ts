@@ -237,10 +237,17 @@ export function buildPracticeQueue({
   return queue;
 }
 
+export type PracticeAttempt = {
+  wordId: Word["id"];
+  rating: Rating;
+  again: boolean;
+};
+
 export type PracticeSession = {
   items: { word: Word; again: boolean }[];
   index: number;
   outcomes: ReadonlyMap<Word["id"], Rating>;
+  attempts: readonly PracticeAttempt[];
 };
 
 export function startPracticeSession(
@@ -248,12 +255,15 @@ export function startPracticeSession(
   random = Math.random,
 ): PracticeSession {
   return {
-    items: buildPracticeQueue({ words, random }).map((word) => ({
-      word,
-      again: false,
-    })),
+    items: buildPracticeQueue({ words, random })
+      .slice(0, 10)
+      .map((word) => ({
+        word,
+        again: false,
+      })),
     index: 0,
     outcomes: new Map(),
+    attempts: [],
   };
 }
 
@@ -281,5 +291,26 @@ export function advancePracticeSession(
     items,
     index: session.index + 1,
     outcomes: new Map(session.outcomes).set(current.word.id, rating),
+    attempts: [
+      ...session.attempts,
+      { wordId: current.word.id, rating, again: current.again },
+    ],
   };
+}
+
+export function scorePracticeSession(session: PracticeSession) {
+  let xp = 0;
+  let streak = 0;
+  let bestStreak = 0;
+  const missed = new Set<Word["id"]>();
+  const recovered = new Set<Word["id"]>();
+  for (const attempt of session.attempts) {
+    xp +=
+      attempt.rating === "easy" ? 10 : attempt.rating === "difficult" ? 5 : 0;
+    streak = attempt.rating === "easy" ? streak + 1 : 0;
+    bestStreak = Math.max(bestStreak, streak);
+    if (attempt.rating === "forgot") missed.add(attempt.wordId);
+    else if (missed.has(attempt.wordId)) recovered.add(attempt.wordId);
+  }
+  return { xp, streak, bestStreak, recovered: recovered.size };
 }

@@ -2,9 +2,11 @@ import { Wordmark } from "./Wordmark";
 import {
   advancePracticeSession,
   startPracticeSession,
+  scorePracticeSession,
   type PracticeSession,
 } from "./practice";
 import { WrittenRecall } from "./WrittenRecall";
+import { RomanianSpeech } from "./RomanianSpeech";
 import {
   useEffect,
   useRef,
@@ -1200,6 +1202,7 @@ function Vocabulary({
             {expanded === word.id && (
               <div className="word-detail">
                 <div>
+                  <RomanianSpeech text={word.romanian} />
                   {word.connection && (
                     <div className="word-connection">
                       <span className="quiet">Your connection</span>
@@ -1321,6 +1324,9 @@ function Practice({
   const [reverse, setReverse] = useState(false);
   const { items, index, outcomes } = session;
   const item = items[index];
+  const score = scorePracticeSession(session);
+  const roundSize = items.filter((entry) => !entry.again).length;
+  const reviewed = session.attempts.filter((entry) => !entry.again).length;
   function rate(rating: Rating) {
     if (!item) return;
     onRate(item.word, rating);
@@ -1351,7 +1357,8 @@ function Practice({
   return (
     <>
       <Heading title="Make the words familiar.">
-        Write what each word means and check your answer.
+        Short rounds, up to 10 words. Recall, listen, and try the tricky ones
+        again.
       </Heading>
       <div className="practice-layout">
         <section className="review-workspace">
@@ -1367,6 +1374,22 @@ function Practice({
               </span>
               <h2>A little more familiar.</h2>
               <p>{sessionSentence(outcomes)}</p>
+              <div className="session-rewards" aria-label="Round rewards">
+                <span>
+                  <strong>{score.xp} XP</strong> earned this round
+                </span>
+                <span>
+                  Best recall streak <strong>{score.bestStreak}</strong>
+                </span>
+                {score.recovered > 0 && (
+                  <span>
+                    <strong>{score.recovered}</strong>{" "}
+                    {score.recovered === 1
+                      ? "word brought back"
+                      : "words brought back"}
+                  </span>
+                )}
+              </div>
               <ul className="session-words" aria-label="Words in this session">
                 {practiced.map((word, position) => {
                   const outcome = sessionOutcomes[outcomes.get(word.id)!];
@@ -1387,6 +1410,27 @@ function Practice({
             </div>
           ) : (
             <>
+              <div
+                className="round-score"
+                aria-live="polite"
+                aria-atomic="true"
+              >
+                <span className="round-goal">
+                  {item.again
+                    ? "Bring the tricky words back"
+                    : `Practice ${roundSize} ${roundSize === 1 ? "word" : "words"}`}
+                </span>
+                <span>{score.xp} session XP</span>
+                <span
+                  className={
+                    score.streak >= 3
+                      ? "recall-streak streak-active"
+                      : "recall-streak"
+                  }
+                >
+                  {score.streak} in a row
+                </span>
+              </div>
               <div className="review-toolbar">
                 <span className="review-count">
                   <span>
@@ -1411,11 +1455,12 @@ function Practice({
                 role="progressbar"
                 aria-label="Words reviewed"
                 aria-valuemin={0}
-                aria-valuemax={items.length}
-                aria-valuenow={index}
+                aria-valuemax={roundSize}
+                aria-valuenow={reviewed}
+                aria-valuetext={`${reviewed} of ${roundSize} words reviewed${item.again ? ". Retry pass" : ""}`}
               >
                 <span
-                  style={{ transform: `scaleX(${index / items.length})` }}
+                  style={{ transform: `scaleX(${reviewed / roundSize})` }}
                 />
               </div>
               <WrittenRecall
@@ -1434,7 +1479,13 @@ function Practice({
           </span>
           <h2>Bring it into a sentence.</h2>
           <p>
-            Say a sentence out loud using the word. Make it about your own day.
+            Listen to the Romanian, then say a sentence about your own day.
+            Audio appears after you answer when practicing Romanian spelling.
+          </p>
+          <p>
+            Earn 10 session XP for recall, 5 with help, and build a streak with
+            consecutive recalls. Missed words return once for another try. XP
+            resets each round.
           </p>
           <p>
             Answers are checked against the saved meaning and accepted
