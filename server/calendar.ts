@@ -115,6 +115,48 @@ const timeSchema = z.object({
   dateTime: z.string().optional(),
   date: z.string().optional(),
 });
+const conferenceDataSchema = z
+  .object({
+    entryPoints: z
+      .array(
+        z.object({ entryPointType: z.string(), uri: z.string() }).passthrough(),
+      )
+      .optional(),
+    conferenceId: z.string().optional(),
+    createRequest: z
+      .object({
+        requestId: z.string().optional(),
+        status: z.object({ statusCode: z.string() }).optional(),
+      })
+      .optional(),
+  })
+  .passthrough();
+const sharedConferenceSchema = conferenceDataSchema.extend({
+  conferenceId: z.string().regex(/^[a-z]{3}-[a-z]{4}-[a-z]{3}$/),
+  conferenceSolution: z
+    .object({ key: z.object({ type: z.literal("hangoutsMeet") }) })
+    .passthrough(),
+  signature: z.string().min(1),
+  entryPoints: z
+    .array(
+      z.object({ entryPointType: z.string(), uri: z.string() }).passthrough(),
+    )
+    .refine((entries) =>
+      entries.some(
+        (entry) =>
+          entry.entryPointType === "video" &&
+          /^https:\/\/meet\.google\.com\/[a-z]{3}-[a-z]{4}-[a-z]{3}$/.test(
+            entry.uri,
+          ),
+      ),
+    ),
+  createRequest: z.never().optional(),
+});
+const lessonRoomSchema = z.object({
+  ownerEmail: z.email(),
+  teacherEmail: z.email(),
+  conferenceData: sharedConferenceSchema,
+});
 const eventSchema = z.object({
   id: z.string(),
   etag: z.string().optional(),
@@ -125,19 +167,7 @@ const eventSchema = z.object({
   summary: z.string().optional(),
   description: z.string().optional(),
   hangoutLink: z.string().optional(),
-  conferenceData: z
-    .object({
-      entryPoints: z
-        .array(z.object({ entryPointType: z.string(), uri: z.string() }))
-        .optional(),
-      createRequest: z
-        .object({
-          requestId: z.string().optional(),
-          status: z.object({ statusCode: z.string() }).optional(),
-        })
-        .optional(),
-    })
-    .optional(),
+  conferenceData: conferenceDataSchema.optional(),
   status: z.string().optional(),
   eventType: z.string().optional(),
   transparency: z.string().optional(),
@@ -675,7 +705,10 @@ export class Calendar {
       );
     const teacherBusy = originalLessonInterval
       ? reportedTeacherBusy.flatMap((interval) => {
-          if (interval.end <= originalLessonInterval.start || interval.start >= originalLessonInterval.end)
+          if (
+            interval.end <= originalLessonInterval.start ||
+            interval.start >= originalLessonInterval.end
+          )
             return [interval];
           return [
             ...(interval.start < originalLessonInterval.start
@@ -963,9 +996,55 @@ export class Calendar {
       },
     };
   }
+  private lessonRoomKey() {
+    return `google-lesson-room:${this.config.ownerEmail}:${this.config.teacherEmail}`;
+  }
+  private async sharedLessonConference() {
+    const saved = await this.store.getSecret(this.lessonRoomKey());
+    if (!saved) return null;
+    const room = lessonRoomSchema.parse(JSON.parse(this.decrypt(saved)));
+    if (
+      room.ownerEmail !== this.config.ownerEmail ||
+      room.teacherEmail !== this.config.teacherEmail
+    )
+      throw new ApiError(503, "Configure the Meet room for this lesson pair.");
+    return room.conferenceData;
+  }
+  async useSharedLessonConference(eventId: string) {
+    return this.store.db.bookingLock(async () => {
+      const { event } = await this.sourceEvent(eventId);
+      this.validSource(event);
+      if (
+        !this.config.teacherEmail ||
+        !event.attendees?.some(
+          (guest) => guest.email?.toLowerCase() === this.config.teacherEmail,
+        )
+      )
+        throw new ApiError(
+          409,
+          "Choose a lesson with Teacher invited as the shared Meet room.",
+        );
+      const { createRequest: _request, ...conferenceData } =
+        event.conferenceData ?? {};
+      const room = lessonRoomSchema.parse({
+        ownerEmail: this.config.ownerEmail,
+        teacherEmail: this.config.teacherEmail,
+        conferenceData,
+      });
+      await this.store.setSecret(
+        this.lessonRoomKey(),
+        this.encrypt(JSON.stringify(room)),
+      );
+      return `https://meet.google.com/${room.conferenceData.conferenceId}`;
+    });
+  }
+  private async lessonConference(eventId: string) {
+    return (await this.sharedLessonConference()) ?? this.meetRequest(eventId);
+  }
   /** Explicit maintenance operation; ordinary calendar reads never mutate events. */
   async prepareScheduledLessons() {
     return this.store.db.bookingLock(async () => {
+      const sharedConference = await this.sharedLessonConference();
       const events = await this.events(
         new Date().toISOString(),
         jerusalemTime(addDays(jerusalemDate(), 180), 0).toISOString(),
@@ -1020,8 +1099,10 @@ export class Calendar {
           )?.uri ??
           null;
         const status = event.conferenceData?.createRequest?.status?.statusCode;
-        const pending = status === "pending";
-        const needsConference = !meet && !pending;
+        const pending = !sharedConference && status === "pending";
+        const needsConference = sharedConference
+          ? event.conferenceData?.conferenceId !== sharedConference.conferenceId
+          : !meet && !pending;
         if (description.includes(url) && !needsConference) {
           results.push({
             eventId: event.id,
@@ -1030,9 +1111,10 @@ export class Calendar {
           });
           continue;
         }
-        const conference = this.meetRequest(event.id);
+        const request = this.meetRequest(event.id);
         if (status === "failure")
-          conference.createRequest.requestId = randomBytes(24).toString("hex");
+          request.createRequest.requestId = randomBytes(24).toString("hex");
+        const conference = sharedConference ?? request;
         const response = await this.fetch(
           endpoint + "?sendUpdates=all&conferenceDataVersion=1",
           {
@@ -1147,7 +1229,7 @@ export class Calendar {
       id: eventId,
       summary: "Romanian Lesson",
       description: `<a href="${this.manageLessonUrl(eventId)}">Reschedule or cancel in Bună</a>`,
-      conferenceData: this.meetRequest(eventId),
+      conferenceData: await this.lessonConference(eventId),
       attendees: [{ email: this.config.teacherEmail }],
       start: {
         dateTime: jerusalemTime(input.date, input.start).toISOString(),

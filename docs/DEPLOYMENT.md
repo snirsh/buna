@@ -99,7 +99,7 @@ The current lesson interval is explicitly agreed time during rescheduling. Teach
 
 ## Add links to existing calendar lessons
 
-New Bună bookings include a unique Google Meet conference and a link to manage the lesson. For lessons created directly in Google Calendar, run:
+New Bună bookings include a Google Meet conference and a link to manage the lesson. When a shared lesson room is configured, bookings copy that room’s full conference details, including Google’s signature, instead of generating a new conference. For lessons created directly in Google Calendar, run:
 
 ```sh
 node --env-file=.env.vercel.production scripts/prepare-calendar-lessons.ts
@@ -108,3 +108,15 @@ node --env-file=.env.vercel.production scripts/prepare-calendar-lessons.ts
 The command updates upcoming Romanian lessons organized by the owner within 180 days. It keeps existing descriptions, times, guests, and conferences. Google sends event updates to existing guests. Run the command again if its output reports pending conferences or a request fails. Completed updates are detected before another write, so a retry does not send the same update again.
 
 Links require Bună sign-in and retain the existing role checks. Opening a link does not change or cancel the lesson. Metadata changes can make an older pending reschedule proposal stale. Create a fresh proposal in that case.
+
+### Shared lesson Meet room
+
+Set the source lesson’s Video call options to Open and turn its waiting room off in Google Calendar. Then configure that room for the owner and teacher and update existing upcoming lessons:
+
+```sh
+node --env-file=.env.vercel.production scripts/prepare-calendar-lessons.ts --meet-source EVENT_ID
+```
+
+The source must be an owner-organized Romanian lesson with the configured teacher invited and a completed Google Meet conference. Bună stores an encrypted copy of the conference details for this owner/teacher pair. Newly approved bookings reuse it even after the source event passes or is removed. Other calendar meetings keep their own conferences. This command replaces existing lesson conferences within the maintenance window, preserves lesson times and notes, and sends Calendar updates to attendees. Re-running it skips completed updates. Lessons created outside Bună need the maintenance command run again. A new owner/teacher pair needs its own room configured.
+
+This copies the room; it does not change Google Meet access settings. Verify those settings in Calendar before selecting the source. [Google’s conference-copying documentation](https://developers.google.com/workspace/calendar/api/guides/create-events).
