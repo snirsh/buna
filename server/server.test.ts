@@ -3175,197 +3175,198 @@ test("rescheduling conflicts warn but do not veto mutual approval, including old
   }
 });
 
-test("shared lesson room preserves signed conference data, migrates links once, and persists for new approved bookings", async () => {
-  const f = await fixture();
-  try {
-    f.config.googleClientId = "client";
-    f.config.googleClientSecret = "secret";
-    await f.app.store.setSecret(
-      "google-refresh",
-      f.app.calendar.encrypt("refresh"),
-    );
-    await seedTeacher(f);
-    const conference = {
-      conferenceId: "abc-defg-hij",
-      conferenceSolution: {
-        key: { type: "hangoutsMeet" },
-        name: "Google Meet",
-      },
-      signature: "google-signed-conference",
-      entryPoints: [
-        {
-          entryPointType: "video",
-          uri: "https://meet.google.com/abc-defg-hij",
-          label: "meet.google.com/abc-defg-hij",
-        },
-        { entryPointType: "phone", uri: "tel:+12345678", pin: "123" },
-      ],
-    };
-    const remoteSchema = z.object({
-      id: z.string(),
-      etag: z.string(),
-      summary: z.string(),
-      description: z.string(),
-      organizer: z.object({ self: z.boolean() }),
-      attendees: z.array(z.object({ email: z.string() })),
-      start: z.object({ dateTime: z.string() }),
-      end: z.object({ dateTime: z.string() }),
-      conferenceData: z.record(z.string(), z.unknown()).optional(),
-      hangoutLink: z.string().optional(),
-    });
-    const base = {
-      etag: '"v1"',
-      summary: "Romanian Lesson",
-      description: "Keep notes",
-      organizer: { self: true },
-      attendees: [{ email: "teacher@example.com" }],
-      start: { dateTime: "2030-01-07T14:00:00+02:00" },
-      end: { dateTime: "2030-01-07T15:00:00+02:00" },
-    };
-    const source = remoteSchema.parse({
-      ...base,
-      id: "room",
-      conferenceData: {
-        ...conference,
-        createRequest: {
-          requestId: "old-request",
-          status: { statusCode: "success" },
-        },
-      },
-      hangoutLink: "https://meet.google.com/abc-defg-hij",
-    });
-    const other = remoteSchema.parse({
-      ...base,
-      id: "other",
-      conferenceData: {
-        conferenceId: "old-room-xxx",
-      },
-      hangoutLink: "https://meet.google.com/old-room-xxx",
-    });
-    const work = remoteSchema.parse({
-      ...base,
-      id: "work",
-      summary: "Work meeting",
-    });
-    let patches = 0,
-      posts = 0,
-      loseResponse = true,
-      sourceExists = true;
-    f.app.calendar.fetch = async (url, init = {}) => {
-      if (url.includes("/token"))
-        return Response.json({ access_token: "access" });
-      if (url.endsWith("/freeBusy"))
-        return freeBusyResponse(f.config.teacherEmail ?? "", init);
-      if (init.method === "POST") {
-        const inserted = z
-          .object({ conferenceData: z.unknown() })
-          .passthrough()
-          .parse(JSON.parse(String(init.body)));
-        assert.deepEqual(inserted.conferenceData, conference);
-        posts++;
-        return Response.json({
-          ...inserted,
-          hangoutLink: "https://meet.google.com/abc-defg-hij",
-        });
-      }
-      if (url.includes("/events?"))
-        return Response.json({
-          items: sourceExists ? [source, other, work] : [],
-        });
-      const target = [source, other, work].find((event) =>
-        new URL(url).pathname.endsWith("/" + event.id),
+for (const signed of [true, false])
+  test(`shared lesson room ${signed ? "with" : "without"} a signature migrates links once and persists for new approved bookings`, async () => {
+    const f = await fixture();
+    try {
+      f.config.googleClientId = "client";
+      f.config.googleClientSecret = "secret";
+      await f.app.store.setSecret(
+        "google-refresh",
+        f.app.calendar.encrypt("refresh"),
       );
-      if (!target) return new Response(null, { status: 404 });
-      if (!sourceExists && target === source)
-        throw new Error("Source event must not be read for future bookings");
-      if (init.method === "PATCH") {
-        assert.notEqual(target.id, "work");
-        assert.equal(new Headers(init.headers).get("If-Match"), target.etag);
-        const change = z
-          .object({
-            description: z.string().optional(),
-            conferenceData: z.unknown().optional(),
-          })
-          .strict()
-          .parse(JSON.parse(String(init.body)));
-        if (change.description) target.description = change.description;
-        if (change.conferenceData) {
-          assert.deepEqual(change.conferenceData, conference);
-          target.conferenceData = conference;
-          target.hangoutLink = "https://meet.google.com/abc-defg-hij";
+      await seedTeacher(f);
+      const conference = {
+        conferenceId: "abc-defg-hij",
+        conferenceSolution: {
+          key: { type: "hangoutsMeet" },
+          name: "Google Meet",
+        },
+        ...(signed ? { signature: "google-signed-conference" } : {}),
+        entryPoints: [
+          {
+            entryPointType: "video",
+            uri: "https://meet.google.com/abc-defg-hij",
+            label: "meet.google.com/abc-defg-hij",
+          },
+          { entryPointType: "phone", uri: "tel:+12345678", pin: "123" },
+        ],
+      };
+      const remoteSchema = z.object({
+        id: z.string(),
+        etag: z.string(),
+        summary: z.string(),
+        description: z.string(),
+        organizer: z.object({ self: z.boolean() }),
+        attendees: z.array(z.object({ email: z.string() })),
+        start: z.object({ dateTime: z.string() }),
+        end: z.object({ dateTime: z.string() }),
+        conferenceData: z.record(z.string(), z.unknown()).optional(),
+        hangoutLink: z.string().optional(),
+      });
+      const base = {
+        etag: '"v1"',
+        summary: "Romanian Lesson",
+        description: "Keep notes",
+        organizer: { self: true },
+        attendees: [{ email: "teacher@example.com" }],
+        start: { dateTime: "2030-01-07T14:00:00+02:00" },
+        end: { dateTime: "2030-01-07T15:00:00+02:00" },
+      };
+      const source = remoteSchema.parse({
+        ...base,
+        id: "room",
+        conferenceData: {
+          ...conference,
+          createRequest: {
+            requestId: "old-request",
+            status: { statusCode: "success" },
+          },
+        },
+        hangoutLink: "https://meet.google.com/abc-defg-hij",
+      });
+      const other = remoteSchema.parse({
+        ...base,
+        id: "other",
+        conferenceData: {
+          conferenceId: "old-room-xxx",
+        },
+        hangoutLink: "https://meet.google.com/old-room-xxx",
+      });
+      const work = remoteSchema.parse({
+        ...base,
+        id: "work",
+        summary: "Work meeting",
+      });
+      let patches = 0,
+        posts = 0,
+        loseResponse = true,
+        sourceExists = true;
+      f.app.calendar.fetch = async (url, init = {}) => {
+        if (url.includes("/token"))
+          return Response.json({ access_token: "access" });
+        if (url.endsWith("/freeBusy"))
+          return freeBusyResponse(f.config.teacherEmail ?? "", init);
+        if (init.method === "POST") {
+          const inserted = z
+            .object({ conferenceData: z.unknown() })
+            .passthrough()
+            .parse(JSON.parse(String(init.body)));
+          assert.deepEqual(inserted.conferenceData, conference);
+          posts++;
+          return Response.json({
+            ...inserted,
+            hangoutLink: "https://meet.google.com/abc-defg-hij",
+          });
         }
-        target.etag = '"v2"';
-        patches++;
-        if (loseResponse) {
-          loseResponse = false;
-          throw new Error("Lost response");
+        if (url.includes("/events?"))
+          return Response.json({
+            items: sourceExists ? [source, other, work] : [],
+          });
+        const target = [source, other, work].find((event) =>
+          new URL(url).pathname.endsWith("/" + event.id),
+        );
+        if (!target) return new Response(null, { status: 404 });
+        if (!sourceExists && target === source)
+          throw new Error("Source event must not be read for future bookings");
+        if (init.method === "PATCH") {
+          assert.notEqual(target.id, "work");
+          assert.equal(new Headers(init.headers).get("If-Match"), target.etag);
+          const change = z
+            .object({
+              description: z.string().optional(),
+              conferenceData: z.unknown().optional(),
+            })
+            .strict()
+            .parse(JSON.parse(String(init.body)));
+          if (change.description) target.description = change.description;
+          if (change.conferenceData) {
+            assert.deepEqual(change.conferenceData, conference);
+            target.conferenceData = conference;
+            target.hangoutLink = "https://meet.google.com/abc-defg-hij";
+          }
+          target.etag = '"v2"';
+          patches++;
+          if (loseResponse) {
+            loseResponse = false;
+            throw new Error("Lost response");
+          }
         }
-      }
-      return Response.json(target);
-    };
-    const originalFetch = f.app.calendar.fetch;
-    const originalGuests = source.attendees;
-    source.attendees = [];
-    await assert.rejects(
-      f.app.calendar.useSharedLessonConference("room"),
-      /Teacher invited/,
-    );
-    source.attendees = originalGuests;
-    assert.equal(
-      await f.app.calendar.useSharedLessonConference("room"),
-      "https://meet.google.com/abc-defg-hij",
-    );
-    await assert.rejects(
-      f.app.calendar.prepareScheduledLessons(),
-      /Lost response/,
-    );
-    const results = await f.app.calendar.prepareScheduledLessons();
-    assert.deepEqual(
-      results.map((result) => result.meet),
-      [
+        return Response.json(target);
+      };
+      const originalFetch = f.app.calendar.fetch;
+      const originalGuests = source.attendees;
+      source.attendees = [];
+      await assert.rejects(
+        f.app.calendar.useSharedLessonConference("room"),
+        /Teacher invited/,
+      );
+      source.attendees = originalGuests;
+      assert.equal(
+        await f.app.calendar.useSharedLessonConference("room"),
         "https://meet.google.com/abc-defg-hij",
-        "https://meet.google.com/abc-defg-hij",
-      ],
-    );
-    assert.equal(patches, 2);
-    await f.app.calendar.prepareScheduledLessons();
-    assert.equal(patches, 2);
-    assert.equal(other.description.startsWith("Keep notes"), true);
-    assert.deepEqual(other.attendees, originalGuests);
-    assert.equal(other.start.dateTime, base.start.dateTime);
-    assert.equal(work.conferenceData, undefined);
-    // A new adapter reads the persisted room after its original calendar event disappears.
-    f.app.calendar = new Calendar(f.app.store, f.config);
-    f.app.calendar.fetch = originalFetch;
-    sourceExists = false;
-    const owner = {
-      email: f.config.ownerEmail,
-      role: "student",
-      name: "Snir",
-    } satisfies Parameters<Calendar["requestBooking"]>[0];
-    const teacher = {
-      email: "teacher@example.com",
-      role: "teacher",
-      name: "Teacher",
-    } satisfies Parameters<Calendar["requestBooking"]>[0];
-    const pending = await f.app.calendar.requestBooking(owner, {
-      date: "2030-01-06",
-      start: 480,
-      duration: 45,
-      requestId: randomUUID(),
-      acknowledgedWarnings: [],
-    });
-    const proposal = proposalSchema.parse(pending);
-    const accepted = await f.app.calendar.decide(
-      teacher,
-      proposal.id,
-      "accept",
-    );
-    assert.equal(proposalSchema.parse(accepted).status, "accepted");
-    assert.equal(posts, 1);
-    await f.app.calendar.decide(teacher, proposal.id, "accept");
-    assert.equal(posts, 1);
-  } finally {
-    await f.close();
-  }
-});
+      );
+      await assert.rejects(
+        f.app.calendar.prepareScheduledLessons(),
+        /Lost response/,
+      );
+      const results = await f.app.calendar.prepareScheduledLessons();
+      assert.deepEqual(
+        results.map((result) => result.meet),
+        [
+          "https://meet.google.com/abc-defg-hij",
+          "https://meet.google.com/abc-defg-hij",
+        ],
+      );
+      assert.equal(patches, 2);
+      await f.app.calendar.prepareScheduledLessons();
+      assert.equal(patches, 2);
+      assert.equal(other.description.startsWith("Keep notes"), true);
+      assert.deepEqual(other.attendees, originalGuests);
+      assert.equal(other.start.dateTime, base.start.dateTime);
+      assert.equal(work.conferenceData, undefined);
+      // A new adapter reads the persisted room after its original calendar event disappears.
+      f.app.calendar = new Calendar(f.app.store, f.config);
+      f.app.calendar.fetch = originalFetch;
+      sourceExists = false;
+      const owner = {
+        email: f.config.ownerEmail,
+        role: "student",
+        name: "Snir",
+      } satisfies Parameters<Calendar["requestBooking"]>[0];
+      const teacher = {
+        email: "teacher@example.com",
+        role: "teacher",
+        name: "Teacher",
+      } satisfies Parameters<Calendar["requestBooking"]>[0];
+      const pending = await f.app.calendar.requestBooking(owner, {
+        date: "2030-01-06",
+        start: 480,
+        duration: 45,
+        requestId: randomUUID(),
+        acknowledgedWarnings: [],
+      });
+      const proposal = proposalSchema.parse(pending);
+      const accepted = await f.app.calendar.decide(
+        teacher,
+        proposal.id,
+        "accept",
+      );
+      assert.equal(proposalSchema.parse(accepted).status, "accepted");
+      assert.equal(posts, 1);
+      await f.app.calendar.decide(teacher, proposal.id, "accept");
+      assert.equal(posts, 1);
+    } finally {
+      await f.close();
+    }
+  });

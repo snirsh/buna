@@ -136,7 +136,7 @@ const sharedConferenceSchema = conferenceDataSchema.extend({
   conferenceSolution: z
     .object({ key: z.object({ type: z.literal("hangoutsMeet") }) })
     .passthrough(),
-  signature: z.string().min(1),
+  signature: z.string().min(1).optional(),
   entryPoints: z
     .array(
       z.object({ entryPointType: z.string(), uri: z.string() }).passthrough(),

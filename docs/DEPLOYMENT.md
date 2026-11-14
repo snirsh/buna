@@ -99,7 +99,7 @@ The current lesson interval is explicitly agreed time during rescheduling. Teach
 
 ## Add links to existing calendar lessons
 
-New Bună bookings include a Google Meet conference and a link to manage the lesson. When a shared lesson room is configured, bookings copy that room’s full conference details, including Google’s signature, instead of generating a new conference. For lessons created directly in Google Calendar, run:
+New Bună bookings include a Google Meet conference and a link to manage the lesson. When a shared lesson room is configured, bookings copy that room’s full conference details, including Google’s signature when supplied, instead of generating a new conference. For lessons created directly in Google Calendar, run:
 
 ```sh
 node --env-file=.env.vercel.production scripts/prepare-calendar-lessons.ts
