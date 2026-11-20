@@ -811,6 +811,158 @@ test("importing empty reviewed homework preserves a readable workspace", async (
   }
 });
 
+test("word sections survive saves from older clients, clear on explicit null, and either role can set them", async () => {
+  const f = await fixture();
+  try {
+    const student = await f.claim("owner@example.com", "student");
+    const teacher = await f.claim("teacher@example.com", "teacher");
+    const read = async (cookie = student) =>
+      workspaceSchema.parse(
+        await (await f.call("/api/state", "GET", undefined, cookie)).json(),
+      );
+    const put = (state: unknown, revision: number, cookie = student) =>
+      f.call("/api/state", "PUT", { state, revision }, cookie);
+    // A legacy blob written before sections existed still loads.
+    const initial = await read();
+    const legacyWord = {
+      id: "legacy",
+      romanian: "mamă",
+      meaning: "mother",
+      example: "",
+      connection: "",
+      source: "lesson",
+      reviewedByTeacher: true,
+      stage: "learning",
+      due: "2026-11-02",
+      successes: 1,
+    };
+    await f.app.store.db
+      .prepare("UPDATE workspace SET body=? WHERE id=1")
+      .run(JSON.stringify({ ...initial.state, words: [legacyWord] }));
+    const loaded = await read();
+    assert.deepEqual(loaded.state.words, [{ ...legacyWord, section: null }]);
+
+    const family = { ...loaded.state.words[0]!, section: "Family" };
+    const verb = {
+      ...createWord({
+        romanian: "a avea",
+        meaning: "to have",
+        example: "",
+        connection: "",
+      }),
+      section: "Verbs",
+    };
+    const sectioned = await put(
+      { ...loaded.state, words: [family, verb] },
+      loaded.revision,
+    );
+    assert.equal(sectioned.status, 200);
+    let saved = await read();
+    assert.deepEqual(
+      saved.state.words.map((word) => word.section),
+      ["Family", "Verbs"],
+    );
+
+    // An old bundle rates a word and sends every word without `section`.
+    const oldClientWords = saved.state.words.map(
+      ({ section: _dropped, ...word }) =>
+        word.id === family.id ? { ...word, successes: 2 } : word,
+    );
+    assert.equal(
+      (await put({ ...saved.state, words: oldClientWords }, saved.revision))
+        .status,
+      200,
+    );
+    saved = await read();
+    assert.deepEqual(
+      saved.state.words.map((word) => [word.section, word.successes]),
+      [
+        ["Family", 2],
+        ["Verbs", 0],
+      ],
+    );
+
+    // An explicit null from a current client clears it.
+    assert.equal(
+      (
+        await put(
+          {
+            ...saved.state,
+            words: saved.state.words.map((word) =>
+              word.id === verb.id ? { ...word, section: null } : word,
+            ),
+          },
+          saved.revision,
+        )
+      ).status,
+      200,
+    );
+    saved = await read();
+    assert.deepEqual(
+      saved.state.words.map((word) => word.section),
+      ["Family", null],
+    );
+
+    // Teacher can file words too; nothing else about them changes.
+    assert.equal(
+      (
+        await put(
+          {
+            ...saved.state,
+            words: saved.state.words.map((word) => ({
+              ...word,
+              section: "Everyday",
+            })),
+          },
+          saved.revision,
+          teacher,
+        )
+      ).status,
+      200,
+    );
+    const filed = await read(teacher);
+    assert.deepEqual(
+      filed.state.words.map(({ section, ...word }) => [section, word]),
+      saved.state.words.map(({ section: _old, ...word }) => [
+        "Everyday",
+        word,
+      ]),
+    );
+
+    // Import keeps existing words and carries sections on new ones.
+    const imported = {
+      ...createWord({
+        romanian: "frate",
+        meaning: "brother",
+        example: "",
+        connection: "",
+      }),
+      section: "Family",
+    };
+    const { section: _ignored, ...withoutSection } = filed.state.words[0]!;
+    const importResponse = await f.call(
+      "/api/import",
+      "POST",
+      {
+        state: { ...filed.state, words: [withoutSection, imported] },
+        revision: filed.revision,
+      },
+      student,
+    );
+    assert.equal(importResponse.status, 200);
+    assert.deepEqual(
+      (await read()).state.words.map((word) => [word.romanian, word.section]),
+      [
+        ["mamă", "Everyday"],
+        ["a avea", "Everyday"],
+        ["frate", "Family"],
+      ],
+    );
+  } finally {
+    await f.close();
+  }
+});
+
 test("independent calendar instances share the booking lock and auth limits", async () => {
   const f = await fixture();
   const second = await Store.open(f.config.databasePath);

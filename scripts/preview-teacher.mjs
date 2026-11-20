@@ -155,17 +155,37 @@ const student = await app.store.claim(
 );
 const studentSession = await app.store.session(student);
 const current = await app.store.workspace();
+// verify-practice-ui.mjs depends on these seven due words and their order.
 const practiceWords = [
-  ["mamă", "mother", "family breakfast"],
-  ["pisică", "cat", ""],
-  ["a avea", "to have", ""],
-  ["frate", "brother", ""],
-  ["fată", "daughter", ""],
-  ["tată", "father", ""],
-  ["bunic", "grandfather", "a favourite story"],
-].map(([romanian, meaning, connection]) =>
-  createWord({ romanian, meaning, connection, example: "Familia mea." }),
+  // Sections are subject headings of the doc tab "חוברת מתכללת".
+  ["mamă", "mother", "family breakfast", "תיאור אנשים ומקומות"],
+  ["pisică", "cat", "", "הבית שלי: חדרים ורהיטים"],
+  ["a avea", "to have", "", "שגרה יומיומית ופעלים"],
+  ["frate", "brother", "", "תיאור אנשים ומקומות"],
+  ["fată", "daughter", "", "תיאור אנשים ומקומות"],
+  ["tată", "father", "", "תיאור אנשים ומקומות"],
+  ["bunic", "grandfather", "a favourite story", "תיאור אנשים ומקומות"],
+].map(([romanian, meaning, connection, section]) =>
+  createWord({
+    romanian,
+    meaning,
+    connection,
+    section,
+    example: "Familia mea.",
+  }),
 );
+// Self-added words that are not due yet, so today's round is unchanged:
+// three in booklet sections and two without a section (shown as Unsorted).
+const laterWords = [
+  ["luni", "Monday", "ימים, חודשים ושעות"],
+  ["ploaia", "the rain", "מזג האוויר ועונות השנה"],
+  ["bucătăria", "the kitchen", "הבית שלי: חדרים ורהיטים"],
+  ["uneori", "sometimes", null],
+  ["astăzi", "today", null],
+].map(([romanian, meaning, section]) => ({
+  ...createWord({ romanian, meaning, connection: "", example: "", section }),
+  due: addDays(jerusalemDate(), 3),
+}));
 await app.store.setSecret(
   "practice-accepted-answers",
   JSON.stringify({
@@ -179,7 +199,7 @@ await app.store.setSecret(
 await app.store.save(
   stateSchema.parse({
     ...current.state,
-    words: practiceWords,
+    words: [...practiceWords, ...laterWords],
     homework: [
       {
         id: "preview-submitted",

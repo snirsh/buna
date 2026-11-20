@@ -75,11 +75,14 @@ export function WrittenRecall({
   reverse,
   again,
   onComplete,
+  autoFocus = true,
 }: {
   word: Word;
   reverse: boolean;
   again: boolean;
   onComplete: (rating: Rating) => void;
+  /** Off when a round starts from the section picker, so focus stays there. */
+  autoFocus?: boolean;
 }) {
   const [attempt, setAttempt] = useState<Attempt>({
     kind: "answering",
@@ -212,7 +215,7 @@ export function WrittenRecall({
             <input
               id="practice-answer"
               ref={input}
-              autoFocus
+              autoFocus={autoFocus}
               dir="auto"
               lang={reverse ? "ro" : undefined}
               value={attempt.text}

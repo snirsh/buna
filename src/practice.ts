@@ -224,11 +224,16 @@ export function buildPracticeQueue({
   words,
   today = todayInIsrael(),
   random = Math.random,
+  includeNotDue = false,
 }: {
   words: readonly Word[];
   today?: string;
   random?: () => number;
+  /** Go over every word, earliest due first, instead of shuffling due ones. */
+  includeNotDue?: boolean;
 }): Word[] {
+  if (includeNotDue)
+    return [...words].sort((a, b) => a.due.localeCompare(b.due));
   const queue: Word[] = [];
   for (const word of words) {
     if (word.due <= today)
@@ -250,12 +255,30 @@ export type PracticeSession = {
   attempts: readonly PracticeAttempt[];
 };
 
+/**
+ * Whether a rating should reschedule the word. Going over a word before its
+ * review date and remembering it keeps the date it already has, so repeated
+ * early rounds can't promote a word to familiar in one sitting. A slip still
+ * brings an early word back sooner.
+ */
+export function ratingReschedules(
+  word: Pick<Word, "due">,
+  rating: Rating,
+  today: string,
+) {
+  return rating !== "easy" || word.due <= today;
+}
+
 export function startPracticeSession(
   words: readonly Word[],
   random = Math.random,
+  {
+    includeNotDue = false,
+    today,
+  }: { includeNotDue?: boolean; today?: string } = {},
 ): PracticeSession {
   return {
-    items: buildPracticeQueue({ words, random })
+    items: buildPracticeQueue({ words, random, includeNotDue, today })
       .slice(0, 10)
       .map((word) => ({
         word,

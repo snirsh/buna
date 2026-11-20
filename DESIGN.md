@@ -229,6 +229,46 @@ The yellow header holds the wordmark, labeled icon links, prototype badge, and p
 
 Lucide icons use consistent strokes, usually 1.8px through the shared icon wrapper. Use SVG icons with accessible labels on icon-only buttons. Decorative icons stay hidden from assistive technology.
 
+### Vocabulary sections
+
+Section names are the Hebrew subject headings of the doc tab "חוברת מתכללת". Sections list in booklet order, then others, then Unsorted. A chosen section stays selected across Vocabulary and Practice for the browser tab. A chosen section that loses its last word is forgotten, in storage too, so it can't come back by itself. Today's Start a short review always opens Practice on All sections, because Today counts every due word.
+
+**The picker.** Vocabulary ("Section") and Practice ("Practising") share one picker block: a visible label, a native select, and one summary line. The select stays native for type-ahead and platform menus. Native options can't hold markup, so the select and its options are `dir="ltr"` and each name ends with a left-to-right mark (U+200E). The name reads right to left, the count stays after it, and type-ahead still matches the start of the name. The summary never repeats the Hebrew name the select already shows. It reads counts first, in ink, then muted detail, then the English label: "**5 words** · 5 due today · Describing people & places". Lines break only between parts, and the English label moves to the next line whole.
+
+- **Vocabulary.** The picker sits between the page heading and the filters. The summary is the select's `aria-describedby`. With a section chosen, Practice this section sits beside the select (full width at 540px and below). Its accessible name starts with its visible text: "Practice this section: <name>, 5 words due". The heading's Review your words shows only when no section is chosen, so the page never offers two buttons that go to the same place.
+- **Practice.** The section is the round's scope, so the picker heads the study card: a ground-toned (`#f5f6f7`) band with a bottom rule, the label over the select, and the summary beside it on wide screens (under it at 540px and below). Here the summary is a polite `role="status"` region and is not also the select's description, so a change is announced once. The round-score line stays quiet (`aria-live="off"`) for the render where a round starts from the picker. At 540px and below, Practice hides the page lede so the word sits nearer the top.
+
+**Section identity.** Every place that names a section uses one pattern. The name sits in its own block with `lang="he"` and an explicit `dir="rtl"`. `dir="auto"` on a parent ignores text inside a `<bdi>`, so the block states its direction. A name counts as Hebrew when its first strong letter is Hebrew, so "Verbs (פעלים)" stays left to right. The block is anchored at the row's start edge like every other heading. A muted 14px English label (`.section-en`, `lang="en"`) sits beside the name on wide screens and under it at 800px and below. Unsorted gets "Words without a section" (`.section-note`). Hebrew is never placed inside an English sentence.
+
+- **Grouped headings** (h2, All sections without a search) are quiet dividers, not bands. They have one top rule and no tint, 24px above and 4px below so each heading sits with its own words, a 15px semibold name, and the count as plain muted 14px tabular text at the row's end.
+- **Search tags.** A search across all sections shows the section under the meaning as two blocks: the name in ink (an RTL block for Hebrew), then the booklet's English label in muted 14px.
+
+**Hebrew type.** Figtree has no Hebrew glyphs. `:lang(he)`, selects, inputs and textareas use `"Figtree", system-ui, "Segoe UI", "Arial Hebrew", "Noto Sans Hebrew", sans-serif`. Figtree still sets Latin and digits, and Hebrew falls to the platform's Hebrew face. No web font is downloaded. Hebrew gets `letter-spacing: 0`, because the headings' negative tracking cramps its letterforms.
+
+**Practice states.** The summary in the card's band reads:
+
+- In a round: "**5 of 5 due words** · Describing people & places". The due count is frozen when the round starts, so ratings don't change it mid-round.
+- Going over: "**Going over 2 of 2 words** · earliest due first". Going over words before their date and remembering them keeps their schedule. A slip still brings a word back sooner. Repeated early rounds therefore can't make a word familiar in one sitting.
+- Nothing due: "**No words due today** · next review Mon 23 Nov". The card shows a calendar icon, "Nothing due in this section today.", a line saying the words wait for a later date, Your vocabulary, and Go over this section anyway (up to 10 words, earliest review date first). The date appears once, in the summary.
+- Round finished: "**Round finished** · 1 due word still waiting in this section" (or "in all sections", or "nothing left due today"), directly above the round summary in the same card. With nothing left due in a section, the action is Go over this section again.
+
+Changing the select starts a new round without moving focus off it. Sections come from words already in memory, so there is no loading state.
+
+**Vocabulary empty states.** "No matching words yet" with Clear search covers a search. When a section has words but the filter hides them all, the page shows "Nothing due here today." or "Every word here is checked." with Show all words. "A little space for new words" with Add your first word appears only when there are no words at all.
+
+**Word form.** The optional Section field is a text input with a datalist of the 15 booklet headings plus existing sections. It shows the same end-side chevron as the selects. The native datalist arrow is kept clickable but invisible, because it would otherwise jump to the left once Hebrew is typed. The field takes `lang="he"` when it holds Hebrew and is at most 460px wide, so a right-aligned name stays near its label. Its hint, the field's description (not a live region, which would speak on every keystroke), confirms the result: "Booklet section · Free time & hobbies", "One of your sections" or "A new section, listed after the booklet ones". A word added while browsing a section in Vocabulary or Practice starts in that section; from anywhere else it starts in none.
+
+**Sizes and focus.** Selects and the Section field are 46px tall. At widths up to 540px they are 48px with 16px text: 16px is off the type ramp on purpose, because it stops iOS from zooming on focus. Section actions and the nothing-due and round-summary buttons are at least 44px at that width. All use the global 3px focus outline. The search box draws that ring around the whole field (`:focus-within`), icon included.
+
+**Contrast.**
+
+| Text | Background | Ratio |
+|---|---|---|
+| Muted `#637078` | White | 5.1:1 |
+| Muted `#637078` | Ground band `#f5f6f7` | 4.7:1 |
+| Filter count chips, ink | `#e4e9ec` | 11.7:1 (muted there was 4.2:1 and failed) |
+| Focus ring `#32677f` | Ground band | 5.7:1 |
+
 ### Written bilingual recall
 
 Practice places the Romanian word above a labeled answer field. Snir types its meaning in English or Hebrew, then submits with Enter or the charcoal Check answer button. The direction switch reverses the exercise to a Romanian answer and adds a row of 44px accent buttons for ă, â, î, ș and ț. A personal connection remains an optional hint, and I don’t know reveals the answer without a typed response.

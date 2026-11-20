@@ -26,6 +26,9 @@ export const durationSchema = z.union([
 ]);
 export type Duration = z.infer<typeof durationSchema>;
 
+/** A subject label such as "Family". Words without one show as Unsorted. */
+export const sectionLabelSchema = z.string().trim().min(1).max(40);
+
 const wordSchema = z.object({
   id: wordId,
   romanian: z.string().trim().min(1),
@@ -37,6 +40,8 @@ const wordSchema = z.object({
   stage: z.enum(["new", "learning", "familiar"]),
   due: z.iso.date(),
   successes: z.number().int().nonnegative(),
+  // Optional and additive: words saved before sections existed parse to null.
+  section: sectionLabelSchema.nullable().default(null),
 });
 export type Word = z.infer<typeof wordSchema>;
 
@@ -374,6 +379,7 @@ export function createWord(fields: {
   meaning: string;
   example: string;
   connection: string;
+  section?: string | null;
 }): Word {
   return wordSchema.parse({
     ...fields,

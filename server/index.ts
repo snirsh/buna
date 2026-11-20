@@ -12,7 +12,7 @@ import { Calendar, type CalendarConfig } from "./calendar.ts";
 import { cancelRequestSchema } from "../src/cancellations.ts";
 import { warningSchema } from "../src/proposals.ts";
 import { renderProposalEmail } from "./mail.ts";
-import { authorizeSave } from "./policy.ts";
+import { authorizeSave, preserveSectionsInBody } from "./policy.ts";
 import { bearerMatches, exportWords } from "./export.ts";
 import { checkPracticeAnswer, practiceAliasesSchema } from "../src/practice.ts";
 export type Config = CalendarConfig & {
@@ -299,8 +299,11 @@ export async function createApplication(config: Config) {
         if (url.pathname === "/api/state" && method === "GET")
           return json(response, 200, await store.workspace());
         if (url.pathname === "/api/state" && method === "PUT") {
-          const input = saveSchema.parse(await body(request)),
-            current = await store.workspace();
+          const raw = await body(request),
+            current = await store.workspace(),
+            input = saveSchema.parse(
+              preserveSectionsInBody(raw, current.state.words),
+            );
           if (input.revision !== current.revision)
             throw new ApiError(
               409,
@@ -315,8 +318,11 @@ export async function createApplication(config: Config) {
         }
         if (url.pathname === "/api/import" && method === "POST") {
           owner(actor);
-          const input = saveSchema.parse(await body(request)),
-            current = await store.workspace();
+          const raw = await body(request),
+            current = await store.workspace(),
+            input = saveSchema.parse(
+              preserveSectionsInBody(raw, current.state.words),
+            );
           if (input.revision !== current.revision)
             throw new ApiError(409, "Reload the workspace before importing.");
           const words = new Map(current.state.words.map((x) => [x.id, x])),

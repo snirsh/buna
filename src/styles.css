@@ -3345,3 +3345,279 @@
 .written-recall .speech-availability {
   margin-inline: auto;
 }
+
+/* Vocabulary sections: one subject at a time in Vocabulary and Practice. */
+
+/* Hebrew. Figtree has no Hebrew glyphs, so Hebrew text falls through to a
+   system face that has them (SF/Arial Hebrew on Apple, Segoe UI on Windows,
+   Noto on Android and Linux). Figtree still sets digits and Latin inside a
+   Hebrew name. Fields and native selects take the same stack because they
+   hold Hebrew without markup. No web font is downloaded. */
+:lang(he),
+select,
+input,
+textarea {
+  font-family:
+    "Figtree", system-ui, "Segoe UI", "Arial Hebrew", "Noto Sans Hebrew",
+    sans-serif;
+}
+/* Negative heading tracking cramps Hebrew letterforms. */
+:lang(he) {
+  letter-spacing: 0;
+}
+
+.section-tools {
+  margin-top: 32px;
+}
+.section-tools + .vocabulary-tools {
+  margin-top: 24px;
+}
+.section-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.section-picker > label {
+  font-size: 14px;
+  font-weight: 500;
+}
+.section-picker-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 14px;
+}
+.section-picker-row > .select-wrap {
+  flex: 0 1 380px;
+  min-width: 0;
+}
+.section-picker-row > .button {
+  min-height: 46px;
+}
+.select-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.select-wrap > select,
+.combo-wrap > input {
+  appearance: none;
+  min-height: 46px;
+  padding-right: 42px;
+  text-overflow: ellipsis;
+}
+.select-wrap > select {
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color 150ms ease-out;
+}
+.select-wrap > select:hover {
+  border-color: var(--muted);
+}
+.select-wrap > svg {
+  position: absolute;
+  right: 14px;
+  pointer-events: none;
+  color: #5d6b72;
+}
+/* The expanded list (a select given a `size`) is a listbox, not a menu. */
+.select-wrap > select[size] {
+  padding: 6px;
+}
+.select-wrap > select[size] > option {
+  padding: 7px 10px;
+  border-radius: 4px;
+}
+.select-wrap > select[size] + svg {
+  display: none;
+}
+/* The datalist's own arrow moves to the left once Hebrew is typed; keep it
+   clickable but invisible over the same end-side chevron as the selects. */
+.combo-wrap > input::-webkit-calendar-picker-indicator {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 44px;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+/* Capped so a right-aligned Hebrew name stays near its label. */
+.connection-field > .combo-wrap {
+  max-width: 460px;
+  margin-top: 7px;
+}
+.section-summary {
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+/* Lines break between parts, never inside one. */
+.section-summary > strong,
+.section-summary > span:not([lang]) {
+  white-space: nowrap;
+}
+/* The English label moves to the next line whole, and wraps only if it is
+   longer than a line. */
+.section-summary > span[lang] {
+  display: inline-block;
+}
+.section-summary strong {
+  font-weight: 600;
+  color: var(--ink);
+}
+
+/* Practice: the picker heads the study card, since the section is the
+   round's scope. A ground-toned band, the label over the select, and the
+   summary beside it on wide screens. */
+.review-workspace > .section-picker {
+  display: grid;
+  grid-template-columns: minmax(0, 360px) minmax(0, 1fr);
+  align-items: center;
+  gap: 8px 20px;
+  padding: 20px 24px;
+  background: #f5f6f7;
+  border-bottom: 1px solid var(--line);
+}
+.review-workspace > .section-picker > label {
+  grid-column: 1 / -1;
+}
+.review-workspace .section-summary {
+  margin: 0;
+}
+
+/* Section identity: the name in its own direction-aware block, anchored at
+   the start edge like every other heading, the English label beside it on
+   wide screens (under it on narrow ones), and the count at the row's end.
+   Group headings are quiet dividers: one rule above, no band, more space
+   above than below so each heading sits with its own words. */
+.vocab-group-heading {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 24px 27px 4px;
+  border-top: 1px solid var(--line);
+}
+.vocab-table-heading + .vocab-group > .vocab-group-heading {
+  border-top: 0;
+  padding-top: 20px;
+}
+.section-identity {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 12px;
+  min-width: 0;
+}
+.section-identity > .section-name {
+  max-width: 100%;
+  font-size: 15px;
+  line-height: 1.4;
+  letter-spacing: 0;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.section-en,
+.section-note {
+  font-size: 14px;
+  line-height: 1.4;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.section-count {
+  flex: none;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+/* The section a search result belongs to: the name, then its English label,
+   as two blocks so neither reorders the other. */
+.word-section {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 8px;
+  margin-top: 4px;
+  font-size: 14px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+.word-section-name {
+  color: var(--ink);
+}
+/* Filter count chips: muted text on their grey was 4.2:1; ink passes. This
+   applies to every segmented control, the booking ones included. */
+.segmented button > span {
+  color: var(--ink);
+}
+/* The search box draws one ring around the whole field, icon included,
+   instead of a ring on the bare input that cuts through the border. */
+.search-field:focus-within {
+  outline: 3px solid #32677f;
+  outline-offset: 4px;
+}
+.search-field > input:focus-visible {
+  outline: none;
+}
+@media (max-width: 800px) {
+  .vocab-group-heading {
+    padding-inline: 20px;
+  }
+  .section-identity {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
+@media (max-width: 540px) {
+  .section-tools {
+    margin-top: 24px;
+  }
+  .section-tools + .vocabulary-tools {
+    margin-top: 22px;
+  }
+  /* Stack as select, summary, then the action, so the summary stays with
+     the select it describes. */
+  .section-picker-row {
+    display: contents;
+  }
+  .section-picker-row > .select-wrap {
+    order: 1;
+    flex: none;
+  }
+  .section-summary {
+    order: 2;
+  }
+  .section-picker-row > .button {
+    order: 3;
+    flex: none;
+    width: 100%;
+    margin-top: 8px;
+  }
+  /* 16px keeps iOS from zooming the page when the field takes focus. */
+  .select-wrap > select,
+  .combo-wrap > input {
+    min-height: 48px;
+    font-size: 16px;
+  }
+  .vocab-group-heading {
+    padding: 20px 17px 4px;
+  }
+  .review-workspace > .section-picker {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 16px 20px;
+  }
+  /* On a phone the word matters more than the lede: drop it so the answer
+     field sits nearer the top. */
+  .page-heading:has(+ .practice-layout) p {
+    display: none;
+  }
+  /* Nothing-due and round-finished actions are thumb targets too. */
+  .review-workspace .empty .button,
+  .session-summary .button {
+    min-height: 44px;
+  }
+}

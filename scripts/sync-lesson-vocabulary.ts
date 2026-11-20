@@ -22,7 +22,8 @@ try {
     const current = await store.workspace();
     const merged = mergeLessonVocabulary(current.state, input);
     if (mode === "--apply") {
-      if (merged.added) await store.save(merged.state, current.revision);
+      if (merged.added || merged.sectioned)
+        await store.save(merged.state, current.revision);
       const savedAliases = await store.getSecret("practice-accepted-answers");
       const aliases = savedAliases
         ? practiceAliasesSchema.parse(JSON.parse(savedAliases))
@@ -60,6 +61,7 @@ try {
       mode: mode === "--apply" ? "applied" : "preview",
       meetings: input.meetings.length,
       added: merged.added,
+      sectioned: merged.sectioned,
       matched: merged.matched,
       totalWords: merged.state.words.length,
     };

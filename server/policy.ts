@@ -1,5 +1,43 @@
-import { type AppState } from "../src/model.ts";
+import { type AppState, type Word } from "../src/model.ts";
 import { ApiError, type Actor } from "./store.ts";
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/**
+ * A browser still running a bundle from before sections existed drops the
+ * unknown `section` key, and its next save would clear every section. For
+ * each incoming word with no own `section` key, keep the stored one. An
+ * explicit `null` or label from a current client is respected.
+ */
+export function preserveSections(
+  rawWords: unknown,
+  currentWords: readonly Word[],
+): unknown {
+  if (!Array.isArray(rawWords)) return rawWords;
+  const stored = new Map(currentWords.map((word) => [word.id, word.section]));
+  return rawWords.map((word) => {
+    if (!isRecord(word) || Object.hasOwn(word, "section")) return word;
+    const section =
+      typeof word.id === "string" ? stored.get(word.id as Word["id"]) : null;
+    return section ? { ...word, section } : word;
+  });
+}
+
+/** Applies `preserveSections` to a `{ state: { words } }` request body. */
+export function preserveSectionsInBody(
+  raw: unknown,
+  currentWords: readonly Word[],
+): unknown {
+  if (!isRecord(raw) || !isRecord(raw.state)) return raw;
+  return {
+    ...raw,
+    state: {
+      ...raw.state,
+      words: preserveSections(raw.state.words, currentWords),
+    },
+  };
+}
 const same = (a: unknown, b: unknown) =>
   JSON.stringify(a) === JSON.stringify(b);
 function requirePolicy(ok: boolean) {

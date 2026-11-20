@@ -6,9 +6,21 @@ import {
   buildPracticeQueue,
   checkPracticeAnswer,
   markDifferences,
+  ratingReschedules,
   startPracticeSession,
   scorePracticeSession,
 } from "./practice.ts";
+
+test("going over a word early keeps its date when remembered, not when missed", () => {
+  const today = "2026-11-20";
+  const early = { due: "2026-11-23" };
+  const due = { due: "2026-11-20" };
+  assert.equal(ratingReschedules(early, "easy", today), false);
+  assert.equal(ratingReschedules(early, "difficult", today), true);
+  assert.equal(ratingReschedules(early, "forgot", today), true);
+  assert.equal(ratingReschedules(due, "easy", today), true);
+});
+import { UNSORTED, wordsInSection } from "./sections.ts";
 
 test("written practice accepts English variants, Hebrew, and shared verb alternatives", () => {
   for (const [answer, expected, accepted] of [
@@ -261,4 +273,86 @@ test("session XP follows recall, help, and recovery with no reward after complet
     scorePracticeSession(advancePracticeSession(session, "easy")),
     { xp: 45, streak: 2, bestStreak: 2, recovered: 1 },
   );
+});
+
+test("a section round practices only that section's due words", () => {
+  const words = [
+    ["mamă", "Family", "2026-11-03"],
+    ["a avea", "Verbs", "2026-11-03"],
+    ["tată", "Family", "2026-11-04"],
+    ["frate", "Family", "2026-11-09"],
+    ["pisică", null, "2026-11-01"],
+  ].map(([romanian, section, due]) => ({
+    ...createWord({
+      romanian: romanian!,
+      meaning: romanian!,
+      example: "",
+      connection: "",
+      section,
+    }),
+    due: due!,
+  }));
+  const queue = buildPracticeQueue({
+    words: wordsInSection(words, "Family"),
+    today: "2026-11-04",
+    random: () => 0.999,
+  });
+  assert.deepEqual(
+    queue.map((word) => word.romanian),
+    ["mamă", "tată"],
+  );
+  assert.deepEqual(
+    buildPracticeQueue({
+      words: wordsInSection(words, UNSORTED),
+      today: "2026-11-04",
+    }).map((word) => word.romanian),
+    ["pisică"],
+  );
+});
+
+test("going over a section anyway takes earliest due first, includes future words, and caps at ten", () => {
+  const words = Array.from({ length: 14 }, (_, index) => ({
+    ...createWord({
+      romanian: `word ${index}`,
+      meaning: `meaning ${index}`,
+      example: "",
+      connection: "",
+      section: "Travel",
+    }),
+    // Spread over December out of order, with one shared date.
+    due: `2026-12-${String(((index * 7) % 13) + 10).padStart(2, "0")}`,
+  }));
+  const before = structuredClone(words);
+  const queue = buildPracticeQueue({
+    words,
+    today: "2026-11-04",
+    includeNotDue: true,
+    random: () => {
+      throw new Error("going over a section is not shuffled");
+    },
+  });
+  assert.equal(queue.length, 14);
+  assert.deepEqual(
+    queue.map((word) => word.due),
+    [...words.map((word) => word.due)].sort(),
+  );
+  // word 0 and word 13 share the earliest date; ties keep vocabulary order.
+  assert.deepEqual(
+    queue.slice(0, 4).map((word) => word.romanian),
+    ["word 0", "word 13", "word 2", "word 4"],
+  );
+  const session = startPracticeSession(words, Math.random, {
+    includeNotDue: true,
+  });
+  assert.equal(session.items.length, 10);
+  assert.deepEqual(
+    session.items.map((item) => item.word.id),
+    queue.slice(0, 10).map((word) => word.id),
+  );
+  assert.equal(
+    buildPracticeQueue({ words, today: "2026-11-04" }).length,
+    0,
+    "nothing is due without includeNotDue",
+  );
+  assert.deepEqual(words, before);
 });

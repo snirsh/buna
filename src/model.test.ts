@@ -128,6 +128,48 @@ test("saved words from before connections were added retain their existing conte
   );
 });
 
+test("a saved word from before sections parses as Unsorted and round-trips unchanged", () => {
+  const legacy = {
+    id: "legacy-word",
+    romanian: "mâine",
+    meaning: "tomorrow",
+    example: "",
+    connection: "",
+    source: "self",
+    reviewedByTeacher: false,
+    stage: "learning",
+    due: "2026-11-02",
+    successes: 2,
+  };
+  const restored = stateSchema.parse({ ...initialState, words: [legacy] });
+  assert.deepEqual(restored.words[0], { ...legacy, section: null });
+  const again = stateSchema.parse(JSON.parse(JSON.stringify(restored)));
+  assert.deepEqual(again, restored);
+  const sectioned = stateSchema.parse({
+    ...initialState,
+    words: [{ ...legacy, section: " Family " }],
+  });
+  assert.equal(sectioned.words[0]?.section, "Family");
+  assert.equal(rateWord(sectioned.words[0]!, "easy").section, "Family");
+  assert.equal(
+    stateSchema.safeParse({
+      ...initialState,
+      words: [{ ...legacy, section: "" }],
+    }).success,
+    false,
+  );
+  assert.equal(
+    createWord({
+      romanian: "a",
+      meaning: "b",
+      example: "",
+      connection: "",
+      section: "Verbs",
+    }).section,
+    "Verbs",
+  );
+});
+
 test("a personal connection survives saving and a practice rating", () => {
   const word = createWord({
     romanian: "împreună",

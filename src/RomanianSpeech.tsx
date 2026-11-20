@@ -129,7 +129,8 @@ export function RomanianSpeech({
         <button
           type="button"
           className="text-link"
-          aria-label={`Listen to ${subject} slowly in Romanian`}
+          // The name starts with the visible "Slower" (WCAG 2.5.3).
+          aria-label={`Slower: listen to ${subject} in Romanian`}
           onClick={() => speak(0.65)}
         >
           Slower

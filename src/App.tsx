@@ -1,14 +1,28 @@
 import { Wordmark } from "./Wordmark";
 import {
   advancePracticeSession,
+  ratingReschedules,
   startPracticeSession,
   scorePracticeSession,
   type PracticeSession,
 } from "./practice";
 import { WrittenRecall } from "./WrittenRecall";
+import {
+  UNSORTED,
+  bookletEnglish,
+  optionName,
+  sectionSuggestions,
+  listSections,
+  normalizeSection,
+  sectionOf,
+  wordsInSection,
+  type SectionSummary,
+} from "./sections";
 import { RomanianSpeech } from "./RomanianSpeech";
 import {
+  Fragment,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type CSSProperties,
@@ -107,6 +121,7 @@ function Button({
   disabled = false,
   type = "button",
   className = "",
+  label,
 }: {
   children: ReactNode;
   onClick?: () => void;
@@ -115,6 +130,7 @@ function Button({
   disabled?: boolean;
   type?: "button" | "submit";
   className?: string;
+  label?: string;
 }) {
   return (
     <button
@@ -122,6 +138,7 @@ function Button({
       className={`button button-${variant} ${className}`}
       onClick={onClick}
       disabled={disabled}
+      aria-label={label}
     >
       {children}
       {icon && <Icon icon={icon} size={17} />}
@@ -163,18 +180,194 @@ function Empty({
   title,
   children,
   action,
+  icon = BookOpen,
 }: {
   title: string;
   children: ReactNode;
   action?: ReactNode;
+  icon?: LucideIcon;
 }) {
   return (
     <div className="empty">
-      <Icon icon={BookOpen} size={28} />
+      <Icon icon={icon} size={28} />
       <h2>{title}</h2>
       <p>{children}</p>
       {action}
     </div>
+  );
+}
+
+/**
+ * A name whose first strong letter is Hebrew, as `dir="auto"` would decide,
+ * so "Verbs (פעלים)" stays an English, left-to-right name.
+ */
+const hebrewText = /^[^\p{L}]*[֐-׿]/u;
+/** `he` for a Hebrew section name, so it gets a Hebrew face and voice. */
+const sectionLang = (label: string) =>
+  hebrewText.test(label) ? "he" : undefined;
+/**
+ * Direction for a block holding a section name. `dir="auto"` on a parent
+ * ignores text inside a child `<bdi>`, so the block states it outright.
+ */
+const sectionDir = (label: string) => (hebrewText.test(label) ? "rtl" : "auto");
+/** The quiet English line under a section name, if it has one. */
+const sectionGloss = (label: string) =>
+  label === UNSORTED ? "Words without a section" : bookletEnglish(label);
+
+/** A section name that keeps its own direction inside the LTR page. */
+function SectionName({ label }: { label: string }) {
+  return (
+    <bdi dir="auto" lang={sectionLang(label)}>
+      {label}
+    </bdi>
+  );
+}
+
+/**
+ * The English label under a section name: the booklet's English for booklet
+ * headings (`.section-en`), a short note for Unsorted, nothing otherwise.
+ */
+function SectionEnglish({ label }: { label: string }) {
+  const gloss = sectionGloss(label);
+  if (!gloss) return null;
+  return (
+    <span
+      className={label === UNSORTED ? "section-note" : "section-en"}
+      lang="en"
+      dir="ltr"
+    >
+      {gloss}
+    </span>
+  );
+}
+
+/**
+ * The section a search result belongs to: the name in its own direction
+ * block, then the booklet's English label as a separate block, never one
+ * mixed sentence.
+ */
+function SectionTag({ label }: { label: string }) {
+  const english = bookletEnglish(label);
+  return (
+    <span className="word-section">
+      <span
+        className="word-section-name"
+        dir={sectionDir(label)}
+        lang={sectionLang(label)}
+      >
+        {label}
+      </span>
+      {english && <span lang="en">{english}</span>}
+    </span>
+  );
+}
+
+const sectionStorageKey = "buna-section";
+function readStoredSection(): string | null {
+  try {
+    const stored: unknown = JSON.parse(
+      window.sessionStorage.getItem(sectionStorageKey) ?? "null",
+    );
+    return typeof stored === "string" ? stored : null;
+  } catch {
+    return null;
+  }
+}
+const count = (value: number) => value.toLocaleString("en-US");
+const plural = (value: number, one: string, many: string) =>
+  `${count(value)} ${value === 1 ? one : many}`;
+
+function SectionPicker({
+  id,
+  label,
+  sections,
+  value,
+  allText,
+  describe,
+  onChange,
+  action,
+  summary,
+  live = false,
+}: {
+  id: string;
+  label: string;
+  sections: SectionSummary[];
+  value: string | null;
+  allText: string;
+  describe: (section: SectionSummary) => string;
+  onChange: (section: string | null) => void;
+  /** An optional button beside the select, e.g. Practice this section. */
+  action?: ReactNode;
+  /** One line under the select: counts, then the English label. */
+  summary: ReactNode;
+  /** Announce summary changes politely (Practice rounds). */
+  live?: boolean;
+}) {
+  return (
+    <div className="section-picker">
+      <label htmlFor={id}>{label}</label>
+      <div className="section-picker-row">
+        <span className="select-wrap">
+          <select
+            id={id}
+            dir="ltr"
+            value={value ?? ""}
+            // A live summary announces itself; describing the select with it
+            // too would read it twice on every change.
+            aria-describedby={live ? undefined : `${id}-summary`}
+            onChange={(event) => onChange(event.target.value || null)}
+          >
+            <option value="" dir="ltr">
+              {allText}
+            </option>
+            {sections.map((section) => (
+              <option value={section.label} key={section.label} dir="ltr">
+                {`${optionName(section.label)} (${describe(section)})`}
+              </option>
+            ))}
+          </select>
+          <ChevronDown size={17} strokeWidth={1.8} aria-hidden="true" />
+        </span>
+        {action}
+      </div>
+      <p
+        className="section-summary"
+        id={`${id}-summary`}
+        role={live ? "status" : undefined}
+      >
+        {summary}
+      </p>
+    </div>
+  );
+}
+
+/** "lead · detail · English label", the shared shape of a picker summary. */
+function SummaryLine({
+  lead,
+  detail,
+  label,
+}: {
+  lead: string;
+  detail?: readonly string[];
+  label: string | null;
+}) {
+  const gloss = label === null ? undefined : sectionGloss(label);
+  return (
+    <>
+      <strong>{lead}</strong>
+      {detail?.map((part) => (
+        <Fragment key={part}>
+          {" "}
+          <span>· {part}</span>
+        </Fragment>
+      ))}
+      {gloss && (
+        <>
+          {" · "}
+          <span lang="en">{gloss}</span>
+        </>
+      )}
+    </>
   );
 }
 
@@ -209,6 +402,16 @@ export default function App({
   const [homeworkFocus, setHomeworkFocus] = useState<Homework["id"] | null>(
     null,
   );
+  // One subject at a time, shared by Vocabulary and Practice for this tab.
+  const [chosenSection, setChosenSection] = useState(readStoredSection);
+  function chooseSection(next: string | null) {
+    setChosenSection(next);
+    try {
+      window.sessionStorage.setItem(sectionStorageKey, JSON.stringify(next));
+    } catch {
+      // Private browsing may block storage; the choice still applies here.
+    }
+  }
 
   useEffect(() => {
     const change = () => {
@@ -371,6 +574,19 @@ export default function App({
     go("lessons");
   }
   const dueWords = state.words.filter((word) => word.due <= TODAY);
+  const sections = useMemo(
+    () => listSections(state.words, TODAY),
+    [state.words],
+  );
+  const section = sections.some((item) => item.label === chosenSection)
+    ? chosenSection
+    : null;
+  // A chosen section that has emptied is forgotten, in storage too, so it
+  // can't come back by itself when a word is later filed under that name.
+  const staleSection = chosenSection !== null && section === null;
+  useEffect(() => {
+    if (staleSection) chooseSection(null);
+  }, [staleSection]);
   const pending = state.homework.filter((task) => task.work.kind === "todo");
   const submitted = state.homework.filter(
     (task) => task.work.kind === "submitted",
@@ -520,6 +736,18 @@ export default function App({
             key={capture.kind === "edit" ? capture.word.id : "new"}
             editing={capture.kind === "edit" ? capture.word : null}
             words={state.words}
+            sections={sectionSuggestions(
+              sections
+                .filter((item) => item.section !== null)
+                .map((item) => item.label),
+            )}
+            // Only a word added while browsing a section is filed under it.
+            defaultSection={
+              (view === "vocabulary" || view === "practice") &&
+              section !== UNSORTED
+                ? section
+                : null
+            }
             role={role}
             onClose={() => setCapture({ kind: "closed" })}
             onSave={(word) => {
@@ -604,7 +832,15 @@ export default function App({
                       <span>together</span>
                     </div>
                     <div className="feature-bottom">
-                      <Button onClick={() => go("practice")} icon={ArrowRight}>
+                      {/* Today counts every due word, so its review starts
+                          with all sections, not a section picked earlier. */}
+                      <Button
+                        onClick={() => {
+                          chooseSection(null);
+                          go("practice");
+                        }}
+                        icon={ArrowRight}
+                      >
                         Start a short review
                       </Button>
                       <span>
@@ -802,6 +1038,9 @@ export default function App({
         {view === "vocabulary" && (
           <Vocabulary
             words={state.words}
+            sections={sections}
+            section={section}
+            onSection={chooseSection}
             role={role}
             onAdd={addWord}
             onPractice={() => go("practice")}
@@ -825,6 +1064,9 @@ export default function App({
         {view === "practice" && (
           <Practice
             words={state.words}
+            sections={sections}
+            section={section}
+            onSection={chooseSection}
             onRate={(word, rating) => {
               commit({
                 ...state,
@@ -904,12 +1146,16 @@ export default function App({
 function CaptureForm({
   editing,
   words,
+  sections,
+  defaultSection,
   role,
   onClose,
   onSave,
 }: {
   editing: Word | null;
   words: Word[];
+  sections: string[];
+  defaultSection: string | null;
   role: Role;
   onClose: () => void;
   onSave: (word: Word) => void;
@@ -918,6 +1164,9 @@ function CaptureForm({
   const [meaning, setMeaning] = useState(editing?.meaning ?? "");
   const [example, setExample] = useState(editing?.example ?? "");
   const [connection, setConnection] = useState(editing?.connection ?? "");
+  const [sectionText, setSectionText] = useState(
+    (editing ? editing.section : defaultSection) ?? "",
+  );
   const [error, setError] = useState("");
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -946,6 +1195,7 @@ function CaptureForm({
       meaning: meaning.trim(),
       example: example.trim(),
       connection: connection.trim(),
+      section: normalizeSection(sectionText),
     };
     onSave(
       editing
@@ -961,6 +1211,17 @@ function CaptureForm({
         : { ...createWord(fields), reviewedByTeacher: role === "teacher" },
     );
   }
+  // Confirms what the typed name will file the word under.
+  const typedSection = normalizeSection(sectionText);
+  const typedEnglish = bookletEnglish(typedSection);
+  const sectionHint =
+    typedSection === null
+      ? `Optional. The subject to study this word with. Words without one appear under ${UNSORTED}.`
+      : typedEnglish
+        ? `Booklet section · ${typedEnglish}`
+        : sections.includes(typedSection)
+          ? "One of your sections"
+          : "A new section, listed after the booklet ones";
   return (
     <section className="capture-panel" aria-labelledby="capture-heading">
       <div className="section-title">
@@ -1027,6 +1288,34 @@ function CaptureForm({
             this word?
           </p>
         </div>
+        <div className="connection-field">
+          <label htmlFor="word-section">Section</label>
+          <span className="select-wrap combo-wrap">
+            <input
+              id="word-section"
+              list="word-section-options"
+              value={sectionText}
+              onChange={(event) => setSectionText(event.target.value)}
+              dir="auto"
+              lang={sectionLang(sectionText)}
+              placeholder="Choose a booklet section or type one"
+              aria-describedby="section-help"
+              autoComplete="off"
+              maxLength={40}
+            />
+            <ChevronDown size={17} strokeWidth={1.8} aria-hidden="true" />
+          </span>
+          <datalist id="word-section-options">
+            {sections.map((label) => (
+              <option value={label} label={bookletEnglish(label)} key={label} />
+            ))}
+          </datalist>
+          {/* Read with the field (aria-describedby), not live: a live hint
+              would speak on every keystroke. */}
+          <p id="section-help" className="field-hint">
+            {sectionHint}
+          </p>
+        </div>
         <details className="example-details" open={!!editing?.example}>
           <summary>
             Add an example or a note <span>Optional</span>
@@ -1065,7 +1354,10 @@ function CaptureForm({
 }
 
 function Vocabulary({
-  words,
+  words: allWords,
+  sections,
+  section,
+  onSection,
   role,
   onAdd,
   onPractice,
@@ -1073,6 +1365,9 @@ function Vocabulary({
   onConfirm,
 }: {
   words: Word[];
+  sections: SectionSummary[];
+  section: string | null;
+  onSection: (section: string | null) => void;
   role: Role;
   onAdd: () => void;
   onPractice: () => void;
@@ -1080,46 +1375,200 @@ function Vocabulary({
   onConfirm: (word: Word) => void;
 }) {
   const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState("all");
+  const [filter, setFilter] = useState<"all" | "due" | "unchecked">("all");
   const [expanded, setExpanded] = useState<Word["id"] | null>(null);
+  const words = wordsInSection(allWords, section);
+  const current = sections.find((item) => item.label === section);
+  const search = query.trim().toLocaleLowerCase();
+  const grouped = section === null && !search;
   const filtered = words.filter(
     (word) =>
       `${word.romanian} ${word.meaning} ${word.connection}`
         .toLocaleLowerCase()
-        .includes(query.toLocaleLowerCase()) &&
+        .includes(search) &&
       (filter === "due"
         ? word.due <= TODAY
         : filter === "unchecked"
           ? !word.reviewedByTeacher
           : true),
   );
+  // One pass over the filtered words, then each heading looks its rows up.
+  const groups = new Map<string, Word[]>();
+  if (grouped)
+    for (const word of filtered) {
+      const rows = groups.get(sectionOf(word));
+      if (rows) rows.push(word);
+      else groups.set(sectionOf(word), [word]);
+    }
+  const row = (word: Word) => (
+    <div className="vocab-entry" key={word.id}>
+      <div className="vocab-row">
+        <button
+          className="word-title"
+          lang="ro"
+          aria-expanded={expanded === word.id}
+          onClick={() => setExpanded(expanded === word.id ? null : word.id)}
+        >
+          {word.romanian}
+          <span>
+            <Icon
+              icon={word.source === "lesson" ? GraduationCap : Pencil}
+              size={13}
+            />
+            {word.source === "lesson" ? "From a lesson" : "Added by you"}
+          </span>
+        </button>
+        <span className="word-meaning">
+          {word.meaning}
+          {!grouped && section === null && (
+            <SectionTag label={sectionOf(word)} />
+          )}
+        </span>
+        <span className="vocab-stage">
+          <Status
+            tone={
+              word.stage === "familiar"
+                ? "green"
+                : word.stage === "new"
+                  ? "yellow"
+                  : "blue"
+            }
+          >
+            {word.stage === "familiar"
+              ? "Familiar"
+              : word.stage === "new"
+                ? "New word"
+                : "Learning"}
+          </Status>
+          <small>
+            {word.due <= TODAY
+              ? "Review today"
+              : `Review ${dateLabel(word.due)}`}
+          </small>
+        </span>
+        <button
+          className="icon-button"
+          aria-label={`Edit ${word.romanian}`}
+          onClick={() => onEdit(word)}
+        >
+          <Icon icon={Pencil} size={17} />
+        </button>
+      </div>
+      {expanded === word.id && (
+        <div className="word-detail">
+          <div>
+            <RomanianSpeech text={word.romanian} />
+            {word.connection && (
+              <div className="word-connection">
+                <span className="quiet">Your connection</span>
+                <p dir="auto">{word.connection}</p>
+              </div>
+            )}
+            <span className="quiet">Example or note</span>
+            <p lang="ro">
+              {word.example ||
+                "Add a sentence from your next lesson to remember this word in context."}
+            </p>
+          </div>
+          <div>
+            {word.reviewedByTeacher ? (
+              <span className="teacher-checked">
+                <Icon icon={CheckCheck} size={16} />
+                Meaning checked by Teacher
+              </span>
+            ) : role === "teacher" ? (
+              <Button
+                variant="secondary"
+                onClick={() => onConfirm(word)}
+                icon={Check}
+              >
+                Confirm meaning
+              </Button>
+            ) : (
+              <span className="quiet">Meaning awaits Teacher’s review.</span>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
   return (
     <>
       <Heading
         title="Words worth keeping."
         action={
-          <Button variant="secondary" onClick={onPractice} icon={ArrowRight}>
-            Review your words
-          </Button>
+          // With a section chosen, the picker's own action practises it.
+          section === null && (
+            <Button variant="secondary" onClick={onPractice} icon={ArrowRight}>
+              Review your words
+            </Button>
+          )
         }
       >
-        {words.length} words and phrases, collected one conversation at a time.
+        {`${count(allWords.length)} words and phrases, collected one conversation at a time.`}
       </Heading>
+      <div className="section-tools">
+        <SectionPicker
+          id="vocabulary-section"
+          label="Section"
+          sections={sections}
+          value={section}
+          allText={`All sections (${count(allWords.length)})`}
+          describe={(item) => count(item.count)}
+          onChange={(next) => {
+            onSection(next);
+            setExpanded(null);
+          }}
+          action={
+            current && (
+              <Button
+                variant="secondary"
+                icon={Headphones}
+                // The name starts with the visible text (WCAG 2.5.3).
+                label={`Practice this section: ${current.label}, ${plural(current.due, "word", "words")} due`}
+                onClick={onPractice}
+              >
+                Practice this section
+              </Button>
+            )
+          }
+          summary={
+            current ? (
+              <SummaryLine
+                lead={plural(current.count, "word", "words")}
+                detail={[`${count(current.due)} due today`]}
+                label={current.label}
+              />
+            ) : (
+              <SummaryLine
+                lead={plural(allWords.length, "word", "words")}
+                detail={[
+                  `${count(sections.reduce((sum, item) => sum + item.due, 0))} due today`,
+                  plural(sections.length, "section", "sections"),
+                ]}
+                label={null}
+              />
+            )
+          }
+        />
+      </div>
       <div className="vocabulary-tools">
         <div className="segmented" aria-label="Vocabulary filters">
-          {[
-            { id: "all", text: "All words", count: words.length },
-            {
-              id: "due",
-              text: "Due today",
-              count: words.filter((word) => word.due <= TODAY).length,
-            },
-            {
-              id: "unchecked",
-              text: "Awaiting Teacher",
-              count: words.filter((word) => !word.reviewedByTeacher).length,
-            },
-          ].map((item) => (
+          {(
+            [
+              { id: "all", text: "All words", count: words.length },
+              {
+                id: "due",
+                text: "Due today",
+                count: words.filter((word) => word.due <= TODAY).length,
+              },
+              {
+                id: "unchecked",
+                text: "Awaiting Teacher",
+                count: words.filter((word) => !word.reviewedByTeacher).length,
+              },
+            ] as const
+          ).map((item) => (
             <button
               aria-pressed={filter === item.id}
               className={filter === item.id ? "selected" : ""}
@@ -1148,116 +1597,77 @@ function Vocabulary({
           <span>Practice</span>
           <span />
         </div>
-        {filtered.map((word) => (
-          <div className="vocab-entry" key={word.id}>
-            <div className="vocab-row">
-              <button
-                className="word-title"
-                lang="ro"
-                aria-expanded={expanded === word.id}
-                onClick={() =>
-                  setExpanded(expanded === word.id ? null : word.id)
-                }
-              >
-                {word.romanian}
-                <span>
-                  <Icon
-                    icon={word.source === "lesson" ? GraduationCap : Pencil}
-                    size={13}
-                  />
-                  {word.source === "lesson" ? "From a lesson" : "Added by you"}
-                </span>
-              </button>
-              <span className="word-meaning">{word.meaning}</span>
-              <span className="vocab-stage">
-                <Status
-                  tone={
-                    word.stage === "familiar"
-                      ? "green"
-                      : word.stage === "new"
-                        ? "yellow"
-                        : "blue"
-                  }
+        {grouped
+          ? sections.map((group, index) => {
+              const rows = groups.get(group.label);
+              if (!rows) return null;
+              return (
+                <section
+                  className="vocab-group"
+                  aria-labelledby={`vocab-group-${index}`}
+                  key={group.label}
                 >
-                  {word.stage === "familiar"
-                    ? "Familiar"
-                    : word.stage === "new"
-                      ? "New word"
-                      : "Learning"}
-                </Status>
-                <small>
-                  {word.due <= TODAY
-                    ? "Review today"
-                    : `Review ${dateLabel(word.due)}`}
-                </small>
-              </span>
-              <button
-                className="icon-button"
-                aria-label={`Edit ${word.romanian}`}
-                onClick={() => onEdit(word)}
-              >
-                <Icon icon={Pencil} size={17} />
-              </button>
-            </div>
-            {expanded === word.id && (
-              <div className="word-detail">
-                <div>
-                  <RomanianSpeech text={word.romanian} />
-                  {word.connection && (
-                    <div className="word-connection">
-                      <span className="quiet">Your connection</span>
-                      <p dir="auto">{word.connection}</p>
+                  <div className="vocab-group-heading">
+                    <div className="section-identity">
+                      <h2
+                        id={`vocab-group-${index}`}
+                        className="section-name"
+                        dir={sectionDir(group.label)}
+                        lang={sectionLang(group.label)}
+                      >
+                        <SectionName label={group.label} />
+                      </h2>
+                      <SectionEnglish label={group.label} />
                     </div>
-                  )}
-                  <span className="quiet">Example or note</span>
-                  <p lang="ro">
-                    {word.example ||
-                      "Add a sentence from your next lesson to remember this word in context."}
-                  </p>
-                </div>
-                <div>
-                  {word.reviewedByTeacher ? (
-                    <span className="teacher-checked">
-                      <Icon icon={CheckCheck} size={16} />
-                      Meaning checked by Teacher
+                    <span className="section-count">
+                      {plural(rows.length, "word", "words")}
                     </span>
-                  ) : role === "teacher" ? (
-                    <Button
-                      variant="secondary"
-                      onClick={() => onConfirm(word)}
-                      icon={Check}
-                    >
-                      Confirm meaning
-                    </Button>
-                  ) : (
-                    <span className="quiet">
-                      Meaning awaits Teacher’s review.
-                    </span>
-                  )}
-                </div>
-              </div>
-            )}
-          </div>
-        ))}
-        {!filtered.length && (
-          <Empty
-            title={
-              query ? "No matching words yet" : "A little space for new words"
-            }
-            action={
-              <Button
-                onClick={query ? () => setQuery("") : onAdd}
-                icon={query ? X : Plus}
-              >
-                {query ? "Clear search" : "Add your first word"}
-              </Button>
-            }
-          >
-            {query
-              ? "Try another spelling or search by meaning."
-              : "Add a word and its meaning. It will be ready to practice here."}
-          </Empty>
-        )}
+                  </div>
+                  {rows.map(row)}
+                </section>
+              );
+            })
+          : filtered.map(row)}
+        {!filtered.length &&
+          (search ? (
+            <Empty
+              title="No matching words yet"
+              action={
+                <Button onClick={() => setQuery("")} icon={X}>
+                  Clear search
+                </Button>
+              }
+            >
+              Try another spelling or search by meaning.
+            </Empty>
+          ) : words.length ? (
+            // Words exist here; only the filter hides them.
+            <Empty
+              title={
+                filter === "due"
+                  ? "Nothing due here today."
+                  : "Every word here is checked."
+              }
+              action={
+                <Button onClick={() => setFilter("all")} icon={ArrowRight}>
+                  Show all words
+                </Button>
+              }
+            >
+              {`${plural(words.length, "word", "words")} ${words.length === 1 ? "is" : "are"} under All words.`}
+            </Empty>
+          ) : (
+            <Empty
+              title="A little space for new words"
+              action={
+                <Button onClick={onAdd} icon={Plus}>
+                  Add your first word
+                </Button>
+              }
+            >
+              Add a word and its meaning. It will be ready to practice here.
+            </Empty>
+          ))}
       </div>
       <div className="inline-tip">
         <Icon icon={Lightbulb} size={18} />
@@ -1310,18 +1720,59 @@ function sessionSentence(outcomes: PracticeSession["outcomes"]) {
 }
 
 function Practice({
-  words,
+  words: allWords,
+  sections,
+  section,
+  onSection,
   onRate,
   onVocabulary,
   onAdd,
 }: {
   words: Word[];
+  sections: SectionSummary[];
+  section: string | null;
+  onSection: (section: string | null) => void;
   onRate: (word: Word, rating: Rating) => void;
   onVocabulary: () => void;
   onAdd: () => void;
 }) {
-  const [session, setSession] = useState(() => startPracticeSession(words));
+  const words = wordsInSection(allWords, section);
+  const dueIn = (scope: readonly Word[]) =>
+    scope.filter((word) => word.due <= TODAY).length;
+  const [session, setSession] = useState(() =>
+    startPracticeSession(words, Math.random, { today: TODAY }),
+  );
   const [reverse, setReverse] = useState(false);
+  // Each new round remounts the card; `fromPicker` keeps focus on the select.
+  // `due` is the scope's due count when the round began, because ratings move
+  // words to later dates while the round runs.
+  const [round, setRound] = useState(() => ({
+    id: 0,
+    includeNotDue: false,
+    fromPicker: false,
+    due: dueIn(words),
+  }));
+  function startRound(
+    scope: readonly Word[],
+    includeNotDue = false,
+    fromPicker = false,
+  ) {
+    setSession(
+      startPracticeSession(scope, Math.random, { includeNotDue, today: TODAY }),
+    );
+    setRound({
+      id: round.id + 1,
+      includeNotDue,
+      fromPicker,
+      due: dueIn(scope),
+    });
+  }
+  const dueCount = dueIn(words);
+  const nextDue = words.reduce<string | null>(
+    (earliest, word) =>
+      earliest === null || word.due < earliest ? word.due : earliest,
+    null,
+  );
   const { items, index, outcomes } = session;
   const item = items[index];
   const score = scorePracticeSession(session);
@@ -1329,9 +1780,39 @@ function Practice({
   const reviewed = session.attempts.filter((entry) => !entry.again).length;
   function rate(rating: Rating) {
     if (!item) return;
-    onRate(item.word, rating);
+    if (ratingReschedules(item.word, rating, TODAY)) onRate(item.word, rating);
     setSession(advancePracticeSession(session, rating));
+    if (round.fromPicker) setRound({ ...round, fromPicker: false });
   }
+  const finished = !item && index > 0;
+  const nextReview =
+    nextDue && nextDue > TODAY ? [`next review ${dateLabel(nextDue)}`] : [];
+  const roundStatus: { lead: string; detail?: readonly string[] } = finished
+    ? {
+        lead: "Round finished",
+        detail: [
+          dueCount
+            ? `${plural(dueCount, "due word", "due words")} still waiting in ${section === null ? "all sections" : "this section"}`
+            : "nothing left due today",
+        ],
+      }
+    : !items.length
+      ? words.length
+        ? { lead: "No words due today", detail: nextReview }
+        : { lead: "No words yet" }
+      : round.includeNotDue
+        ? {
+            lead: `Going over ${count(roundSize)} of ${plural(words.length, "word", "words")}`,
+            detail: ["earliest due first"],
+          }
+        : {
+            lead: `${count(roundSize)} of ${plural(round.due, "due word", "due words")}`,
+          };
+  const goOver = (label: string) => (
+    <Button onClick={() => startRound(words, true)} icon={ArrowRight}>
+      {label}
+    </Button>
+  );
   const practiced = [
     ...new Map(items.map((entry) => [entry.word.id, entry.word])).values(),
   ].filter((word) => outcomes.has(word.id));
@@ -1340,13 +1821,13 @@ function Practice({
       <Button variant="secondary" onClick={onVocabulary}>
         Your vocabulary
       </Button>
-      {words.some((word) => word.due <= TODAY) ? (
-        <Button
-          onClick={() => setSession(startPracticeSession(words))}
-          icon={ArrowRight}
-        >
+      {dueCount ? (
+        <Button onClick={() => startRound(words)} icon={ArrowRight}>
           Review remaining words
         </Button>
+      ) : section !== null && words.length ? (
+        // Only reached after a finished round: nothing is left due here.
+        goOver("Go over this section again")
       ) : (
         <Button onClick={onAdd} icon={Plus}>
           Add a word
@@ -1361,8 +1842,40 @@ function Practice({
         again.
       </Heading>
       <div className="practice-layout">
-        <section className="review-workspace">
-          {!item && index === 0 ? (
+        <section className="review-workspace" aria-label="Practice round">
+          {/* The section is the round's scope, so it heads the card. It sits
+              outside the remounted recall card, so focus stays on the select
+              when a new round starts. */}
+          <SectionPicker
+            id="practice-section"
+            label="Practising"
+            sections={sections}
+            value={section}
+            allText={`All sections (${count(dueIn(allWords))} due)`}
+            describe={(item) => `${count(item.due)} due`}
+            onChange={(next) => {
+              onSection(next);
+              startRound(wordsInSection(allWords, next), false, true);
+            }}
+            summary={<SummaryLine {...roundStatus} label={section} />}
+            live
+          />
+          {!item && index === 0 && section !== null && words.length ? (
+            <Empty
+              icon={CalendarDays}
+              title="Nothing due in this section today."
+              action={
+                <div className="button-row">
+                  <Button variant="secondary" onClick={onVocabulary}>
+                    Your vocabulary
+                  </Button>
+                  {goOver("Go over this section anyway")}
+                </div>
+              }
+            >
+              {`${words.length === 1 ? "Its word waits" : `All ${count(words.length)} words wait`} for a later review date. You can still go over ${words.length === 1 ? "it" : "them"} now, earliest review date first.`}
+            </Empty>
+          ) : !item && index === 0 ? (
             <Empty title="You’re up to date." action={actions}>
               New words appear here when you add them, and familiar words return
               on their review date.
@@ -1412,7 +1925,9 @@ function Practice({
             <>
               <div
                 className="round-score"
-                aria-live="polite"
+                // Quiet while a round starts from the picker: its status
+                // already announces the round.
+                aria-live={round.fromPicker ? "off" : "polite"}
                 aria-atomic="true"
               >
                 <span className="round-goal">
@@ -1464,11 +1979,12 @@ function Practice({
                 />
               </div>
               <WrittenRecall
-                key={`${index}-${reverse}`}
+                key={`${round.id}-${index}-${reverse}`}
                 word={item.word}
                 reverse={reverse}
                 again={item.again}
                 onComplete={rate}
+                autoFocus={!round.fromPicker}
               />
             </>
           )}
