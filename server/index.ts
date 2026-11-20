@@ -13,6 +13,7 @@ import { cancelRequestSchema } from "../src/cancellations.ts";
 import { warningSchema } from "../src/proposals.ts";
 import { renderProposalEmail } from "./mail.ts";
 import { authorizeSave } from "./policy.ts";
+import { bearerMatches, exportWords } from "./export.ts";
 import { checkPracticeAnswer, practiceAliasesSchema } from "../src/practice.ts";
 export type Config = CalendarConfig & {
   databasePath: string;
@@ -20,6 +21,7 @@ export type Config = CalendarConfig & {
   vercel: boolean;
   port: number;
   production: boolean;
+  exportToken?: string | null;
 };
 export function configuration(env = process.env): Config {
   const origin = z
@@ -70,6 +72,7 @@ export function configuration(env = process.env): Config {
       .max(65535)
       .parse(env.PORT ?? 3000),
     production,
+    exportToken: env.BUNA_EXPORT_TOKEN || null,
   };
 }
 const emailSchema = z.email().transform((x) => x.toLowerCase());
@@ -210,6 +213,30 @@ export async function createApplication(config: Config) {
         const actor = await store.claim(input.token, input.password);
         await setSession(response, actor);
         return json(response, 200, actor);
+      }
+      if (url.pathname === "/api/export/words" && method === "GET") {
+        // Read-only: owner session or the configured bearer token. Never writes.
+        const authorization = request.headers.authorization;
+        if (authorization !== undefined) {
+          if (!bearerMatches(authorization, config.exportToken)) {
+            await authRateLimit(request);
+            throw new ApiError(401, "Export access denied.");
+          }
+        } else {
+          const actor = await store.actor(cookieToken(request));
+          if (actor.role !== "student")
+            throw new ApiError(403, "Only Snir can export words.");
+        }
+        const { state, revision } = await store.workspace();
+        return json(
+          response,
+          200,
+          exportWords(
+            state,
+            revision,
+            await store.getSecret("practice-accepted-answers"),
+          ),
+        );
       }
       if (url.pathname.startsWith("/api/")) {
         const token = cookieToken(request),

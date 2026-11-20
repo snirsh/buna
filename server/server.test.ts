@@ -3370,3 +3370,114 @@ for (const signed of [true, false])
       await f.close();
     }
   });
+
+test("words export is read-only, owner-or-token only, and allow-lists word fields", async () => {
+  const f = await fixture();
+  const TOKEN = "export-token-for-tests-only";
+  const get = (headers: Record<string, string> = {}) =>
+    fetch(f.config.origin + "/api/export/words", { headers });
+  try {
+    const owner = await f.claim("owner@example.com", "student");
+    const teacher = await f.claim("teacher@example.com", "teacher");
+    const word = createWord({
+      romanian: "mulțumesc",
+      meaning: "thank you",
+      example: "Mulțumesc mult!",
+      connection: "my grandmother",
+    });
+    const current = await f.app.store.workspace();
+    await f.app.store.save(
+      { ...current.state, words: [word], reviewCount: 3 },
+      current.revision,
+    );
+    await f.app.store.setSecret(
+      "practice-accepted-answers",
+      JSON.stringify({
+        [word.id]: {
+          romanian: word.romanian,
+          meaning: word.meaning,
+          answers: ["thanks"],
+        },
+      }),
+    );
+    await f.app.store.setSecret("google-refresh-token", "SECRET-REFRESH-TOKEN");
+    const before = (await f.app.store.workspace()).revision;
+
+    // Token access is disabled while the env var is unset.
+    f.config.exportToken = null;
+    assert.equal((await get({ Authorization: `Bearer ${TOKEN}` })).status, 401);
+    assert.equal((await get({ Authorization: "Bearer " })).status, 401);
+
+    f.config.exportToken = TOKEN;
+    const viaOwner = await get({ Cookie: owner });
+    assert.equal(viaOwner.status, 200);
+    assert.equal(viaOwner.headers.get("cache-control"), "no-store");
+    const text = await viaOwner.text();
+    const body = JSON.parse(text);
+    assert.deepEqual(Object.keys(body).sort(), ["count", "revision", "words"]);
+    assert.equal(body.count, 1);
+    assert.equal(body.revision, before);
+    assert.deepEqual(body.words, [
+      {
+        id: word.id,
+        romanian: "mulțumesc",
+        meaning: "thank you",
+        example: "Mulțumesc mult!",
+        connection: "my grandmother",
+        source: "self",
+        reviewedByTeacher: false,
+        stage: "new",
+        due: word.due,
+        successes: 0,
+        acceptedAnswers: ["thanks"],
+      },
+    ]);
+    for (const leaked of [
+      "owner@example.com",
+      "teacher@example.com",
+      "SECRET-REFRESH-TOKEN",
+      TOKEN,
+      "homework",
+      "lessons",
+      "session",
+      "password",
+    ])
+      assert.ok(!text.includes(leaked), `export leaked ${leaked}`);
+
+    const viaToken = await get({ Authorization: `Bearer ${TOKEN}` });
+    assert.equal(viaToken.status, 200);
+    assert.equal(viaToken.headers.get("cache-control"), "no-store");
+    assert.deepEqual(await viaToken.json(), body);
+
+    assert.equal((await get({ Cookie: teacher })).status, 403);
+    assert.equal(
+      (await get({ Cookie: teacher, Authorization: "Bearer wrong" })).status,
+      401,
+    );
+    assert.equal((await get()).status, 401);
+    assert.equal((await get({ Authorization: "Bearer wrong" })).status, 401);
+    assert.equal(
+      (await get({ Authorization: `Bearer ${TOKEN}x` })).status,
+      401,
+    );
+    assert.equal((await get({ Authorization: `Basic ${TOKEN}` })).status, 401);
+    // A valid owner session does not rescue a wrong bearer token.
+    assert.equal(
+      (await get({ Cookie: owner, Authorization: "Bearer wrong" })).status,
+      401,
+    );
+    assert.equal(
+      (
+        await fetch(f.config.origin + "/api/export/words", {
+          method: "POST",
+          headers: { Cookie: owner, Origin: f.config.origin },
+        })
+      ).status,
+      404,
+    );
+
+    assert.equal((await f.app.store.workspace()).revision, before);
+  } finally {
+    await f.close();
+  }
+});

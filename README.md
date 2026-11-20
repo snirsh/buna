@@ -52,6 +52,12 @@ Learning edits save after a short pause. The other person's browser checks for u
 
 Booking requests have stable IDs and retry recovery. Google does not provide an atomic transaction with our database or other calendar clients. Approved lessons may overlap other meetings. Availability warnings are advisory, and external calendar changes can introduce new conflicts.
 
+## Words export (read-only)
+
+`GET /api/export/words` returns the current word list for the buna-keeper sync bot: `revision`, `count`, and `words` (id, romanian, meaning, example, connection, source, reviewedByTeacher, stage, due, successes, acceptedAnswers). It never writes state or changes the revision, sends `Cache-Control: no-store`, and exposes nothing else (no teacher data, sessions, emails, or tokens).
+
+Access is limited to Snir's signed-in session or `Authorization: Bearer <token>`, where the token matches the server env var `BUNA_EXPORT_TOKEN`. If that variable is unset, token access is disabled. Teacher sessions get 403; anonymous requests and wrong tokens get 401. Generate a token with `openssl rand -hex 32`, set it only in the server environment, and never commit it.
+
 ## Verify
 
 ```sh
