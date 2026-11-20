@@ -8,6 +8,7 @@ import {
 } from "./practice";
 import type { Word, Rating } from "./model";
 import { RomanianSpeech } from "./RomanianSpeech";
+import { SwipeCard, usePracticeKeys } from "./practice-gestures";
 
 type Miss = { text: string; result: PracticeResult };
 type Done = {
@@ -76,6 +77,7 @@ export function WrittenRecall({
   again,
   onComplete,
   autoFocus = true,
+  formOpen = false,
 }: {
   word: Word;
   reverse: boolean;
@@ -83,6 +85,8 @@ export function WrittenRecall({
   onComplete: (rating: Rating) => void;
   /** Off when a round starts from the section picker, so focus stays there. */
   autoFocus?: boolean;
+  /** The word form is open: Esc and → belong to it, not to practice. */
+  formOpen?: boolean;
 }) {
   const [attempt, setAttempt] = useState<Attempt>({
     kind: "answering",
@@ -168,9 +172,35 @@ export function WrittenRecall({
   const done = attempt.kind === "done" ? attempt : null;
   const unchanged = !!miss && attempt.text.trim() === miss.text.trim();
 
+  function giveUp() {
+    if (attempt.kind !== "answering") return;
+    finish({ text: attempt.text, miss, result: null, overridden: false });
+  }
+  function next() {
+    // Ignore presses in the first 400ms, so a double Enter cannot skip a word.
+    if (!done || performance.now() - doneAt.current < 400) return;
+    onComplete(ratingFor(done, hintUsed));
+  }
+
+  usePracticeKeys(
+    {
+      mode: "type",
+      phase: done ? "feedback" : "answering",
+      formOpen,
+    },
+    (action) => {
+      if (action.kind === "show-answer") giveUp();
+      else if (action.kind === "next") next();
+    },
+  );
+
   return (
     <>
-      <div className="flashcard written-recall">
+      <SwipeCard
+        className="flashcard written-recall"
+        labels={done ? { left: "Next word" } : {}}
+        onSwipe={next}
+      >
         <p className="quiet">
           {reverse
             ? "How would you say this in Romanian?"
@@ -276,15 +306,9 @@ export function WrittenRecall({
               <button
                 className="text-link"
                 type="button"
+                aria-keyshortcuts="Escape"
                 disabled={attempt.kind === "checking"}
-                onClick={() =>
-                  finish({
-                    text: attempt.text,
-                    miss,
-                    result: null,
-                    overridden: false,
-                  })
-                }
+                onClick={giveUp}
               >
                 {miss ? "Show answer" : "I don’t know"}
               </button>
@@ -303,27 +327,40 @@ export function WrittenRecall({
             onOverride={() => setAttempt({ ...done, overridden: true })}
           />
         )}
-      </div>
+      </SwipeCard>
       {done ? (
         <div className="practice-next">
-          <p>{nextStep(done, ratingFor(done, hintUsed), hintUsed, again)}</p>
+          <div>
+            <p>{nextStep(done, ratingFor(done, hintUsed), hintUsed, again)}</p>
+            <p className="shortcut-hint">
+              <span className="hint-keys">
+                <kbd>Enter</kbd> or <kbd>→</kbd> next word
+              </span>
+              <span className="hint-touch">
+                Swipe the card left for the next word
+              </span>
+            </p>
+          </div>
           <button
             className="button button-primary"
             autoFocus
-            onClick={() => {
-              if (performance.now() - doneAt.current < 400) return;
-              onComplete(ratingFor(done, hintUsed));
-            }}
+            aria-keyshortcuts="ArrowRight"
+            onClick={next}
           >
             Next word
           </button>
         </div>
       ) : (
-        <p className="review-hint">
-          {miss
-            ? "Edit your answer and check again, or show the answer."
-            : "Type your answer, then press Enter or Check answer."}
-        </p>
+        <div className="review-hint">
+          <p>
+            {miss
+              ? "Edit your answer and check again, or show the answer."
+              : "Type your answer, then press Enter or Check answer."}
+          </p>
+          <p className="shortcut-hint hint-keys">
+            <kbd>Esc</kbd> {miss ? "shows the answer" : "if you don’t know"}
+          </p>
+        </div>
       )}
     </>
   );

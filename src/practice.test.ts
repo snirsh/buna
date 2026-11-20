@@ -21,6 +21,7 @@ test("going over a word early keeps its date when remembered, not when missed", 
   assert.equal(ratingReschedules(due, "easy", today), true);
 });
 import { UNSORTED, wordsInSection } from "./sections.ts";
+import { flipRatings } from "./practice-input.ts";
 
 test("written practice accepts English variants, Hebrew, and shared verb alternatives", () => {
   for (const [answer, expected, accepted] of [
@@ -355,4 +356,37 @@ test("going over a section anyway takes earliest due first, includes future word
     "nothing is due without includeNotDue",
   );
   assert.deepEqual(words, before);
+});
+
+test("a Flip round of Again, Almost and Got it matches the same typed ratings", () => {
+  const words = ["unu", "doi", "trei", "patru"].map((romanian) =>
+    createWord({ romanian, meaning: romanian, example: "", connection: "" }),
+  );
+  const grades = ["gotIt", "again", "almost", "gotIt", "again"] as const;
+  const ratings = ["easy", "forgot", "difficult", "easy", "forgot"] as const;
+  assert.deepEqual(
+    grades.map((grade) => flipRatings[grade]),
+    ratings,
+  );
+  let flipped = startPracticeSession(words, () => 0.999);
+  let typed = startPracticeSession(words, () => 0.999);
+  for (const [index, grade] of grades.entries()) {
+    flipped = advancePracticeSession(flipped, flipRatings[grade], () => 0);
+    typed = advancePracticeSession(typed, ratings[index]!, () => 0);
+  }
+  assert.deepEqual(flipped, typed);
+  assert.deepEqual(
+    flipped.items.map(
+      (item) => `${item.word.romanian}${item.again ? "*" : ""}`,
+    ),
+    ["unu", "doi", "trei", "patru", "doi*"],
+  );
+  assert.equal(flipped.index, 5);
+  assert.deepEqual(scorePracticeSession(flipped), scorePracticeSession(typed));
+  assert.deepEqual(scorePracticeSession(flipped), {
+    xp: 25,
+    streak: 0,
+    bestStreak: 1,
+    recovered: 0,
+  });
 });

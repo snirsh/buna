@@ -1004,11 +1004,11 @@
   }
   .review-toolbar {
     display: flex;
+    flex-wrap: wrap;
     justify-content: space-between;
     align-items: center;
-    gap: 15px;
-    padding: 20px 28px;
-    font-size: 12px;
+    gap: 12px 20px;
+    padding: 16px 24px;
   }
   .review-progress {
     height: 3px;
@@ -2087,12 +2087,7 @@
       grid-row: 1;
     }
     .review-toolbar {
-      padding: 18px;
-      flex-wrap: wrap;
-      gap: 12px;
-    }
-    .review-toolbar > .text-link {
-      font-size: 11px;
+      padding: 14px 20px;
     }
     .flashcard {
       padding: 32px 18px 20px;
@@ -2872,10 +2867,18 @@
     gap: 20px;
   }
 }
+.round-status {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
 .review-count {
   display: inline-flex;
   align-items: center;
   gap: 10px;
+  font-size: 15px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 .written-recall {
   animation: word-enter 320ms cubic-bezier(0.16, 1, 0.3, 1);
@@ -3284,18 +3287,10 @@
   flex-wrap: wrap;
 }
 .round-score {
-  gap: 10px 20px;
-  padding: 16px 24px;
-  border-bottom: 1px solid var(--line);
-  font-size: 14px;
-  font-variant-numeric: tabular-nums;
-}
-.round-goal {
-  margin-right: auto;
-  font-weight: 600;
-}
-.recall-streak {
+  gap: 2px 14px;
+  font-size: 13px;
   color: var(--muted);
+  font-variant-numeric: tabular-nums;
 }
 .streak-active {
   color: var(--green);
@@ -3330,19 +3325,12 @@
 .spoken-example .example-sentence {
   margin-bottom: 0;
 }
-@media (max-width: 540px) {
-  .round-score {
-    padding: 14px 20px;
-    gap: 8px 16px;
-  }
-  .round-goal {
-    flex-basis: 100%;
-  }
-}
-.written-recall .speech-actions {
+.written-recall .speech-actions,
+.flip-card .speech-actions {
   justify-content: center;
 }
-.written-recall .speech-availability {
+.written-recall .speech-availability,
+.flip-card .speech-availability {
   margin-inline: auto;
 }
 
@@ -3619,5 +3607,265 @@ textarea {
   .review-workspace .empty .button,
   .session-summary .button {
     min-height: 44px;
+  }
+}
+
+/* Practice shortcuts and swipes */
+kbd {
+  display: inline-block;
+  min-width: 1.6em;
+  padding: 0 5px;
+  border: 1px solid #cdd6db;
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  background: white;
+  color: var(--ink);
+  font:
+    600 11px/1.6 "Figtree",
+    sans-serif;
+  text-align: center;
+}
+.review-toolbar-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  font-size: 13px;
+}
+/* Type / Flip: an outlined pair on the white strip. The chosen mode takes the
+   inset grey and ink; the other stays muted on white (5.1:1). */
+.practice-mode {
+  flex-wrap: nowrap;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+}
+.practice-mode button {
+  min-width: 56px;
+  min-height: 34px;
+  padding: 0 14px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--muted);
+}
+.practice-mode button:hover {
+  background: #f5f6f7;
+  color: var(--ink);
+}
+.practice-mode button.selected {
+  background: #eef1f3;
+  border-color: transparent;
+  color: var(--ink);
+  font-weight: 600;
+}
+.shortcut-hint .hint-touch,
+.shortcut-hint.hint-touch {
+  display: none;
+}
+@media not ((hover: hover) and (pointer: fine)) {
+  .shortcut-hint .hint-keys,
+  .shortcut-hint.hint-keys {
+    display: none;
+  }
+  .shortcut-hint .hint-touch,
+  .shortcut-hint.hint-touch {
+    display: inline;
+  }
+}
+.practice-next .shortcut-hint {
+  display: block;
+  margin-top: 4px;
+  font-size: 13px;
+}
+.swipe-card {
+  position: relative;
+  touch-action: pan-y pinch-zoom;
+}
+.swipe-dragging {
+  user-select: none;
+  -webkit-user-select: none;
+}
+.swipe-badges {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.swipe-badge {
+  position: absolute;
+  top: 16px;
+  padding: 4px 12px;
+  border: 2px solid currentColor;
+  border-radius: 6px;
+  background: white;
+  font-size: 15px;
+  font-weight: 700;
+  opacity: 0;
+}
+/* Each badge sits on the trailing side, which stays on screen as the card moves. */
+.swipe-badge-left {
+  right: 16px;
+  color: #8a3b2c;
+  transform: rotate(8deg);
+}
+.swipe-badge-right {
+  left: 16px;
+  color: var(--green);
+  transform: rotate(-8deg);
+}
+/* A still card gets a level badge: the tilt only echoes the card's motion. */
+@media (prefers-reduced-motion: reduce) {
+  .swipe-badge {
+    transform: none;
+  }
+}
+.swipe-left .swipe-badge-left,
+.swipe-right .swipe-badge-right {
+  opacity: calc(0.25 + 0.75 * var(--swipe-strength, 0));
+}
+.swipe-left.swipe-locked .swipe-badge-left {
+  background: #8a3b2c;
+  color: white;
+  border-color: #8a3b2c;
+}
+.swipe-right.swipe-locked .swipe-badge-right {
+  background: var(--green);
+  color: white;
+  border-color: var(--green);
+}
+.swipe-left {
+  box-shadow: inset 6px 0 0
+    color-mix(
+      in srgb,
+      #8a3b2c calc(var(--swipe-strength, 0) * 100%),
+      transparent
+    );
+  background: color-mix(
+    in srgb,
+    #f8e9e5 calc(var(--swipe-strength, 0) * 100%),
+    white
+  );
+}
+.swipe-right {
+  box-shadow: inset -6px 0 0
+    color-mix(
+      in srgb,
+      var(--green) calc(var(--swipe-strength, 0) * 100%),
+      transparent
+    );
+  background: color-mix(
+    in srgb,
+    #e6f1ec calc(var(--swipe-strength, 0) * 100%),
+    white
+  );
+}
+/* The whole card is a tap target for the flip, so repeated taps must not
+   select its text or flash the tap highlight. */
+.flip-card {
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.flip-card .flip-toggle {
+  min-height: 44px;
+  margin-top: 16px;
+}
+.flip-answer {
+  margin-top: 8px;
+}
+.flip-answer .practice-answer-label {
+  font-size: 13px;
+}
+/* Grading, and the shortcuts for it, share one ground-toned band, like the
+   section band that heads the card. */
+.flip-grades {
+  padding: 20px 24px 18px;
+  background: #f5f6f7;
+}
+.flip-grades > p:first-child {
+  margin-bottom: 14px;
+  font-size: 13px;
+}
+.flip-grades .rating-buttons {
+  gap: 10px;
+}
+.flip-grades .rating-buttons button {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  min-height: 64px;
+  padding: 10px 8px;
+  border-radius: 8px;
+  color: var(--ink);
+  transition:
+    background-color 150ms ease-out,
+    border-color 150ms ease-out;
+}
+.flip-grades .rating-buttons button > span {
+  font-size: 15px;
+}
+/* Before the flip the grades stay readable (muted on near-white, 4.9:1)
+   instead of fading to 48%, so the choices to come stay legible. */
+.flip-grades .rating-buttons button:disabled,
+.flip-grades .rating-buttons button:disabled:hover {
+  background: #fafbfb;
+  border-color: var(--line);
+  color: var(--muted);
+  opacity: 1;
+  cursor: not-allowed;
+}
+.flip-grades .rating-buttons button:disabled kbd {
+  color: var(--muted);
+  border-color: var(--line);
+}
+.flip-grades .rating-buttons button > small {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+.flip-grades .review-hint {
+  margin: 14px auto 0;
+  font-size: 13px;
+}
+/* Body paragraphs cap their width; centre them inside a hint. */
+.review-hint > p {
+  margin-inline: auto;
+}
+.review-hint > .shortcut-hint {
+  margin-top: 4px;
+}
+/* Digit keys mean nothing without a keyboard. */
+@media not ((hover: hover) and (pointer: fine)) {
+  .grade-key {
+    display: none;
+  }
+}
+@media (max-width: 540px) {
+  .review-toolbar-actions {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .practice-mode button,
+  .review-toolbar-actions > .text-link {
+    min-height: 44px;
+  }
+  .practice-mode button {
+    padding-inline: 18px;
+  }
+  .flip-grades {
+    padding: 18px 20px 16px;
+  }
+  .flip-grades .rating-buttons {
+    gap: 8px;
+  }
+  .flip-grades .rating-buttons button {
+    width: auto;
+    padding: 10px 4px;
   }
 }

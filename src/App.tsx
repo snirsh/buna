@@ -7,6 +7,13 @@ import {
   type PracticeSession,
 } from "./practice";
 import { WrittenRecall } from "./WrittenRecall";
+import { FlashcardRecall } from "./FlashcardRecall";
+import {
+  flipRatings,
+  gradeLabels,
+  type FlipGrade,
+  type PracticeMode,
+} from "./practice-input";
 import {
   UNSORTED,
   bookletEnglish,
@@ -1078,6 +1085,7 @@ export default function App({
             }}
             onVocabulary={() => go("vocabulary")}
             onAdd={addWord}
+            formOpen={capture.kind !== "closed"}
           />
         )}
         {view === "homework" && (
@@ -1719,6 +1727,17 @@ function sessionSentence(outcomes: PracticeSession["outcomes"]) {
   return `You practiced ${total} ${total === 1 ? "word" : "words"}. ${list.charAt(0).toUpperCase()}${list.slice(1)}.`;
 }
 
+const practiceModeKey = "buna-practice-mode";
+function readPracticeMode(): PracticeMode {
+  try {
+    return window.localStorage.getItem(practiceModeKey) === "flip"
+      ? "flip"
+      : "type";
+  } catch {
+    return "type";
+  }
+}
+
 function Practice({
   words: allWords,
   sections,
@@ -1727,6 +1746,7 @@ function Practice({
   onRate,
   onVocabulary,
   onAdd,
+  formOpen,
 }: {
   words: Word[];
   sections: SectionSummary[];
@@ -1735,6 +1755,8 @@ function Practice({
   onRate: (word: Word, rating: Rating) => void;
   onVocabulary: () => void;
   onAdd: () => void;
+  /** The word form is open: practice shortcuts stay off. */
+  formOpen: boolean;
 }) {
   const words = wordsInSection(allWords, section);
   const dueIn = (scope: readonly Word[]) =>
@@ -1743,6 +1765,21 @@ function Practice({
     startPracticeSession(words, Math.random, { today: TODAY }),
   );
   const [reverse, setReverse] = useState(false);
+  const [mode, setMode] = useState<PracticeMode>(readPracticeMode);
+  // One polite status line for flips and grades. The counter makes a repeated
+  // message ("Flip the card first") a new text, so it is read again.
+  const [announcement, setAnnouncement] = useState({ text: "", count: 0 });
+  function announce(text: string) {
+    setAnnouncement(({ count }) => ({ text, count: count + 1 }));
+  }
+  function chooseMode(next: PracticeMode) {
+    setMode(next);
+    try {
+      window.localStorage.setItem(practiceModeKey, next);
+    } catch {
+      // Storage can be unavailable in private browsing; the choice still applies.
+    }
+  }
   // Each new round remounts the card; `fromPicker` keeps focus on the select.
   // `due` is the scope's due count when the round began, because ratings move
   // words to later dates while the round runs.
@@ -1781,8 +1818,20 @@ function Practice({
   function rate(rating: Rating) {
     if (!item) return;
     if (ratingReschedules(item.word, rating, TODAY)) onRate(item.word, rating);
-    setSession(advancePracticeSession(session, rating));
+    const next = advancePracticeSession(session, rating);
+    setSession(next);
     if (round.fromPicker) setRound({ ...round, fromPicker: false });
+    return next;
+  }
+  function grade(choice: FlipGrade) {
+    const next = rate(flipRatings[choice]);
+    if (!next) return;
+    const upcoming = next.items[next.index];
+    announce(
+      upcoming
+        ? `${gradeLabels[choice]}. Next: ${reverse ? upcoming.word.meaning : upcoming.word.romanian}, word ${next.index + 1} of ${next.items.length}`
+        : `${gradeLabels[choice]}. Round complete.`,
+    );
   }
   const finished = !item && index > 0;
   const nextReview =
@@ -1923,47 +1972,82 @@ function Practice({
             </div>
           ) : (
             <>
-              <div
-                className="round-score"
-                // Quiet while a round starts from the picker: its status
-                // already announces the round.
-                aria-live={round.fromPicker ? "off" : "polite"}
-                aria-atomic="true"
-              >
-                <span className="round-goal">
-                  {item.again
-                    ? "Bring the tricky words back"
-                    : `Practice ${roundSize} ${roundSize === 1 ? "word" : "words"}`}
-                </span>
-                <span>{score.xp} session XP</span>
-                <span
-                  className={
-                    score.streak >= 3
-                      ? "recall-streak streak-active"
-                      : "recall-streak"
-                  }
-                >
-                  {score.streak} in a row
-                </span>
-              </div>
               <div className="review-toolbar">
-                <span className="review-count">
-                  <span>
-                    Word {index + 1} of {items.length}
+                <div className="round-status">
+                  <span className="review-count">
+                    <span>
+                      Word {index + 1} of {items.length}
+                    </span>
+                    {item.again && (
+                      <span className="status status-yellow">
+                        One more look
+                      </span>
+                    )}
                   </span>
-                  {item.again && (
-                    <span className="status status-yellow">One more look</span>
-                  )}
-                </span>
-                <button
-                  className="text-link"
-                  onClick={() => {
-                    setReverse(!reverse);
-                  }}
-                >
-                  <Icon icon={ArrowDownUp} size={15} />
-                  {reverse ? "Meaning → Romanian" : "Romanian → meaning"}
-                </button>
+                  <div
+                    className="round-score"
+                    // Type mode: quiet while a round starts from the picker,
+                    // whose status already announces it. Flip mode announces
+                    // each grade in its own status line.
+                    aria-live={
+                      mode === "type"
+                        ? round.fromPicker
+                          ? "off"
+                          : "polite"
+                        : undefined
+                    }
+                    aria-atomic={mode === "type" ? true : undefined}
+                  >
+                    <span className="round-goal">
+                      {item.again
+                        ? "Bring the tricky words back"
+                        : `Practice ${roundSize} ${roundSize === 1 ? "word" : "words"}`}
+                    </span>
+                    <span>{score.xp} session XP</span>
+                    <span
+                      className={
+                        score.streak >= 3
+                          ? "recall-streak streak-active"
+                          : "recall-streak"
+                      }
+                    >
+                      {score.streak} in a row
+                    </span>
+                  </div>
+                </div>
+                <div className="review-toolbar-actions">
+                  <div
+                    className="segmented practice-mode"
+                    role="group"
+                    aria-label="Practice mode"
+                  >
+                    {(
+                      [
+                        ["type", "Type"],
+                        ["flip", "Flip"],
+                      ] as const
+                    ).map(([value, label]) => (
+                      <button
+                        key={value}
+                        type="button"
+                        className={mode === value ? "selected" : undefined}
+                        aria-pressed={mode === value}
+                        onClick={() => chooseMode(value)}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                  <button
+                    className="text-link"
+                    onClick={() => {
+                      setReverse(!reverse);
+                    }}
+                  >
+                    <Icon icon={ArrowDownUp} size={15} />
+                    {reverse ? "Meaning → Romanian" : "Romanian → meaning"}
+                  </button>
+                </div>
               </div>
               <div
                 className="review-progress"
@@ -1978,16 +2062,35 @@ function Practice({
                   style={{ transform: `scaleX(${reviewed / roundSize})` }}
                 />
               </div>
-              <WrittenRecall
-                key={`${round.id}-${index}-${reverse}`}
-                word={item.word}
-                reverse={reverse}
-                again={item.again}
-                onComplete={rate}
-                autoFocus={!round.fromPicker}
-              />
+              {mode === "flip" ? (
+                <>
+                  <FlashcardRecall
+                    key={`${round.id}-${index}-${reverse}-flip`}
+                    word={item.word}
+                    reverse={reverse}
+                    formOpen={formOpen}
+                    autoFocus={!round.fromPicker}
+                    onGrade={grade}
+                    announce={announce}
+                  />
+                </>
+              ) : (
+                <WrittenRecall
+                  key={`${round.id}-${index}-${reverse}`}
+                  word={item.word}
+                  reverse={reverse}
+                  again={item.again}
+                  onComplete={rate}
+                  autoFocus={!round.fromPicker}
+                  formOpen={formOpen}
+                />
+              )}
             </>
           )}
+          <p className="sr-only" role="status" data-practice-status>
+            {announcement.text}
+            {announcement.count % 2 ? "" : "\u00a0"}
+          </p>
         </section>
         <aside className="practice-aside">
           <span className="inset-icon">

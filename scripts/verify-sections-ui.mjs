@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdir, readdir, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
-import AxeBuilder from "@axe-core/playwright";
+import { axeGate } from "./axe-gate.mjs";
 import { chromium } from "playwright";
 
 // Run against a fresh `npm run preview:teacher`. Screenshots and the
@@ -90,50 +90,7 @@ async function settle() {
       ),
   );
 }
-/**
- * axe-core on the current screen at one width. Serious and critical
- * violations fail the check at the end of the run (after every screen has
- * been scanned, so one run lists them all); moderate and minor are reported.
- */
-const impacts = ["critical", "serious", "moderate", "minor"];
-const axeRows = [];
-const axeBlocking = [];
-async function axe(name, device) {
-  const { violations } = await new AxeBuilder({ page })
-    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
-    .analyze();
-  const counts = Object.fromEntries(impacts.map((impact) => [impact, 0]));
-  const rest = [];
-  for (const violation of violations) {
-    counts[violation.impact] += violation.nodes.length;
-    const where = violation.nodes
-      .map((node) => node.target.join(" "))
-      .join(", ");
-    if (violation.impact === "serious" || violation.impact === "critical")
-      axeBlocking.push(
-        `${name} ${device}: ${violation.id} (${violation.impact}) at ${where}`,
-      );
-    else rest.push(`${violation.id} (${violation.impact}) at ${where}`);
-  }
-  axeRows.push({ name, device, counts, rest });
-}
-let axePrinted = false;
-/** Prints the axe table; also called on failure so earlier scans still show. */
-function printAxe() {
-  if (axePrinted || !axeRows.length) return;
-  axePrinted = true;
-  const lines = ["axe (nodes by impact: critical/serious/moderate/minor):"];
-  for (const { name, device, counts, rest } of axeRows)
-    lines.push(
-      `  ${name} ${device}: ${impacts.map((impact) => counts[impact]).join("/")}` +
-        (rest.length ? ` — ${rest.join("; ")}` : ""),
-    );
-  console.log(lines.join("\n"));
-}
-function reportAxe() {
-  printAxe();
-  assert.deepEqual(axeBlocking, [], "no serious or critical axe violations");
-}
+const axe = axeGate();
 
 const captured = [];
 const targetRows = [];
@@ -188,7 +145,7 @@ async function capture(name, { scrollTop = true } = {}) {
     const path = new URL(`sections-${name}-${device}.jpg`, output).pathname;
     await page.screenshot({ path, fullPage: true, animations: "disabled" });
     captured.push(path);
-    await axe(name, device);
+    await axe.scan(page, name, device);
   }
   // Tablet width is checked for overflow only, without a screenshot.
   await page.setViewportSize({ width: 768, height: 1024 });
@@ -720,7 +677,7 @@ try {
   );
   await context.close();
   console.log(["Touch targets at 390px:", ...targetRows].join("\n"));
-  reportAxe();
+  axe.report();
 
   // A short recording: pick a section, then practice it.
   const videoDir = join(new URL(output).pathname, "recordings");
@@ -773,6 +730,6 @@ try {
     ].join("\n"),
   );
 } finally {
-  printAxe();
+  axe.print();
   await browser.close();
 }

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
-import AxeBuilder from "@axe-core/playwright";
+import { axeGate } from "./axe-gate.mjs";
 import { chromium } from "playwright";
 const origin = "http://localhost:3188";
 const output = new URL("../.impeccable/review/", import.meta.url);
@@ -97,7 +97,7 @@ async function capture(name) {
       fullPage: true,
       animations: "disabled",
     });
-    if (device === "desktop") await axe(name, "1280");
+    if (device === "desktop") await axe.scan(page, name, "1280");
   }
   // The phone capture keeps its 402px frame; accessibility is checked at 390.
   await page.setViewportSize({ width: 390, height: 844 });
@@ -107,45 +107,10 @@ async function capture(name) {
         requestAnimationFrame(() => requestAnimationFrame(resolve)),
       ),
   );
-  await axe(name, "390");
+  await axe.scan(page, name, "390");
   await page.setViewportSize({ width: 1280, height: 900 });
 }
-/**
- * axe-core on the current screen. Serious and critical violations fail the
- * run at the end, after every screen is scanned; the rest are reported.
- */
-const impacts = ["critical", "serious", "moderate", "minor"];
-const axeRows = [];
-const axeBlocking = [];
-async function axe(name, width) {
-  const { violations } = await new AxeBuilder({ page })
-    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
-    .analyze();
-  const counts = Object.fromEntries(impacts.map((impact) => [impact, 0]));
-  const rest = [];
-  for (const violation of violations) {
-    counts[violation.impact] += violation.nodes.length;
-    const where = violation.nodes
-      .map((node) => node.target.join(" "))
-      .join(", ");
-    if (violation.impact === "serious" || violation.impact === "critical")
-      axeBlocking.push(
-        `${name} ${width}: ${violation.id} (${violation.impact}) at ${where}`,
-      );
-    else rest.push(`${violation.id} (${violation.impact}) at ${where}`);
-  }
-  axeRows.push({ name, width, counts, rest });
-}
-function reportAxe() {
-  const lines = ["axe (nodes by impact: critical/serious/moderate/minor):"];
-  for (const { name, width, counts, rest } of axeRows)
-    lines.push(
-      `  ${name} ${width}: ${impacts.map((impact) => counts[impact]).join("/")}` +
-        (rest.length ? ` — ${rest.join("; ")}` : ""),
-    );
-  console.log(lines.join("\n"));
-  assert.deepEqual(axeBlocking, [], "no serious or critical axe violations");
-}
+const axe = axeGate();
 try {
   await page.goto(origin + "/preview/student");
   await page.getByRole("button", { name: "Sign out", exact: true }).waitFor();
@@ -419,7 +384,7 @@ try {
   await page.goto(origin + "/#/practice");
   await heading("a avea");
   assert.equal(await page.evaluate(() => window.__speechTest.current), null);
-  reportAxe();
+  axe.report();
   console.log(
     "Verified forgiving written practice: Hebrew, failed check retry without lost text, one more try before reveal, counted English typos, Romanian accent buttons and accent feedback, double Enter guard, override, hint scheduling, one loop-back pass for missed words, the session summary and persistence. Verified session XP, recovery rewards, stable retry progress, and Romanian speech availability, delayed voices, language, normal/slow playback, stop, errors, examples and reverse-mode concealment with a deterministic speech adapter. Actual audible synthesis was not tested. Captured desktop and phone. No external requests allowed.",
   );
