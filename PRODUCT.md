@@ -1,6 +1,6 @@
 # Bună product contract
 
-Bună is a private Romanian learning space for Snir and Teacher. The application now includes an authenticated Node server and PostgreSQL storage. Production hosting is live at https://buna-chi.vercel.app. On 2 November 2026, live Google Calendar consent and access were verified for the primary calendar and the configured vacations calendar, and seven lessons synced successfully. Google OAuth is published In production and post-publication owner reconnection is complete.
+Bună is a private Romanian learning space for Snir and Teacher. The application now includes an authenticated Node server and PostgreSQL storage. Production hosting is live at https://buna.snirsh.codes, the canonical address. https://buna-chi.vercel.app remains an alias. On 2 November 2026, live Google Calendar consent and access were verified for the primary calendar and the configured vacations calendar, and seven lessons synced successfully. Google OAuth is published In production and post-publication owner reconnection is complete.
 
 ## Learning
 

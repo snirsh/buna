@@ -16,6 +16,7 @@ import { authorizeSave, preserveSectionsInBody } from "./policy.ts";
 import { bearerMatches, exportWords } from "./export.ts";
 import { checkPracticeAnswer, practiceAliasesSchema } from "../src/practice.ts";
 export type Config = CalendarConfig & {
+  allowedOrigins: string[];
   databasePath: string;
   databaseUrl: string | null;
   vercel: boolean;
@@ -23,18 +24,10 @@ export type Config = CalendarConfig & {
   production: boolean;
   exportToken?: string | null;
 };
-export function configuration(env = process.env): Config {
-  const origin = z
-    .url()
-    .parse(
-      env.APP_ORIGIN ??
-        (env.VERCEL_PROJECT_PRODUCTION_URL
-          ? `https://${env.VERCEL_PROJECT_PRODUCTION_URL}`
-          : "http://127.0.0.1:3000"),
-    )
-    .replace(/\/$/, "");
-  const url = new URL(origin),
-    production = env.NODE_ENV === "production";
+function bareOrigin(value: string, name: string, production: boolean) {
+  if (!z.url().safeParse(value).success)
+    throw new Error(`${name} must be a valid URL.`);
+  const url = new URL(value);
   if (
     url.pathname !== "/" ||
     url.search ||
@@ -42,9 +35,33 @@ export function configuration(env = process.env): Config {
     url.username ||
     url.password
   )
-    throw new Error("APP_ORIGIN must be a bare origin.");
+    throw new Error(`${name} must be a bare origin.`);
   if (production && url.protocol !== "https:")
-    throw new Error("Production APP_ORIGIN must use HTTPS.");
+    throw new Error(`Production ${name} must use HTTPS.`);
+  return url.origin;
+}
+export function configuration(env = process.env): Config {
+  const production = env.NODE_ENV === "production",
+    origin = bareOrigin(
+      env.APP_ORIGIN ??
+        (env.VERCEL_PROJECT_PRODUCTION_URL
+          ? `https://${env.VERCEL_PROJECT_PRODUCTION_URL}`
+          : "http://127.0.0.1:3000"),
+      "APP_ORIGIN",
+      production,
+    ),
+    allowedOrigins = [
+      ...new Set([
+        origin,
+        ...(env.APP_ALLOWED_ORIGINS ?? "")
+          .split(",")
+          .map((entry) => entry.trim())
+          .filter(Boolean)
+          .map((entry) =>
+            bareOrigin(entry, "APP_ALLOWED_ORIGINS", production),
+          ),
+      ]),
+    ];
   const databaseUrl = env.DATABASE_URL ?? null;
   if ((production || env.VERCEL) && !databaseUrl)
     throw new Error(
@@ -52,6 +69,7 @@ export function configuration(env = process.env): Config {
     );
   return {
     origin,
+    allowedOrigins,
     ownerEmail: z
       .email()
       .parse(env.OWNER_EMAIL ?? "owner@example.com")
@@ -188,7 +206,7 @@ export async function createApplication(config: Config) {
       if (
         method !== "GET" &&
         method !== "HEAD" &&
-        request.headers.origin !== config.origin
+        !config.allowedOrigins.includes(request.headers.origin ?? "")
       )
         throw new ApiError(403, "This request did not originate from Bună.");
       if (url.pathname === "/api/health")

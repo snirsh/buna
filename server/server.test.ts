@@ -17,6 +17,7 @@ const workspaceSchema = z.object({ state: stateSchema, revision: z.number() });
 function settings(path: string): Config {
   return {
     origin: "http://127.0.0.1",
+    allowedOrigins: ["http://127.0.0.1"],
     ownerEmail: "owner@example.com",
     teacherEmail: "teacher@example.com",
     googleClientId: "",
@@ -40,6 +41,7 @@ async function fixture() {
   if (!address || typeof address === "string")
     throw new Error("No test server address");
   config.origin = `http://127.0.0.1:${address.port}`;
+  config.allowedOrigins = [config.origin];
   async function call(
     path: string,
     method = "GET",
@@ -130,6 +132,39 @@ test("the frontend sign-out action revokes the real session and clears its cooki
   }
 });
 
+test("mutations accept only the canonical origin and configured aliases", async () => {
+  const f = await fixture();
+  try {
+    f.config.allowedOrigins.push("https://buna-chi.vercel.app");
+    const login = (origin?: string) =>
+      fetch(f.config.origin + "/api/login", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(origin ? { Origin: origin } : {}),
+        },
+        body: JSON.stringify({
+          email: "owner@example.com",
+          password: "not-the-password",
+        }),
+      });
+    for (const origin of [f.config.origin, "https://buna-chi.vercel.app"])
+      assert.equal((await login(origin)).status, 401, origin);
+    for (const origin of [
+      "https://attacker.invalid",
+      "https://buna-git-x-snirsh.vercel.app",
+      undefined,
+    ]) {
+      const response = await login(origin);
+      assert.equal(response.status, 403, String(origin));
+      assert.deepEqual(await response.json(), {
+        error: "This request did not originate from Bună.",
+      });
+    }
+  } finally {
+    await f.close();
+  }
+});
 test("public privacy information is readable without exposing the workspace", async () => {
   const f = await fixture();
   try {

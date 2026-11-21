@@ -1,16 +1,19 @@
 # Connect Snir’s Google Calendar
 
-Production callback URI:
+Production callback URIs:
 
 ```
+https://buna.snirsh.codes/api/calendar/callback
 https://buna-chi.vercel.app/api/calendar/callback
 ```
+
+Bună sends `APP_ORIGIN` + `/api/calendar/callback` as the `redirect_uri`. Before you switch `APP_ORIGIN` to `https://buna.snirsh.codes`, add `https://buna.snirsh.codes/api/calendar/callback` as an authorized redirect URI on the web OAuth client, and add `snirsh.codes` as an authorized domain in Google Branding. Keep the `buna-chi.vercel.app` URI and domain until no deployment uses that origin. If you switch first, Google rejects consent with `redirect_uri_mismatch`.
 
 Snir authorizes his work calendar. Teacher separately authorizes availability access to set-in-vercel-env-TEACHER_EMAIL from Lessons in her own Bună account. She does not need work access.
 
 1. Open [Google Cloud credentials](https://console.cloud.google.com/apis/credentials). Select the project that will own Bună’s OAuth client.
 2. Enable Google Calendar API. Configure the OAuth consent screen for Snir’s work account. If work blocks the app, use the organization’s app approval process.
-3. Create an OAuth client of type **Web application** and add the exact callback URI above. A JavaScript origin is not required for this server OAuth flow.
+3. Create an OAuth client of type **Web application** and add the exact callback URIs above. A JavaScript origin is not required for this server OAuth flow.
 4. Put the client ID and secret in the ignored local `.env` as `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, or enter them directly in Bună’s Vercel production environment variables. Keep the secret out of chat and Git. The deployment operator can transfer local values to Vercel without printing them.
 5. Redeploy after configuring those values. Open Bună’s Settings as Snir, choose **Connect Google Calendar**, approve consent and sync the schedule.
 

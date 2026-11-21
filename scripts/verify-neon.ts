@@ -57,6 +57,7 @@ try {
   const address = running.server.address();
   assert.ok(address && typeof address !== "string");
   config.origin = `http://127.0.0.1:${address.port}`;
+  config.allowedOrigins = [config.origin];
   const call = (path: string, method = "GET", data?: unknown, cookie = "") =>
     fetch(config.origin + path, {
       method,

@@ -1,6 +1,6 @@
 # Deploy Bună on Vercel
 
-Source repository: https://github.com/snirsh/buna. It is private. The user selected their existing Vercel account for the frontend and API. Vercel authorization is complete. Production is live at https://buna-chi.vercel.app in Snir’s Hobby workspace. Neon resource `buna-db` uses the `free_v3` plan in Frankfurt and is connected only to production. GitHub pushes to `main` trigger deployment. Metadata is recorded in deployment.json; HTTP checks are in production-verification.json.
+Source repository: https://github.com/snirsh/buna. It is private. The user selected their existing Vercel account for the frontend and API. Vercel authorization is complete. Production is live in Snir’s Hobby workspace. The canonical address is https://buna.snirsh.codes, and https://buna-chi.vercel.app still serves the same deployment as an alias. Neon resource `buna-db` uses the `free_v3` plan in Frankfurt and is connected only to production. GitHub pushes to `main` trigger deployment. Metadata is recorded in deployment.json; HTTP checks are in production-verification.json.
 
 ## Architecture
 
@@ -22,11 +22,16 @@ References: [Vercel storage integrations](https://vercel.com/docs/marketplace-st
 | `OWNER_EMAIL` | `owner@example.com` |
 | `TEACHER_EMAIL` | `set-in-vercel-env-TEACHER_EMAIL` |
 | `TOKEN_ENCRYPTION_KEY` | 32 random bytes encoded as base64, held as a secret |
-| `APP_ORIGIN` | The verified canonical HTTPS production origin, once known |
+| `APP_ORIGIN` | The canonical HTTPS production origin, `https://buna.snirsh.codes` |
+| `APP_ALLOWED_ORIGINS` | Optional comma-separated extra origins allowed to send mutations, such as `https://buna-chi.vercel.app` |
 | `GOOGLE_CLIENT_ID` | Google web OAuth client, when registered |
 | `GOOGLE_CLIENT_SECRET` | Google web OAuth secret, when registered |
 
-The API can derive its canonical origin from Vercel's trusted `VERCEL_PROJECT_PRODUCTION_URL` before an explicit `APP_ORIGIN` is configured. It never trusts the request Host header or a preview deployment URL for account links. Production cookies are Secure and HttpOnly, and mutations require the canonical Origin.
+The API can derive its canonical origin from Vercel's trusted `VERCEL_PROJECT_PRODUCTION_URL` before an explicit `APP_ORIGIN` is configured. It never trusts the request Host header or a preview deployment URL for account links. Production cookies are Secure, HttpOnly and host-only, so each host keeps its own session.
+
+Every generated link uses `APP_ORIGIN`: claim and invitation links, lesson and review links, the Google Calendar `redirect_uri` and post-callback redirects. A mutation (any method other than GET or HEAD) needs an `Origin` header that exactly matches `APP_ORIGIN` or an entry in `APP_ALLOWED_ORIGINS`. Every other request is rejected with 403, including one with a missing Origin, an unknown host or a preview deployment URL. Each `APP_ALLOWED_ORIGINS` entry follows the `APP_ORIGIN` rules: a bare origin without path, query, fragment or credentials, using HTTPS in production. A wildcard or invalid entry stops the server at startup with an error that names the variable. The allow-list comes only from these two variables, never from the Host header, `X-Forwarded-Host` or `VERCEL_URL`.
+
+To move the canonical origin, first add the new callback URI in Google Cloud (see GOOGLE-SETUP.md). Then set `APP_ORIGIN=https://buna.snirsh.codes` and `APP_ALLOWED_ORIGINS=https://buna-chi.vercel.app`, and redeploy.
 
 5. Pull production variables into an ignored private environment file when running migration or account bootstrap from this Mac. Never replace the local `.env` accidentally or print database URLs and keys.
 6. Run `npm run verify`, commit the exact source, push it to GitHub, and deploy that source with `vercel --prod`. `vercel.json` runs verification before building the deployment. The lockfile must use public npm tarball URLs; `scripts/verify-registry.mjs` rejects private registry hosts. The first build exposed work mirror URLs and the corrected lockfile deployed successfully.
