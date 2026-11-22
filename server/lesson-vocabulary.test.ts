@@ -26,6 +26,7 @@ const input = lessonVocabularyInput.parse({
     {
       romanian: "Bună!",
       meaning: "Hello",
+      english: "Hello",
       example: "Bună!",
       tabId: "meeting-1",
       paragraph: 0,
@@ -33,6 +34,7 @@ const input = lessonVocabularyInput.parse({
     {
       romanian: "fată",
       meaning: "girl",
+      english: "girl; daughter",
       example: "Am o fată.",
       tabId: "meeting-1",
       paragraph: 1,
@@ -40,6 +42,7 @@ const input = lessonVocabularyInput.parse({
     {
       romanian: "față",
       meaning: "face",
+      english: "face",
       example: "Față.",
       tabId: "meeting-1",
       paragraph: 1,
@@ -52,6 +55,7 @@ test("meeting vocabulary sync adds missing words once and preserves personal edi
     ...createWord({
       romanian: "bună",
       meaning: "My translation",
+      english: "My translation",
       example: "My example",
       connection: "My memory",
     }),
@@ -84,6 +88,37 @@ test("meeting vocabulary sync adds missing words once and preserves personal edi
   assert.equal(replay.sources[0]?.wordId, personal.id);
 });
 
+test("synced words need an English meaning; new words carry it and matched words keep theirs", () => {
+  for (const english of [undefined, "", "ילדה"])
+    assert.equal(
+      lessonVocabularyInput.safeParse({
+        ...input,
+        words: [{ ...input.words[1], english }],
+      }).success,
+      false,
+      `english ${JSON.stringify(english)} is refused`,
+    );
+  const legacy = { ...studied("bună"), english: "" };
+  const result = mergeLessonVocabulary(
+    stateSchema.parse({
+      version: 1,
+      words: [legacy],
+      lessons: [],
+      homework: [],
+      reviewCount: 0,
+    }),
+    input,
+  );
+  assert.deepEqual(
+    result.state.words.map((word) => [word.romanian, word.english]),
+    [
+      ["bună", ""],
+      ["fată", "girl; daughter"],
+      ["față", "face"],
+    ],
+  );
+});
+
 test("vocabulary imports reject lesson plans, future meetings, and missing source paragraphs", () => {
   assert.equal(
     lessonVocabularyInput.safeParse({
@@ -110,7 +145,7 @@ test("vocabulary imports reject lesson plans, future meetings, and missing sourc
 
 function studied(romanian: string, overrides: Partial<Word> = {}): Word {
   return {
-    ...createWord({ romanian, meaning: romanian, example: "", connection: "" }),
+    ...createWord({ romanian, meaning: romanian, english: romanian, example: "", connection: "" }),
     source: "lesson",
     stage: "learning",
     successes: 2,

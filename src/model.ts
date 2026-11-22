@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { englishGlossSchema } from "./english.ts";
 
 export function todayInIsrael(now = new Date()): string {
   return new Intl.DateTimeFormat("en-CA", {
@@ -33,6 +34,8 @@ const wordSchema = z.object({
   id: wordId,
   romanian: z.string().trim().min(1),
   meaning: z.string().trim().min(1),
+  // Optional and additive: words saved before glosses existed parse to "".
+  english: z.string().trim().default(""),
   example: z.string(),
   connection: z.string().default(""),
   source: z.enum(["self", "lesson"]),
@@ -128,6 +131,7 @@ export const initialState: AppState = stateSchema.parse({
       id: "w1",
       romanian: "împreună",
       meaning: "together",
+      english: "together",
       example: "Învățăm împreună.",
       source: "lesson",
       reviewedByTeacher: true,
@@ -139,6 +143,7 @@ export const initialState: AppState = stateSchema.parse({
       id: "w2",
       romanian: "a învăța",
       meaning: "to learn",
+      english: "to learn",
       example: "Învăț limba română.",
       source: "lesson",
       reviewedByTeacher: true,
@@ -150,6 +155,7 @@ export const initialState: AppState = stateSchema.parse({
       id: "w3",
       romanian: "o întrebare",
       meaning: "a question",
+      english: "a question",
       example: "Am o întrebare.",
       source: "self",
       reviewedByTeacher: false,
@@ -161,6 +167,7 @@ export const initialState: AppState = stateSchema.parse({
       id: "w4",
       romanian: "mâine",
       meaning: "tomorrow",
+      english: "tomorrow",
       example: "Mâine avem o lecție.",
       source: "lesson",
       reviewedByTeacher: true,
@@ -172,6 +179,7 @@ export const initialState: AppState = stateSchema.parse({
       id: "w5",
       romanian: "uneori",
       meaning: "sometimes",
+      english: "sometimes",
       example: "",
       source: "self",
       reviewedByTeacher: false,
@@ -183,6 +191,7 @@ export const initialState: AppState = stateSchema.parse({
       id: "w6",
       romanian: "dimineață",
       meaning: "morning",
+      english: "morning",
       example: "",
       source: "lesson",
       reviewedByTeacher: true,
@@ -194,6 +203,7 @@ export const initialState: AppState = stateSchema.parse({
       id: "w7",
       romanian: "încet",
       meaning: "slowly",
+      english: "slowly",
       example: "Vorbesc încet.",
       source: "lesson",
       reviewedByTeacher: true,
@@ -205,6 +215,7 @@ export const initialState: AppState = stateSchema.parse({
       id: "w8",
       romanian: "astăzi",
       meaning: "today",
+      english: "today",
       example: "",
       source: "self",
       reviewedByTeacher: false,
@@ -374,14 +385,29 @@ export function rateWord(
   return { ...word, successes, stage, due: addDays(today, delay) };
 }
 
+/**
+ * Whether two versions of a word say the same thing: the text a teacher's
+ * check covers and a gloss is written for.
+ */
+export const sameWordText = (
+  a: Pick<Word, "romanian" | "meaning" | "english">,
+  b: Pick<Word, "romanian" | "meaning" | "english">,
+) =>
+  a.romanian === b.romanian &&
+  a.meaning === b.meaning &&
+  a.english === b.english;
+
+const newWordSchema = wordSchema.extend({ english: englishGlossSchema });
+
 export function createWord(fields: {
   romanian: string;
   meaning: string;
+  english: string;
   example: string;
   connection: string;
   section?: string | null;
 }): Word {
-  return wordSchema.parse({
+  return newWordSchema.parse({
     ...fields,
     id: crypto.randomUUID(),
     source: "self",

@@ -4,7 +4,7 @@ Bună is a private Romanian learning space for Snir and Teacher. The application
 
 ## Learning
 
-Words have a Romanian spelling, meaning, optional example, and optional personal connection. A connection captures the first image, person, memory or association that comes to mind. It is separate from the meaning and can be shown as a practice hint. Teacher meaning checks survive connection-only edits and are invalidated when Snir changes spelling or meaning.
+Words have a Romanian spelling, meaning, English meaning, optional example, and optional personal connection. The meaning can be Hebrew, as the booklet gives it; the English meaning is required for every new or re-worded word and is shown under a Hebrew meaning in the vocabulary. A connection captures the first image, person, memory or association that comes to mind. It is separate from the meaning and can be shown as a practice hint. Teacher meaning checks survive connection-only edits and are invalidated when Snir changes the spelling, the meaning or the English meaning.
 
 Snir drafts and submits homework. Teacher creates assignments and reviews submitted work. Both can record lesson notes and vocabulary. Practice progress belongs to Snir. The server enforces these roles. Changes persist in a shared database, and revision checks prevent silent overwrites.
 

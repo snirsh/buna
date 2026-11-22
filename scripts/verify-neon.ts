@@ -86,6 +86,7 @@ try {
   const word = createWord({
     romanian: "verificare",
     meaning: "verification",
+    english: "verification",
     connection: "a shared cloud test",
     example: "",
   });

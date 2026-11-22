@@ -311,7 +311,7 @@ try {
   assert.equal(loads.count, 2);
   await page.getByText("Practice 7 words", { exact: true }).waitFor();
   await page
-    .getByText("sentences for 11 of 12 words", { exact: false })
+    .getByText("sentences for 13 of 14 words", { exact: false })
     .first()
     .waitFor();
   const prompt = page.locator("#sentence-prompt");

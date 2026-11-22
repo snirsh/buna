@@ -33,6 +33,12 @@ import {
 import { RomanianSpeech } from "./RomanianSpeech";
 import { hebrewText } from "./hebrew";
 import {
+  englishGlossProblem,
+  englishLine,
+  glossProblemCopy,
+  type GlossProblem,
+} from "./english";
+import {
   Fragment,
   useEffect,
   useLayoutEffect,
@@ -79,6 +85,7 @@ import {
   formatTime,
   groupLessons,
   rateWord,
+  sameWordText,
   studyWeekDates,
   taskId,
   type AppState,
@@ -217,8 +224,8 @@ function Empty({
   );
 }
 
-/** `he` for a Hebrew section name, so it gets a Hebrew face and voice. */
-const sectionLang = (label: string) =>
+/** `he` for Hebrew text, so it gets a Hebrew face and voice. */
+const hebrewLang = (label: string) =>
   hebrewText.test(label) ? "he" : undefined;
 /**
  * Direction for a block holding a section name. `dir="auto"` on a parent
@@ -232,7 +239,7 @@ const sectionGloss = (label: string) =>
 /** A section name that keeps its own direction inside the LTR page. */
 function SectionName({ label }: { label: string }) {
   return (
-    <bdi dir="auto" lang={sectionLang(label)}>
+    <bdi dir="auto" lang={hebrewLang(label)}>
       {label}
     </bdi>
   );
@@ -268,7 +275,7 @@ function SectionTag({ label }: { label: string }) {
       <span
         className="word-section-name"
         dir={sectionDir(label)}
-        lang={sectionLang(label)}
+        lang={hebrewLang(label)}
       >
         {label}
       </span>
@@ -1159,6 +1166,10 @@ export default function App({
   );
 }
 
+type FormError =
+  | { field: "english"; problem: GlossProblem }
+  | { field: "form"; message: string };
+
 function CaptureForm({
   editing,
   words,
@@ -1180,18 +1191,32 @@ function CaptureForm({
   const [meaning, setMeaning] = useState(editing?.meaning ?? "");
   const [example, setExample] = useState(editing?.example ?? "");
   const [connection, setConnection] = useState(editing?.connection ?? "");
+  // null until typed: the field mirrors a meaning that is already English,
+  // including a stored gloss that is only a copy of the meaning.
+  const [englishDraft, setEnglishDraft] = useState<string | null>(
+    editing?.english && editing.english !== editing.meaning
+      ? editing.english
+      : null,
+  );
+  const english = englishDraft ?? (englishGlossProblem(meaning) ? "" : meaning);
   const [sectionText, setSectionText] = useState(
     (editing ? editing.section : defaultSection) ?? "",
   );
-  const [error, setError] = useState("");
+  const [error, setError] = useState<FormError | null>(null);
   const input = useRef<HTMLInputElement>(null);
+  const englishInput = useRef<HTMLInputElement>(null);
   useEffect(() => {
     input.current?.focus();
   }, []);
+  const englishProblem = englishGlossProblem(english);
+  const englishInvalid = error?.field === "english";
   function submit(event: FormEvent) {
     event.preventDefault();
     if (!romanian.trim() || !meaning.trim()) {
-      setError("Add both the Romanian word and its meaning.");
+      setError({
+        field: "form",
+        message: "Add both the Romanian word and its meaning.",
+      });
       return;
     }
     const duplicate = words.find(
@@ -1201,14 +1226,21 @@ function CaptureForm({
           romanian.trim().normalize("NFC").toLocaleLowerCase("ro"),
     );
     if (duplicate) {
-      setError(
-        `“${duplicate.romanian}” is already in your vocabulary. Open that entry to edit its meaning.`,
-      );
+      setError({
+        field: "form",
+        message: `“${duplicate.romanian}” is already in your vocabulary. Open that entry to edit its meaning.`,
+      });
+      return;
+    }
+    if (englishProblem) {
+      setError({ field: "english", problem: englishProblem });
+      englishInput.current?.focus();
       return;
     }
     const fields = {
       romanian: romanian.trim(),
       meaning: meaning.trim(),
+      english: english.trim(),
       example: example.trim(),
       connection: connection.trim(),
       section: normalizeSection(sectionText),
@@ -1220,9 +1252,7 @@ function CaptureForm({
             ...fields,
             reviewedByTeacher:
               role === "teacher" ||
-              (editing.reviewedByTeacher &&
-                editing.romanian === fields.romanian &&
-                editing.meaning === fields.meaning),
+              (editing.reviewedByTeacher && sameWordText(editing, fields)),
           }
         : { ...createWord(fields), reviewedByTeacher: role === "teacher" },
     );
@@ -1267,7 +1297,7 @@ function CaptureForm({
               value={romanian}
               onChange={(event) => {
                 setRomanian(event.target.value);
-                setError("");
+                setError(null);
               }}
               placeholder="e.g. împreună"
               required
@@ -1280,13 +1310,46 @@ function CaptureForm({
               value={meaning}
               onChange={(event) => {
                 setMeaning(event.target.value);
-                setError("");
+                setError(null);
               }}
               placeholder="e.g. together"
               required
               maxLength={300}
             />
           </label>
+        </div>
+        <div className="connection-field">
+          <label htmlFor="word-english">English meaning</label>
+          <input
+            ref={englishInput}
+            id="word-english"
+            lang="en"
+            dir="ltr"
+            value={english}
+            onChange={(event) => {
+              setEnglishDraft(event.target.value);
+              setError(null);
+            }}
+            placeholder="e.g. together"
+            autoCapitalize="none"
+            aria-required="true"
+            aria-invalid={englishInvalid || undefined}
+            aria-describedby={
+              englishInvalid ? "english-help word-form-error" : "english-help"
+            }
+            maxLength={300}
+          />
+          {/* The gloss error sits by its field: on a phone the form's own
+              error line is below the fold once focus moves up here. */}
+          {error?.field === "english" && (
+            <p id="word-form-error" className="form-error" role="alert">
+              {glossProblemCopy[error.problem]}
+            </p>
+          )}
+          <p id="english-help" className="field-hint">
+            Required. Filled in from the meaning when the meaning is already in
+            English.
+          </p>
         </div>
         <div className="connection-field">
           <label htmlFor="word-connection">Connection</label>
@@ -1313,7 +1376,7 @@ function CaptureForm({
               value={sectionText}
               onChange={(event) => setSectionText(event.target.value)}
               dir="auto"
-              lang={sectionLang(sectionText)}
+              lang={hebrewLang(sectionText)}
               placeholder="Choose a booklet section or type one"
               aria-describedby="section-help"
               autoComplete="off"
@@ -1347,9 +1410,9 @@ function CaptureForm({
             maxLength={500}
           />
         </details>
-        {error && (
-          <p className="form-error" role="alert">
-            {error}
+        {error?.field === "form" && (
+          <p id="word-form-error" className="form-error" role="alert">
+            {error.message}
           </p>
         )}
         <div className="form-actions">
@@ -1399,7 +1462,7 @@ function Vocabulary({
   const grouped = section === null && !search;
   const filtered = words.filter(
     (word) =>
-      `${word.romanian} ${word.meaning} ${word.connection}`
+      `${word.romanian} ${word.meaning} ${word.english} ${word.connection}`
         .toLocaleLowerCase()
         .includes(search) &&
       (filter === "due"
@@ -1416,98 +1479,108 @@ function Vocabulary({
       if (rows) rows.push(word);
       else groups.set(sectionOf(word), [word]);
     }
-  const row = (word: Word) => (
-    <div className="vocab-entry" key={word.id}>
-      <div className="vocab-row">
-        <button
-          className="word-title"
-          lang="ro"
-          aria-expanded={expanded === word.id}
-          onClick={() => setExpanded(expanded === word.id ? null : word.id)}
-        >
-          {word.romanian}
-          <span>
-            <Icon
-              icon={word.source === "lesson" ? GraduationCap : Pencil}
-              size={13}
-            />
-            {word.source === "lesson" ? "From a lesson" : "Added by you"}
-          </span>
-        </button>
-        <span className="word-meaning">
-          {word.meaning}
-          {!grouped && section === null && (
-            <SectionTag label={sectionOf(word)} />
-          )}
-        </span>
-        <span className="vocab-stage">
-          <Status
-            tone={
-              word.stage === "familiar"
-                ? "green"
-                : word.stage === "new"
-                  ? "yellow"
-                  : "blue"
-            }
+  const row = (word: Word) => {
+    const english = englishLine(word);
+    return (
+      <div className="vocab-entry" key={word.id}>
+        <div className="vocab-row">
+          <button
+            className="word-title"
+            lang="ro"
+            aria-expanded={expanded === word.id}
+            onClick={() => setExpanded(expanded === word.id ? null : word.id)}
           >
-            {word.stage === "familiar"
-              ? "Familiar"
-              : word.stage === "new"
-                ? "New word"
-                : "Learning"}
-          </Status>
-          <small>
-            {word.due <= TODAY
-              ? "Review today"
-              : `Review ${dateLabel(word.due)}`}
-          </small>
-        </span>
-        <button
-          className="icon-button"
-          aria-label={`Edit ${word.romanian}`}
-          onClick={() => onEdit(word)}
-        >
-          <Icon icon={Pencil} size={17} />
-        </button>
-      </div>
-      {expanded === word.id && (
-        <div className="word-detail">
-          <div>
-            <RomanianSpeech text={word.romanian} />
-            {word.connection && (
-              <div className="word-connection">
-                <span className="quiet">Your connection</span>
-                <p dir="auto">{word.connection}</p>
-              </div>
-            )}
-            <span className="quiet">Example or note</span>
-            <p lang="ro">
-              {word.example ||
-                "Add a sentence from your next lesson to remember this word in context."}
-            </p>
-          </div>
-          <div>
-            {word.reviewedByTeacher ? (
-              <span className="teacher-checked">
-                <Icon icon={CheckCheck} size={16} />
-                Meaning checked by Teacher
+            {word.romanian}
+            <span>
+              <Icon
+                icon={word.source === "lesson" ? GraduationCap : Pencil}
+                size={13}
+              />
+              {word.source === "lesson" ? "From a lesson" : "Added by you"}
+            </span>
+          </button>
+          <span className="word-meaning">
+            <bdi dir="auto" lang={hebrewLang(word.meaning)}>
+              {word.meaning}
+            </bdi>
+            {english && (
+              <span className="word-english" lang="en" dir="ltr">
+                {english}
               </span>
-            ) : role === "teacher" ? (
-              <Button
-                variant="secondary"
-                onClick={() => onConfirm(word)}
-                icon={Check}
-              >
-                Confirm meaning
-              </Button>
-            ) : (
-              <span className="quiet">Meaning awaits Teacher’s review.</span>
             )}
-          </div>
+            {!grouped && section === null && (
+              <SectionTag label={sectionOf(word)} />
+            )}
+          </span>
+          <span className="vocab-stage">
+            <Status
+              tone={
+                word.stage === "familiar"
+                  ? "green"
+                  : word.stage === "new"
+                    ? "yellow"
+                    : "blue"
+              }
+            >
+              {word.stage === "familiar"
+                ? "Familiar"
+                : word.stage === "new"
+                  ? "New word"
+                  : "Learning"}
+            </Status>
+            <small>
+              {word.due <= TODAY
+                ? "Review today"
+                : `Review ${dateLabel(word.due)}`}
+            </small>
+          </span>
+          <button
+            className="icon-button"
+            aria-label={`Edit ${word.romanian}`}
+            onClick={() => onEdit(word)}
+          >
+            <Icon icon={Pencil} size={17} />
+          </button>
         </div>
-      )}
-    </div>
-  );
+        {expanded === word.id && (
+          <div className="word-detail">
+            <div>
+              <RomanianSpeech text={word.romanian} />
+              {word.connection && (
+                <div className="word-connection">
+                  <span className="quiet">Your connection</span>
+                  <p dir="auto">{word.connection}</p>
+                </div>
+              )}
+              <span className="quiet">Example or note</span>
+              <p lang="ro">
+                {word.example ||
+                  "Add a sentence from your next lesson to remember this word in context."}
+              </p>
+            </div>
+            <div>
+              {word.reviewedByTeacher ? (
+                <span className="teacher-checked">
+                  <Icon icon={CheckCheck} size={16} />
+                  Meaning checked by Teacher
+                </span>
+              ) : role === "teacher" ? (
+                <Button
+                  variant="secondary"
+                  onClick={() => onConfirm(word)}
+                  icon={Check}
+                >
+                  Confirm meaning
+                </Button>
+              ) : (
+                <span className="quiet">Meaning awaits Teacher’s review.</span>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  };
   return (
     <>
       <Heading
@@ -1629,7 +1702,7 @@ function Vocabulary({
                         id={`vocab-group-${index}`}
                         className="section-name"
                         dir={sectionDir(group.label)}
-                        lang={sectionLang(group.label)}
+                        lang={hebrewLang(group.label)}
                       >
                         <SectionName label={group.label} />
                       </h2>

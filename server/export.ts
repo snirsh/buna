@@ -8,6 +8,7 @@ const exportedWordFields = [
   "id",
   "romanian",
   "meaning",
+  "english",
   "example",
   "connection",
   "source",

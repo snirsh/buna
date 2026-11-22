@@ -845,6 +845,12 @@
     font-size: 13px;
     margin-top: 15px;
   }
+  .connection-field > .form-error {
+    margin-top: 7px;
+  }
+  .connection-field > input[aria-invalid="true"] {
+    border-color: #a82f2f;
+  }
   .vocabulary-tools {
     display: flex;
     justify-content: space-between;
@@ -955,6 +961,13 @@
   .word-meaning {
     font-size: 15px;
     overflow-wrap: anywhere;
+  }
+  .word-english {
+    display: block;
+    margin-top: 3px;
+    font-size: 13px;
+    line-height: 1.4;
+    color: var(--muted);
   }
   .vocab-stage > small {
     display: block;
@@ -2070,6 +2083,9 @@
     .word-meaning {
       grid-column: 2;
       font-size: 13px;
+    }
+    .word-english {
+      font-size: 12px;
     }
     .vocab-stage {
       grid-row: 2;

@@ -6,6 +6,7 @@ import {
   type AppState,
   type Word,
 } from "../src/model.ts";
+import { englishGlossSchema } from "../src/english.ts";
 import { UNSORTED } from "../src/sections.ts";
 import { wordKey } from "../src/word-key.ts";
 
@@ -41,6 +42,7 @@ export const lessonVocabularyInput = z
         z.object({
           romanian: z.string().trim().min(1),
           meaning: z.string().trim().min(1),
+          english: englishGlossSchema,
           example: z.string(),
           acceptedAnswers: z
             .array(z.string().min(1).max(500))

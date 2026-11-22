@@ -26,6 +26,7 @@ test("legacy SQLite migration preserves accounts and learning and refuses to ove
   const word = createWord({
     romanian: "acasă",
     meaning: "home",
+    english: "home",
     example: "",
     connection: "family",
   });

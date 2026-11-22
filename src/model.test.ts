@@ -142,7 +142,11 @@ test("a saved word from before sections parses as Unsorted and round-trips uncha
     successes: 2,
   };
   const restored = stateSchema.parse({ ...initialState, words: [legacy] });
-  assert.deepEqual(restored.words[0], { ...legacy, section: null });
+  assert.deepEqual(restored.words[0], {
+    ...legacy,
+    english: "",
+    section: null,
+  });
   const again = stateSchema.parse(JSON.parse(JSON.stringify(restored)));
   assert.deepEqual(again, restored);
   const sectioned = stateSchema.parse({
@@ -162,6 +166,7 @@ test("a saved word from before sections parses as Unsorted and round-trips uncha
     createWord({
       romanian: "a",
       meaning: "b",
+      english: "b",
       example: "",
       connection: "",
       section: "Verbs",
@@ -170,10 +175,54 @@ test("a saved word from before sections parses as Unsorted and round-trips uncha
   );
 });
 
+test("a word saved before glosses parses with an empty English meaning", () => {
+  const legacy = {
+    id: "legacy-gloss",
+    romanian: "a alerga",
+    meaning: "לרוץ",
+    example: "",
+    connection: "",
+    source: "lesson",
+    reviewedByTeacher: true,
+    stage: "new",
+    due: "2026-11-20",
+    successes: 0,
+    section: null,
+  };
+  const restored = stateSchema.parse({ ...initialState, words: [legacy] });
+  assert.deepEqual(restored.words[0], { ...legacy, english: "" });
+  assert.deepEqual(
+    stateSchema.parse(JSON.parse(JSON.stringify(restored))),
+    restored,
+  );
+});
+
+test("createWord trims the English meaning and refuses a missing or Hebrew one", () => {
+  const fields = {
+    romanian: "a alerga",
+    meaning: "לרוץ",
+    example: "",
+    connection: "",
+  };
+  assert.equal(
+    createWord({ ...fields, english: "  to run " }).english,
+    "to run",
+  );
+  assert.throws(
+    () => createWord({ ...fields, english: "" }),
+    /Every word needs one/,
+  );
+  assert.throws(
+    () => createWord({ ...fields, english: "לרוץ" }),
+    /Hebrew letters/,
+  );
+});
+
 test("a personal connection survives saving and a practice rating", () => {
   const word = createWord({
     romanian: "împreună",
     meaning: "together",
+    english: "together",
     example: "Învățăm împreună.",
     connection: "Learning together with Teacher",
   });
@@ -259,6 +308,7 @@ test("calendar import replaces sample lessons once and preserves words, custom b
   const personalWord = createWord({
     romanian: "caiet",
     meaning: "notebook",
+    english: "notebook",
     connection: "A blue cover",
     example: "My saved example",
   });

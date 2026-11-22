@@ -275,6 +275,7 @@ test("real HTTP sessions, single-use invites, shared state, roles, conflicts and
     const word = createWord({
       romanian: "acasă",
       meaning: "home",
+      english: "home",
       example: "",
       connection: "my family",
     });
@@ -878,13 +879,16 @@ test("word sections survive saves from older clients, clear on explicit null, an
       .prepare("UPDATE workspace SET body=? WHERE id=1")
       .run(JSON.stringify({ ...initial.state, words: [legacyWord] }));
     const loaded = await read();
-    assert.deepEqual(loaded.state.words, [{ ...legacyWord, section: null }]);
+    assert.deepEqual(loaded.state.words, [
+      { ...legacyWord, english: "", section: null },
+    ]);
 
     const family = { ...loaded.state.words[0]!, section: "Family" };
     const verb = {
       ...createWord({
         romanian: "a avea",
         meaning: "to have",
+        english: "to have",
         example: "",
         connection: "",
       }),
@@ -961,10 +965,7 @@ test("word sections survive saves from older clients, clear on explicit null, an
     const filed = await read(teacher);
     assert.deepEqual(
       filed.state.words.map(({ section, ...word }) => [section, word]),
-      saved.state.words.map(({ section: _old, ...word }) => [
-        "Everyday",
-        word,
-      ]),
+      saved.state.words.map(({ section: _old, ...word }) => ["Everyday", word]),
     );
 
     // Import keeps existing words and carries sections on new ones.
@@ -972,6 +973,7 @@ test("word sections survive saves from older clients, clear on explicit null, an
       ...createWord({
         romanian: "frate",
         meaning: "brother",
+        english: "brother",
         example: "",
         connection: "",
       }),
@@ -994,6 +996,343 @@ test("word sections survive saves from older clients, clear on explicit null, an
         ["mamă", "Everyday"],
         ["a avea", "Everyday"],
         ["frate", "Family"],
+      ],
+    );
+  } finally {
+    await f.close();
+  }
+});
+
+test("a word needs an English meaning to be added or re-worded; untouched words without one never block a save", async () => {
+  const f = await fixture();
+  try {
+    const student = await f.claim("owner@example.com", "student");
+    const teacher = await f.claim("teacher@example.com", "teacher");
+    const read = async () =>
+      workspaceSchema.parse(
+        await (await f.call("/api/state", "GET", undefined, student)).json(),
+      );
+    const put = (words: unknown[], cookie = student, extra = {}) =>
+      read().then((saved) =>
+        f.call(
+          "/api/state",
+          "PUT",
+          {
+            state: { ...saved.state, ...extra, words },
+            revision: saved.revision,
+          },
+          cookie,
+        ),
+      );
+    const message = async (response: Response) =>
+      ((await response.json()) as { error: string }).error;
+    const initial = await read();
+    const legacy = {
+      id: "legacy-read",
+      romanian: "a citi",
+      meaning: "לקרוא",
+      example: "",
+      connection: "",
+      source: "lesson",
+      reviewedByTeacher: false,
+      stage: "learning",
+      due: "2026-11-02",
+      successes: 1,
+      section: null,
+    };
+    const run = {
+      ...createWord({
+        romanian: "a alerga",
+        meaning: "לרוץ",
+        english: "to run",
+        example: "",
+        connection: "",
+      }),
+      source: "lesson",
+    };
+    await f.app.store.db
+      .prepare("UPDATE workspace SET body=? WHERE id=1")
+      .run(JSON.stringify({ ...initial.state, words: [legacy, run] }));
+    const loaded = await read();
+    assert.deepEqual(
+      loaded.state.words.map((word) => word.english),
+      ["", "to run"],
+    );
+    const withoutEnglish = (words: readonly object[]) =>
+      words.map(({ english: _dropped, ...word }: { english?: string }) => word);
+
+    // New words: refused without a usable gloss, for either role, and nothing is saved.
+    const go = createWord({
+      romanian: "a merge",
+      meaning: "ללכת",
+      english: "to go",
+      example: "",
+      connection: "",
+    });
+    for (const [english, cookie, pattern] of [
+      [undefined, student, /“a merge” needs an English meaning\. Reload Bună/],
+      ["", teacher, /“a merge” needs an English meaning/],
+      ["ללכת", student, /“a merge” was not saved\. .*Hebrew letters/],
+      ["24", teacher, /at least one English letter/],
+    ] as const) {
+      const { english: _english, ...rest } = go;
+      const response = await put(
+        [
+          ...loaded.state.words,
+          english === undefined ? rest : { ...rest, english },
+        ],
+        cookie,
+      );
+      assert.equal(response.status, 400, `english ${english} is refused`);
+      assert.match(await message(response), pattern);
+    }
+    assert.deepEqual(await read(), loaded, "a refused save changes nothing");
+    assert.equal((await put([...loaded.state.words, go])).status, 200);
+    let saved = await read();
+    assert.deepEqual(
+      saved.state.words.map((word) => [word.romanian, word.english]),
+      [
+        ["a citi", ""],
+        ["a alerga", "to run"],
+        ["a merge", "to go"],
+      ],
+    );
+
+    // An old bundle drops `english`: a rating and a teacher's check keep the stored glosses.
+    assert.equal(
+      (
+        await put(
+          withoutEnglish(
+            saved.state.words.map((word) =>
+              word.id === run.id ? { ...word, successes: 4 } : word,
+            ),
+          ),
+        )
+      ).status,
+      200,
+    );
+    assert.equal(
+      (
+        await put(
+          withoutEnglish(
+            (await read()).state.words.map((word) => ({
+              ...word,
+              reviewedByTeacher: true,
+            })),
+          ),
+          teacher,
+        )
+      ).status,
+      200,
+    );
+    saved = await read();
+    assert.deepEqual(
+      saved.state.words.map((word) => [
+        word.english,
+        word.successes,
+        word.reviewedByTeacher,
+      ]),
+      [
+        ["", 1, true],
+        ["to run", 4, true],
+        ["to go", 0, true],
+      ],
+    );
+
+    // The word without a gloss does not block a rating, a lesson note or a new word.
+    const rated = await put(
+      saved.state.words.map((word) =>
+        word.id === legacy.id ? { ...word, successes: 2 } : word,
+      ),
+      student,
+      { reviewCount: saved.state.reviewCount + 1 },
+    );
+    assert.equal(rated.status, 200);
+    const lessons = (await read()).state.lessons.map((lesson, index) =>
+      index ? lesson : { ...lesson, notes: "Verbs of movement" },
+    );
+    assert.equal(
+      (await put((await read()).state.words, teacher, { lessons })).status,
+      200,
+    );
+    const walk = createWord({
+      romanian: "a se plimba",
+      meaning: "לטייל",
+      english: "to take a walk",
+      example: "",
+      connection: "",
+    });
+    assert.equal(
+      (await put([...(await read()).state.words, walk])).status,
+      200,
+    );
+    assert.equal(
+      (
+        await put(
+          (await read()).state.words.map((word) =>
+            word.id === legacy.id
+              ? { ...word, section: "Verbe", example: "Citesc o carte." }
+              : word,
+          ),
+        )
+      ).status,
+      200,
+      "a section or example edit on the word without a gloss is saved",
+    );
+
+    // A gloss never goes back to empty or Hebrew, and re-wording needs one.
+    saved = await read();
+    const edit = (id: string, change: object) =>
+      put(
+        saved.state.words.map((word) =>
+          word.id === id ? { ...word, ...change } : word,
+        ),
+      );
+    for (const [id, change, pattern] of [
+      [
+        run.id,
+        { english: "", reviewedByTeacher: false },
+        /“a alerga” needs an English meaning/,
+      ],
+      [run.id, { english: "לרוץ", reviewedByTeacher: false }, /Hebrew letters/],
+      [
+        legacy.id,
+        { meaning: "לקרוא ספר", reviewedByTeacher: false },
+        /“a citi” needs an English/,
+      ],
+      [
+        legacy.id,
+        { romanian: "a citi ceva", reviewedByTeacher: false },
+        /“a citi ceva” needs/,
+      ],
+    ] as const) {
+      const response = await edit(id, change);
+      assert.equal(response.status, 400, JSON.stringify(change));
+      assert.match(await message(response), pattern);
+    }
+    assert.deepEqual(await read(), saved);
+    assert.equal(
+      (
+        await edit(legacy.id, {
+          meaning: "לקרוא ספר",
+          english: "to read",
+          reviewedByTeacher: false,
+        })
+      ).status,
+      200,
+    );
+    assert.deepEqual(
+      (await read()).state.words.map((word) => [word.meaning, word.english]),
+      [
+        ["לקרוא ספר", "to read"],
+        ["לרוץ", "to run"],
+        ["ללכת", "to go"],
+        ["לטייל", "to take a walk"],
+      ],
+    );
+
+    // Teacher's check covers the English: a student's gloss edit clears it.
+    saved = await read();
+    assert.equal(
+      (await edit(run.id, { english: "to jog" })).status,
+      403,
+      "a student cannot keep the check on an edited gloss",
+    );
+    assert.equal(
+      (await edit(run.id, { english: "to jog", reviewedByTeacher: false }))
+        .status,
+      200,
+    );
+
+    // An old bundle re-words a glossed word: the stored gloss is not kept for new text.
+    saved = await read();
+    const reworded = await put(
+      withoutEnglish(
+        saved.state.words.map((word) =>
+          word.id === run.id
+            ? {
+                ...word,
+                romanian: "a fugi",
+                meaning: "לברוח",
+                reviewedByTeacher: false,
+              }
+            : word,
+        ),
+      ),
+    );
+    assert.equal(reworded.status, 400);
+    assert.match(
+      await message(reworded),
+      /“a fugi” needs an English meaning\. Reload Bună/,
+    );
+    assert.deepEqual(await read(), saved, "a refused re-word changes nothing");
+  } finally {
+    await f.close();
+  }
+});
+
+test("an import stops when a new word has no English meaning", async () => {
+  const f = await fixture();
+  try {
+    const owner = await f.claim("owner@example.com", "student");
+    const read = async () =>
+      workspaceSchema.parse(
+        await (await f.call("/api/state", "GET", undefined, owner)).json(),
+      );
+    const initial = await read();
+    const legacy = {
+      id: "legacy-read",
+      romanian: "a citi",
+      meaning: "לקרוא",
+      example: "",
+      connection: "",
+      source: "lesson",
+      reviewedByTeacher: false,
+      stage: "learning",
+      due: "2026-11-02",
+      successes: 1,
+    };
+    await f.app.store.db
+      .prepare("UPDATE workspace SET body=? WHERE id=1")
+      .run(JSON.stringify({ ...initial.state, words: [legacy] }));
+    const loaded = await read();
+    const fresh = createWord({
+      romanian: "a scrie",
+      meaning: "לכתוב",
+      english: "to write",
+      example: "",
+      connection: "",
+    });
+    const importing = (words: unknown[]) =>
+      f.call(
+        "/api/import",
+        "POST",
+        { state: { ...loaded.state, words }, revision: loaded.revision },
+        owner,
+      );
+    const { english: _dropped, ...unglossed } = fresh;
+    for (const [word, error] of [
+      [
+        unglossed,
+        'Import stopped. “a scrie” has no English meaning. Add an "english" value to each new word in the file.',
+      ],
+      [
+        { ...fresh, english: "לכתוב" },
+        "Import stopped. “a scrie” was not imported. The English meaning has Hebrew letters. Write it in English.",
+      ],
+    ] as const) {
+      const response = await importing([legacy, word]);
+      assert.equal(response.status, 400);
+      assert.equal(((await response.json()) as { error: string }).error, error);
+    }
+    assert.deepEqual(await read(), loaded, "nothing was imported");
+    // The stored word without a gloss is known, so the import ignores it.
+    assert.equal((await importing([legacy, fresh])).status, 200);
+    assert.deepEqual(
+      (await read()).state.words.map((word) => [word.romanian, word.english]),
+      [
+        ["a citi", ""],
+        ["a scrie", "to write"],
       ],
     );
   } finally {
@@ -2995,6 +3334,7 @@ test("written practice is private, checks Hebrew aliases without changing progre
     const word = createWord({
       romanian: "mamă",
       meaning: "mother",
+      english: "mother",
       example: "Mama mea.",
       connection: "A memory",
     });
@@ -3070,7 +3410,13 @@ test("sentence checks grade the blank with the Romanian matcher, and refuse stal
     const owner = await f.claim(f.config.ownerEmail, "student");
     const teacher = await f.claim(f.config.teacherEmail ?? "", "teacher");
     const word = (romanian: string, meaning: string) =>
-      createWord({ romanian, meaning, example: "", connection: "" });
+      createWord({
+        romanian,
+        meaning,
+        english: "gloss",
+        example: "",
+        connection: "",
+      });
     const mother = word("mamă", "mother"),
       white = word("alb / albă", "white"),
       eat = word("a mânca – mănânc", "to eat – I eat"),
@@ -3734,12 +4080,24 @@ test("words export is read-only, owner-or-token only, and allow-lists word field
     const word = createWord({
       romanian: "mulțumesc",
       meaning: "thank you",
+      english: "thank you",
       example: "Mulțumesc mult!",
       connection: "my grandmother",
     });
     const current = await f.app.store.workspace();
+    const { english: _none, ...legacy } = createWord({
+      romanian: "a citi",
+      meaning: "לקרוא",
+      english: "to read",
+      example: "",
+      connection: "",
+    });
     await f.app.store.save(
-      { ...current.state, words: [word], reviewCount: 3 },
+      stateSchema.parse({
+        ...current.state,
+        words: [word, legacy],
+        reviewCount: 3,
+      }),
       current.revision,
     );
     await f.app.store.setSecret(
@@ -3767,13 +4125,14 @@ test("words export is read-only, owner-or-token only, and allow-lists word field
     const text = await viaOwner.text();
     const body = JSON.parse(text);
     assert.deepEqual(Object.keys(body).sort(), ["count", "revision", "words"]);
-    assert.equal(body.count, 1);
+    assert.equal(body.count, 2);
     assert.equal(body.revision, before);
     assert.deepEqual(body.words, [
       {
         id: word.id,
         romanian: "mulțumesc",
         meaning: "thank you",
+        english: "thank you",
         example: "Mulțumesc mult!",
         connection: "my grandmother",
         source: "self",
@@ -3782,6 +4141,20 @@ test("words export is read-only, owner-or-token only, and allow-lists word field
         due: word.due,
         successes: 0,
         acceptedAnswers: ["thanks"],
+      },
+      {
+        id: legacy.id,
+        romanian: "a citi",
+        meaning: "לקרוא",
+        english: "",
+        example: "",
+        connection: "",
+        source: "self",
+        reviewedByTeacher: false,
+        stage: "new",
+        due: legacy.due,
+        successes: 0,
+        acceptedAnswers: [],
       },
     ]);
     for (const leaked of [

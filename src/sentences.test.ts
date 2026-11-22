@@ -98,7 +98,7 @@ const index = buildSentenceIndex([
 
 test("sentenceFor resolves a word by its key, and each homonym by its meaning", () => {
   const word = (romanian: string, meaning: string) =>
-    createWord({ romanian, meaning, connection: "", example: "" });
+    createWord({ romanian, meaning, english: "gloss", connection: "", example: "" });
   assert.equal(sentenceFor(index, word("Mamă", "mother"))?.blank, "mamă");
   assert.equal(sentenceFor(index, word("tată", "father")), null);
   assert.equal(sentenceFor(index, word("mama mea", "mother")), null);
@@ -188,7 +188,7 @@ test("a repeated key needs a distinct meaning on every entry", () => {
 test("a Sentence round holds only due words that have a sentence, ten at most", () => {
   const today = "2026-11-22";
   const word = (romanian: string, due: string) => ({
-    ...createWord({ romanian, meaning: "x", connection: "", example: "" }),
+    ...createWord({ romanian, meaning: "x", english: "x", connection: "", example: "" }),
     due,
   });
   const many = buildSentenceIndex(

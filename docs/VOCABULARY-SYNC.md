@@ -6,7 +6,7 @@ Read the document through the connected Google Drive tools when Snir asks for a 
 
 If the connector times out, the supported signed-in browser export can read each meeting tab as Markdown. Capture tab IDs from the visible navigation. If a native revision is unavailable, use `browser-export-sha256:<digest>` as an explicitly labelled content fingerprint in `revisionId`.
 
-Save a private input under `data/imports/` with the document ID, revision, retrieval time, meeting titles, dates, paragraphs, and curated words. Each word must name a meeting tab and paragraph. Add useful words, conjugated forms, and phrases from the actual notes. Normalize Romanian diacritics and obvious spelling errors. The initial sync uses English meanings, matching Snir's existing vocabulary. Examples may normalize the source sentence. Imported vocabulary is not marked as reviewed by Teacher.
+Save a private input under `data/imports/` with the document ID, revision, retrieval time, meeting titles, dates, paragraphs, and curated words. Each word must name a meeting tab and paragraph. Add useful words, conjugated forms, and phrases from the actual notes. Normalize Romanian diacritics and obvious spelling errors. Every word needs an `english` value: a short English gloss with at least one English letter and no Hebrew, in the format of the existing English meanings. `meaning` may stay Hebrew when that is how the notes give it. The preview refuses an input with a word that has no usable `english`. Examples may normalize the source sentence. Imported vocabulary is not marked as reviewed by Teacher.
 
 Preview the import before applying it:
 
@@ -21,7 +21,7 @@ node --env-file=.env.vercel.production scripts/backup.ts
 node --env-file=.env.vercel.production scripts/sync-lesson-vocabulary.ts data/imports/INPUT.json --apply
 ```
 
-The importer adds missing entries with the Lesson source. Matching entries keep their meanings, examples, personal connections, teacher review, and practice progress. A repeat import adds no duplicates. Romanian accents remain significant, so `fată` and `față` remain separate words. Existing words are never removed because a document changes.
+The importer adds missing entries with the Lesson source. Matching entries keep their meanings, English meanings, examples, personal connections, teacher review, and practice progress. A repeat import adds no duplicates. Romanian accents remain significant, so `fată` and `față` remain separate words. Existing words are never removed because a document changes.
 
 The workspace save and source record commit in one database transaction. The private source record is stored under `lesson-vocabulary-source:<documentId>` with the document revision, source paragraphs, and matching vocabulary IDs. Local source files and backups remain ignored by Git. Re-read the live workspace after importing and verify the old entries, lessons, and homework are intact.
 
@@ -73,6 +73,29 @@ node --env-file=.env.vercel.production scripts/assign-word-sections.ts data/impo
 
 The report lists `assigned`, `alreadySet`, `unsorted`, and `bySection` (the words this run files, per Hebrew heading). Only words whose section is empty change, and only their section. The second preview must report `assigned: 0`. Saves from a browser tab still running an older version keep stored sections, because the server copies a word's section when an incoming save omits the field. Deploy the code before applying sections.
 
+## English meanings
+
+Every word has an English meaning in `english`, next to its `meaning` (which stays Hebrew for most booklet words). A usable gloss has at least one English letter and no Hebrew letters. The server refuses a save that adds a word, or changes a word's Romanian, meaning or English, without one, and an import whose new words lack one. Words nobody touches are not judged, so words stored before the field existed never block a rating, a teacher's check or a lesson note. A browser tab still running an older version keeps stored English meanings, as it keeps sections, but cannot add or re-word a word until it reloads: a re-worded word loses its stored gloss and the save is refused. Changing a word's English meaning clears "Meaning checked by Teacher", as a Romanian or meaning change does.
+
+Words stored before 22 November 2026 get their English from the checked-in plan `vocabulary/english-glosses-2026-11-22.json`: one entry per word with `id`, `romanian`, `meaning` (byte for byte as exported at revision 630), `english` and `origin`. `app-meaning` copies an English meaning verbatim, `doc` is English the booklet gives itself, and `inferred` is translated from the booklet's Hebrew and needs Snir's review. This file is the one exception to keeping word lists out of the repository: the repository is private, and `npm test` checks the file on every build.
+
+Deploy the code first: the old code drops `english` on its next save. Apply the plan the same day. Until it runs, the word form asks for English on every save of a booklet word, even a section or example edit, although the server would accept it.
+
+Snir reviews the `inferred` entries in the plan file before the apply, and corrections go into the plan file, not the form. After the apply, the app does not show which glosses were inferred, a stored gloss is never replaced by a later apply, and the two words spelled `mai` cannot be saved from the form at all (the form refuses a duplicate spelling), so the plan is the only place to correct them.
+
+Back up, preview, and apply only after Snir says yes:
+
+```sh
+node --env-file=.env.vercel.production scripts/backup.ts
+node --env-file=.env.vercel.production scripts/backfill-english-glosses.ts vocabulary/english-glosses-2026-11-22.json
+node --env-file=.env.vercel.production scripts/backfill-english-glosses.ts vocabulary/english-glosses-2026-11-22.json --apply
+node --env-file=.env.vercel.production scripts/backfill-english-glosses.ts vocabulary/english-glosses-2026-11-22.json
+```
+
+A word gets its planned gloss only when its id, Romanian and meaning still match the plan exactly and it has no English yet. No other field and no other word changes, and a stored English meaning is never replaced. The report lists `planned`, `wouldSet` (or `set` when applied), `byOrigin`, `alreadySet`, `mismatched` (with `deleted`, `romanian-changed` or `meaning-changed`), `missingBefore`, `stillMissing` (words with no usable English after this run, by id and Romanian), `totalWords` and `revision`. The apply is one transaction; if a save lands in between it fails with 409 and writes nothing, so run it again. A word is `mismatched` when its Romanian or meaning changed after the export, even if it has English already. An apply exits 1 when `stillMissing` is not empty. The second preview must report `wouldSet: 0` and `stillMissing: []`. Then confirm `english` in `GET /api/export/words`. Words in `stillMissing` get their English in the word form.
+
+After a rollback to code from before English meanings, the first save strips `english` from every word. Restoring a backup taken before the apply also removes every gloss. In both cases, run the preview and the apply again once the current code is back; the apply is idempotent. It restores only the plan's text: a gloss corrected in the form goes back to the plan's version, and a word added after 22 November 2026 comes back in `stillMissing`. To keep those, take a backup with `scripts/backup.ts` as above before the rollback, and restore that backup once the current code is back.
+
 ## Accepted practice answers
 
 A curated word may include an `acceptedAnswers` array with Hebrew translations or English synonyms. The sync stores these alternatives privately with the word's current spelling and meaning. Edits to either value disable the old alternatives. Existing edited meanings are not overwritten during sync.
@@ -84,3 +107,5 @@ For existing words, `scripts/set-practice-answers.ts` accepts a private JSON map
 `npm run verify:sections` drives a fresh preview server through section browsing, search, Unsorted, a section-scoped practice round, keyboard selection and a section edit. Set `SECTIONS_OUTPUT` to write its screenshots and recording outside the repository.
 
 `npm run verify:shortcuts` drives a fresh preview server through Type-mode Esc and →, Flip mode with Space, Enter, 1 / 2 / 3 and the arrows, the ignore rules (answer field, section picker, open word form), and phone taps and swipes sent as CDP touch events, including short, edge-start, vertical and reduced-motion drags. It checks the status line and `/api/state`, runs axe on every captured Flip state at 1280 and 390 (failing on serious or critical violations), measures every practice-card button at 390 against the 44px target, and fails if a 24-move drag on a 4x-throttled CPU causes a long task or more than four React commits. It also prints cold-load FCP, LCP, CLS and blocking time for Type and Flip mode on a DevTools-throttled phone, without thresholds. Set `SHORTCUTS_OUTPUT` to write its screenshots and the `shortcuts-desktop.webm` and `swipes-phone.webm` recordings outside the repository. Synthetic touches do not prove iOS Safari's scroll and back-swipe behaviour; check on a real iPhone.
+
+`npm run verify:english` drives a fresh preview server through the English meanings: the English line under a Hebrew meaning (and none when it repeats the meaning or is missing), search by English, and the word form's keyboard path with the empty and Hebrew errors shown under the English field and on screen, a saved gloss in `/api/state`, English filled from an English meaning, and a copied gloss that follows an edited meaning. It runs axe at 1280 and 390, failing on serious or critical violations, and checks the English field is at least 44px tall at 390. Set `ENGLISH_OUTPUT` to write its screenshots outside the repository.

@@ -173,21 +173,34 @@ const practiceWords = [
   createWord({
     romanian,
     meaning,
+    english: meaning,
     connection,
     section,
     example: "Familia mea.",
   }),
 );
 // Self-added words that are not due yet, so today's round is unchanged:
-// three in booklet sections and two without a section (shown as Unsorted).
+// five in booklet sections and two without a section (shown as Unsorted).
+// verify-english-ui.mjs needs "a alerga" (a Hebrew meaning with an English
+// gloss) and "a citi" (saved before glosses existed, so it has none).
 const laterWords = [
-  ["luni", "Monday", "ימים, חודשים ושעות"],
-  ["ploaia", "the rain", "מזג האוויר ועונות השנה"],
-  ["bucătăria", "the kitchen", "הבית שלי: חדרים ורהיטים"],
-  ["uneori", "sometimes", null],
-  ["astăzi", "today", null],
-].map(([romanian, meaning, section]) => ({
-  ...createWord({ romanian, meaning, connection: "", example: "", section }),
+  ["luni", "Monday", "Monday", "ימים, חודשים ושעות"],
+  ["ploaia", "the rain", "the rain", "מזג האוויר ועונות השנה"],
+  ["bucătăria", "the kitchen", "the kitchen", "הבית שלי: חדרים ורהיטים"],
+  ["uneori", "sometimes", "sometimes", null],
+  ["astăzi", "today", "today", null],
+  ["a alerga", "לרוץ", "to run", "שגרה יומיומית ופעלים"],
+  ["a citi", "לקרוא", "", "שגרה יומיומית ופעלים"],
+].map(([romanian, meaning, english, section]) => ({
+  ...createWord({
+    romanian,
+    meaning,
+    english: english || "to read",
+    connection: "",
+    example: "",
+    section,
+  }),
+  english,
   due: addDays(jerusalemDate(), 3),
 }));
 await app.store.setSecret(

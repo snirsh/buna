@@ -12,7 +12,12 @@ import { Calendar, type CalendarConfig } from "./calendar.ts";
 import { cancelRequestSchema } from "../src/cancellations.ts";
 import { warningSchema } from "../src/proposals.ts";
 import { renderProposalEmail } from "./mail.ts";
-import { authorizeSave, preserveSectionsInBody } from "./policy.ts";
+import {
+  authorizeSave,
+  preserveStoredWordFieldsInBody,
+  requireEnglishGlosses,
+  requireEnglishOnImport,
+} from "./policy.ts";
 import { bearerMatches, exportWords } from "./export.ts";
 import { checkPracticeAnswer, practiceAliasesSchema } from "../src/practice.ts";
 import { checkSentenceAnswer, sentenceFor } from "../src/sentences.ts";
@@ -342,7 +347,7 @@ export async function createApplication(config: Config) {
           const raw = await body(request),
             current = await store.workspace(),
             input = saveSchema.parse(
-              preserveSectionsInBody(raw, current.state.words),
+              preserveStoredWordFieldsInBody(raw, current.state.words),
             );
           if (input.revision !== current.revision)
             throw new ApiError(
@@ -350,6 +355,7 @@ export async function createApplication(config: Config) {
               "The workspace changed. Your draft has not overwritten the newer version.",
             );
           authorizeSave(actor, current.state, input.state);
+          requireEnglishGlosses(current.state.words, input.state.words);
           return json(
             response,
             200,
@@ -361,10 +367,11 @@ export async function createApplication(config: Config) {
           const raw = await body(request),
             current = await store.workspace(),
             input = saveSchema.parse(
-              preserveSectionsInBody(raw, current.state.words),
+              preserveStoredWordFieldsInBody(raw, current.state.words),
             );
           if (input.revision !== current.revision)
             throw new ApiError(409, "Reload the workspace before importing.");
+          requireEnglishOnImport(current.state.words, input.state.words);
           const words = new Map(current.state.words.map((x) => [x.id, x])),
             homework = new Map(current.state.homework.map((x) => [x.id, x]));
           for (const word of input.state.words)
