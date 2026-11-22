@@ -3,7 +3,8 @@ import { todayInIsrael, type Rating, type Word } from "./model.ts";
 
 export const practiceResultSchema = z.object({
   verdict: z.enum(["correct", "close", "incorrect"]),
-  slip: z.enum(["spelling", "accents"]).nullable(),
+  /** `form`: another form of the word than the one a sentence needs. */
+  slip: z.enum(["spelling", "accents", "form"]).nullable(),
   expected: z.string(),
   match: z.string().nullable(),
 });
@@ -16,6 +17,8 @@ export const practiceAliasesSchema = z.record(
     answers: z.array(z.string().min(1).max(500)).max(50),
   }),
 );
+
+export { normalize as normalizeAnswer };
 
 function normalize(value: string) {
   return value

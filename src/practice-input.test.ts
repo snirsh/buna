@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  parsePracticeMode,
   practiceKeyAction,
   startsAtScreenEdge,
   swipeOutcome,
@@ -239,4 +240,43 @@ test("pointer-downs within 24px of either screen edge are left to the browser", 
   assert.equal(startsAtScreenEdge(195, 390), false);
   assert.equal(startsAtScreenEdge(366, 390), false);
   assert.equal(startsAtScreenEdge(367, 390), true);
+});
+
+test("a stored practice mode round-trips; anything unknown falls back to Type", () => {
+  for (const mode of ["type", "flip", "sentence"] as const)
+    assert.equal(parsePracticeMode(mode), mode);
+  for (const stored of [null, "", "cloze", "Sentence", "TYPE"])
+    assert.equal(parsePracticeMode(stored), "type", String(stored));
+});
+
+test("sentence mode answers keys exactly like type mode", () => {
+  const answer = { tag: "INPUT", id: "practice-answer" };
+  const targets = [
+    body,
+    answer,
+    { tag: "BUTTON" },
+    { tag: "A" },
+    { tag: "SELECT" },
+    { tag: "DIV", editable: true },
+    { tag: "DIV", inDialog: true },
+  ];
+  const values = ["Escape", "Enter", "ArrowRight", "ArrowLeft", " ", "1", "3"];
+  const extras = [
+    {},
+    { shiftKey: true },
+    { repeat: true },
+    { isComposing: true },
+  ];
+  for (const target of targets)
+    for (const value of values)
+      for (const extra of extras)
+        for (const phase of ["answering", "feedback"] as const)
+          for (const formOpen of [false, true]) {
+            const event = key(value, { target, ...extra });
+            assert.deepEqual(
+              practiceKeyAction(event, { mode: "sentence", phase, formOpen }),
+              practiceKeyAction(event, { mode: "type", phase, formOpen }),
+              `${value} on ${target.tag} in ${phase}`,
+            );
+          }
 });

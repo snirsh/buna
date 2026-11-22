@@ -22,7 +22,8 @@
     "verify:practice": "node scripts/verify-practice-ui.mjs",
     "verify:sections": "node scripts/verify-sections-ui.mjs",
     "verify:brand": "node scripts/verify-brand-ui.mjs",
-    "verify:shortcuts": "node scripts/verify-practice-shortcuts-ui.mjs"
+    "verify:shortcuts": "node scripts/verify-practice-shortcuts-ui.mjs",
+    "verify:sentences": "node scripts/verify-sentence-ui.mjs"
   },
   "dependencies": {
     "@electric-sql/pglite": "0.5.10",

@@ -8,12 +8,17 @@ import {
 } from "./practice";
 import { WrittenRecall } from "./WrittenRecall";
 import { FlashcardRecall } from "./FlashcardRecall";
+import { SentenceRecall } from "./SentenceRecall";
 import {
   flipRatings,
   gradeLabels,
+  parsePracticeMode,
+  practiceModes,
   type FlipGrade,
   type PracticeMode,
 } from "./practice-input";
+import { roundScope, sentenceFor, type SentenceIndex } from "./sentences";
+import { loadSentences, loadedSentences } from "./sentence-data";
 import {
   UNSORTED,
   bookletEnglish,
@@ -26,9 +31,11 @@ import {
   type SectionSummary,
 } from "./sections";
 import { RomanianSpeech } from "./RomanianSpeech";
+import { hebrewText } from "./hebrew";
 import {
   Fragment,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -81,7 +88,13 @@ import {
   type Word,
 } from "./model";
 
-import { request, workspaceSchema, type Session, type Workspace } from "./api";
+import {
+  ApiError,
+  request,
+  workspaceSchema,
+  type Session,
+  type Workspace,
+} from "./api";
 import { CancelLesson, CancellationHistory } from "./CancellationControls";
 import {
   ProposalComposer,
@@ -204,11 +217,6 @@ function Empty({
   );
 }
 
-/**
- * A name whose first strong letter is Hebrew, as `dir="auto"` would decide,
- * so "Verbs (פעלים)" stays an English, left-to-right name.
- */
-const hebrewText = /^[^\p{L}]*[֐-׿]/u;
 /** `he` for a Hebrew section name, so it gets a Hebrew face and voice. */
 const sectionLang = (label: string) =>
   hebrewText.test(label) ? "he" : undefined;
@@ -1730,13 +1738,17 @@ function sessionSentence(outcomes: PracticeSession["outcomes"]) {
 const practiceModeKey = "buna-practice-mode";
 function readPracticeMode(): PracticeMode {
   try {
-    return window.localStorage.getItem(practiceModeKey) === "flip"
-      ? "flip"
-      : "type";
+    return parsePracticeMode(window.localStorage.getItem(practiceModeKey));
   } catch {
     return "type";
   }
 }
+
+type SentenceData =
+  | { kind: "idle" }
+  | { kind: "loading" }
+  | { kind: "ready"; index: SentenceIndex }
+  | { kind: "failed"; message: string };
 
 function Practice({
   words: allWords,
@@ -1761,11 +1773,26 @@ function Practice({
   const words = wordsInSection(allWords, section);
   const dueIn = (scope: readonly Word[]) =>
     scope.filter((word) => word.due <= TODAY).length;
+  const [mode, setMode] = useState<PracticeMode>(readPracticeMode);
+  const [sentences, setSentences] = useState<SentenceData>(() => {
+    const index = loadedSentences();
+    return index ? { kind: "ready", index } : { kind: "idle" };
+  });
+  const sentenceIndex = sentences.kind === "ready" ? sentences.index : null;
+  /** The words a round can use; Sentence mode keeps those with a sentence. */
+  const inScope = (
+    list: readonly Word[],
+    inMode = mode,
+    index = sentenceIndex,
+  ): readonly Word[] => roundScope(list, inMode, index);
+  const scope = inScope(words);
+  /** Picker counts follow the round, but don't drop to 0 while sentences load. */
+  const countScope = (list: readonly Word[]) =>
+    sentenceIndex || mode !== "sentence" ? inScope(list) : list;
   const [session, setSession] = useState(() =>
-    startPracticeSession(words, Math.random, { today: TODAY }),
+    startPracticeSession(scope, Math.random, { today: TODAY }),
   );
   const [reverse, setReverse] = useState(false);
-  const [mode, setMode] = useState<PracticeMode>(readPracticeMode);
   // One polite status line for flips and grades. The counter makes a repeated
   // message ("Flip the card first") a new text, so it is read again.
   const [announcement, setAnnouncement] = useState({ text: "", count: 0 });
@@ -1779,7 +1806,42 @@ function Practice({
     } catch {
       // Storage can be unavailable in private browsing; the choice still applies.
     }
+    // Type and Flip share a round; Sentence has its own scope, so crossing
+    // into or out of it starts a new round. Answers given so far are saved.
+    if ((next === "sentence") === (mode === "sentence")) return;
+    if (next !== "sentence") startRound(words);
+    else if (sentenceIndex) startRound(inScope(words, next));
+    else openSentences();
   }
+  // The load resolves after renders that may have changed the section, so it
+  // reads the latest words and mode, as `usePracticeKeys` reads its handler.
+  const latest = useRef({ words, mode });
+  useLayoutEffect(() => {
+    latest.current = { words, mode };
+  });
+  function openSentences() {
+    setSentences({ kind: "loading" });
+    loadSentences().then(
+      (index) => {
+        setSentences({ kind: "ready", index });
+        const { words, mode } = latest.current;
+        if (mode === "sentence") startRound(inScope(words, mode, index));
+      },
+      (error: unknown) =>
+        setSentences({
+          kind: "failed",
+          message:
+            error instanceof ApiError
+              ? error.message
+              : "Check your connection and try again.",
+        }),
+    );
+  }
+  // A Sentence mode saved from an earlier visit loads its sentences on mount.
+  useEffect(() => {
+    if (latest.current.mode === "sentence" && !loadedSentences())
+      openSentences();
+  }, []);
   // Each new round remounts the card; `fromPicker` keeps focus on the select.
   // `due` is the scope's due count when the round began, because ratings move
   // words to later dates while the round runs.
@@ -1787,7 +1849,7 @@ function Practice({
     id: 0,
     includeNotDue: false,
     fromPicker: false,
-    due: dueIn(words),
+    due: dueIn(scope),
   }));
   function startRound(
     scope: readonly Word[],
@@ -1797,15 +1859,15 @@ function Practice({
     setSession(
       startPracticeSession(scope, Math.random, { includeNotDue, today: TODAY }),
     );
-    setRound({
-      id: round.id + 1,
+    setRound((current) => ({
+      id: current.id + 1,
       includeNotDue,
       fromPicker,
       due: dueIn(scope),
-    });
+    }));
   }
-  const dueCount = dueIn(words);
-  const nextDue = words.reduce<string | null>(
+  const dueCount = dueIn(scope);
+  const nextDue = scope.reduce<string | null>(
     (earliest, word) =>
       earliest === null || word.due < earliest ? word.due : earliest,
     null,
@@ -1834,31 +1896,57 @@ function Practice({
     );
   }
   const finished = !item && index > 0;
+  const sentence =
+    item && mode === "sentence" && sentenceIndex
+      ? sentenceFor(sentenceIndex, item.word)
+      : null;
   const nextReview =
     nextDue && nextDue > TODAY ? [`next review ${dateLabel(nextDue)}`] : [];
-  const roundStatus: { lead: string; detail?: readonly string[] } = finished
-    ? {
-        lead: "Round finished",
-        detail: [
-          dueCount
-            ? `${plural(dueCount, "due word", "due words")} still waiting in ${section === null ? "all sections" : "this section"}`
-            : "nothing left due today",
-        ],
-      }
-    : !items.length
-      ? words.length
-        ? { lead: "No words due today", detail: nextReview }
-        : { lead: "No words yet" }
-      : round.includeNotDue
+  const waitingSentences = mode === "sentence" && sentences.kind !== "ready";
+  const withoutSentence = dueIn(words) - dueCount;
+  const sentenceCount =
+    mode === "sentence" && sentenceIndex && scope.length < words.length
+      ? [
+          `sentences for ${count(scope.length)} of ${plural(words.length, "word", "words")}`,
+        ]
+      : [];
+  const roundStatus: { lead: string; detail?: readonly string[] } =
+    waitingSentences
+      ? {
+          lead:
+            sentences.kind === "failed"
+              ? "Sentences could not load"
+              : "Loading sentences",
+        }
+      : finished
         ? {
-            lead: `Going over ${count(roundSize)} of ${plural(words.length, "word", "words")}`,
-            detail: ["earliest due first"],
+            lead: "Round finished",
+            detail: [
+              dueCount
+                ? `${plural(dueCount, "due word", "due words")} still waiting in ${section === null ? "all sections" : "this section"}`
+                : "nothing left due today",
+            ],
           }
-        : {
-            lead: `${count(roundSize)} of ${plural(round.due, "due word", "due words")}`,
-          };
+        : !items.length
+          ? scope.length
+            ? {
+                lead: "No words due today",
+                detail: [...nextReview, ...sentenceCount],
+              }
+            : words.length && mode === "sentence"
+              ? { lead: "No sentences yet" }
+              : { lead: "No words yet" }
+          : round.includeNotDue
+            ? {
+                lead: `Going over ${count(roundSize)} of ${plural(scope.length, "word", "words")}`,
+                detail: ["earliest due first", ...sentenceCount],
+              }
+            : {
+                lead: `${count(roundSize)} of ${plural(round.due, "due word", "due words")}`,
+                detail: sentenceCount,
+              };
   const goOver = (label: string) => (
-    <Button onClick={() => startRound(words, true)} icon={ArrowRight}>
+    <Button onClick={() => startRound(scope, true)} icon={ArrowRight}>
       {label}
     </Button>
   );
@@ -1871,10 +1959,10 @@ function Practice({
         Your vocabulary
       </Button>
       {dueCount ? (
-        <Button onClick={() => startRound(words)} icon={ArrowRight}>
+        <Button onClick={() => startRound(scope)} icon={ArrowRight}>
           Review remaining words
         </Button>
-      ) : section !== null && words.length ? (
+      ) : section !== null && scope.length ? (
         // Only reached after a finished round: nothing is left due here.
         goOver("Go over this section again")
       ) : (
@@ -1883,6 +1971,15 @@ function Practice({
         </Button>
       )}
     </div>
+  );
+  const typeInstead = mode === "sentence" && (
+    <button
+      className="text-link practice-type-instead"
+      onClick={() => chooseMode("type")}
+    >
+      Practise in Type mode
+      <Icon icon={ArrowRight} size={15} />
+    </button>
   );
   return (
     <>
@@ -1900,32 +1997,93 @@ function Practice({
             label="Practising"
             sections={sections}
             value={section}
-            allText={`All sections (${count(dueIn(allWords))} due)`}
-            describe={(item) => `${count(item.due)} due`}
+            allText={`All sections (${count(dueIn(countScope(allWords)))} due)`}
+            describe={(item) =>
+              `${count(dueIn(countScope(wordsInSection(allWords, item.label))))} due`
+            }
             onChange={(next) => {
               onSection(next);
-              startRound(wordsInSection(allWords, next), false, true);
+              startRound(inScope(wordsInSection(allWords, next)), false, true);
             }}
             summary={<SummaryLine {...roundStatus} label={section} />}
             live
           />
-          {!item && index === 0 && section !== null && words.length ? (
+          {waitingSentences ? (
+            sentences.kind === "failed" ? (
+              <Empty
+                title="Sentences could not load."
+                action={
+                  <div className="button-row">
+                    <Button variant="secondary" onClick={openSentences}>
+                      Try again
+                    </Button>
+                    <Button
+                      onClick={() => chooseMode("type")}
+                      icon={ArrowRight}
+                    >
+                      Practise in Type mode
+                    </Button>
+                  </div>
+                }
+              >
+                {sentences.message}
+              </Empty>
+            ) : (
+              <div className="flashcard sentence-loading">
+                <p className="quiet" role="status">
+                  Loading sentences…
+                </p>
+                {typeInstead}
+              </div>
+            )
+          ) : mode === "sentence" && !scope.length && words.length ? (
             <Empty
-              icon={CalendarDays}
-              title="Nothing due in this section today."
+              title="No sentences here yet."
               action={
                 <div className="button-row">
                   <Button variant="secondary" onClick={onVocabulary}>
                     Your vocabulary
                   </Button>
-                  {goOver("Go over this section anyway")}
+                  <Button onClick={() => chooseMode("type")} icon={ArrowRight}>
+                    Practise in Type mode
+                  </Button>
                 </div>
               }
             >
-              {`${words.length === 1 ? "Its word waits" : `All ${count(words.length)} words wait`} for a later review date. You can still go over ${words.length === 1 ? "it" : "them"} now, earliest review date first.`}
+              {section === null
+                ? `None of your ${plural(words.length, "word", "words")} has a practice sentence yet. They stay due in Type and Flip.`
+                : words.length === 1
+                  ? "The word in this section has no practice sentence yet. It stays due in Type and Flip."
+                  : `None of the ${count(words.length)} words in this section has a practice sentence yet. They stay due in Type and Flip.`}
+            </Empty>
+          ) : !item && index === 0 && section !== null && scope.length ? (
+            <Empty
+              icon={CalendarDays}
+              title="Nothing due in this section today."
+              action={
+                <>
+                  <div className="button-row">
+                    <Button variant="secondary" onClick={onVocabulary}>
+                      Your vocabulary
+                    </Button>
+                    {goOver("Go over this section anyway")}
+                  </div>
+                  {typeInstead}
+                </>
+              }
+            >
+              {`${scope.length === 1 ? "Its word waits" : `All ${count(scope.length)} words wait`} for a later review date. You can still go over ${scope.length === 1 ? "it" : "them"} now, earliest review date first.`}
             </Empty>
           ) : !item && index === 0 ? (
-            <Empty title="You’re up to date." action={actions}>
+            <Empty
+              title="You’re up to date."
+              action={
+                <>
+                  {actions}
+                  {typeInstead}
+                </>
+              }
+            >
               New words appear here when you add them, and familiar words return
               on their review date.
             </Empty>
@@ -1968,7 +2126,14 @@ function Practice({
                   );
                 })}
               </ul>
+              {mode === "sentence" && withoutSentence > 0 && (
+                <p className="quiet">
+                  {plural(withoutSentence, "due word has", "due words have")} no
+                  sentence yet.
+                </p>
+              )}
               {actions}
+              {typeInstead}
             </div>
           ) : (
             <>
@@ -1990,13 +2155,13 @@ function Practice({
                     // whose status already announces it. Flip mode announces
                     // each grade in its own status line.
                     aria-live={
-                      mode === "type"
+                      mode !== "flip"
                         ? round.fromPicker
                           ? "off"
                           : "polite"
                         : undefined
                     }
-                    aria-atomic={mode === "type" ? true : undefined}
+                    aria-atomic={mode !== "flip" ? true : undefined}
                   >
                     <span className="round-goal">
                       {item.again
@@ -2021,12 +2186,7 @@ function Practice({
                     role="group"
                     aria-label="Practice mode"
                   >
-                    {(
-                      [
-                        ["type", "Type"],
-                        ["flip", "Flip"],
-                      ] as const
-                    ).map(([value, label]) => (
+                    {practiceModes.map(({ value, label }) => (
                       <button
                         key={value}
                         type="button"
@@ -2038,15 +2198,21 @@ function Practice({
                       </button>
                     ))}
                   </div>
-                  <button
-                    className="text-link"
-                    onClick={() => {
-                      setReverse(!reverse);
-                    }}
-                  >
-                    <Icon icon={ArrowDownUp} size={15} />
-                    {reverse ? "Meaning → Romanian" : "Romanian → meaning"}
-                  </button>
+                  {mode === "sentence" ? (
+                    <span className="quiet practice-direction-note">
+                      Answer in Romanian
+                    </span>
+                  ) : (
+                    <button
+                      className="text-link"
+                      onClick={() => {
+                        setReverse(!reverse);
+                      }}
+                    >
+                      <Icon icon={ArrowDownUp} size={15} />
+                      {reverse ? "Meaning → Romanian" : "Romanian → meaning"}
+                    </button>
+                  )}
                 </div>
               </div>
               <div
@@ -2062,7 +2228,17 @@ function Practice({
                   style={{ transform: `scaleX(${reviewed / roundSize})` }}
                 />
               </div>
-              {mode === "flip" ? (
+              {mode === "sentence" && sentence ? (
+                <SentenceRecall
+                  key={`${round.id}-${index}-sentence`}
+                  word={item.word}
+                  sentence={sentence}
+                  again={item.again}
+                  onComplete={rate}
+                  autoFocus={!round.fromPicker && !formOpen}
+                  formOpen={formOpen}
+                />
+              ) : mode === "flip" ? (
                 <>
                   <FlashcardRecall
                     key={`${round.id}-${index}-${reverse}-flip`}
@@ -2106,12 +2282,21 @@ function Practice({
             consecutive recalls. Missed words return once for another try. XP
             resets each round.
           </p>
-          <p>
-            Answers are checked against the saved meaning and accepted
-            alternatives. Small typos still count, and you get one more try
-            before the answer shows. If a valid phrasing is missed, you can mark
-            it correct.
-          </p>
+          {mode === "sentence" ? (
+            <p>
+              Type the missing Romanian word. An accent or spelling slip, or
+              another form of the word, counts as Almost, and you get one more
+              try before the sentence is shown. If your answer also fits, you
+              can mark it correct.
+            </p>
+          ) : (
+            <p>
+              Answers are checked against the saved meaning and accepted
+              alternatives. Small typos still count, and you get one more try
+              before the answer shows. If a valid phrasing is missed, you can
+              mark it correct.
+            </p>
+          )}
           <button className="text-link" onClick={onVocabulary}>
             Open your vocabulary
             <ArrowRight size={16} />

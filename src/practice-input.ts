@@ -1,7 +1,20 @@
 import type { Rating } from "./model.ts";
 
-/** Type: the typed recall checked by the server. Flip: self-graded cards. */
-export type PracticeMode = "type" | "flip";
+/**
+ * Type: the typed recall checked by the server. Flip: self-graded cards.
+ * Sentence: type the blanked word of a Romanian sentence, checked like Type.
+ */
+export const practiceModes = [
+  { value: "type", label: "Type" },
+  { value: "flip", label: "Flip" },
+  { value: "sentence", label: "Sentence" },
+] as const;
+export type PracticeMode = (typeof practiceModes)[number]["value"];
+
+/** A stored mode, or `type` for anything this version does not know. */
+export function parsePracticeMode(stored: string | null): PracticeMode {
+  return practiceModes.find((mode) => mode.value === stored)?.value ?? "type";
+}
 export type FlipGrade = "again" | "almost" | "gotIt";
 /** Flip: the card shows its front or its meaning. Type: answering or feedback. */
 export type PracticePhase = "front" | "back" | "answering" | "feedback";
@@ -88,7 +101,7 @@ export function practiceKeyAction(
   if (event.shiftKey && !/^\d$/.test(event.key)) return null;
   const tag = target?.tag.toLowerCase() ?? "";
   const typing = typingTags.has(tag) || !!target?.editable;
-  if (mode === "type") {
+  if (mode !== "flip") {
     if (event.key === "Escape")
       return phase === "answering" && target?.id === answerInputId
         ? { kind: "show-answer" }

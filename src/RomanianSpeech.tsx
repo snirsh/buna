@@ -16,7 +16,7 @@ export function RomanianSpeech({
   subject = "word",
 }: {
   text: string;
-  subject?: "word" | "example";
+  subject?: "word" | "example" | "sentence";
 }) {
   const [voiceState, setVoiceState] = useState<VoiceState>({ kind: "loading" });
   const [playback, setPlayback] = useState<Playback>("idle");

@@ -2965,7 +2965,8 @@
 .slip-compare > svg {
   color: var(--muted);
 }
-.slip-compare mark {
+.slip-compare mark,
+.sentence-filled mark {
   color: inherit;
   background: #fbf2d2;
   border-bottom: 2px solid var(--yellow);
@@ -3867,5 +3868,81 @@ kbd {
   .flip-grades .rating-buttons button {
     width: auto;
     padding: 10px 4px;
+  }
+}
+
+/* Sentence mode: the blank is a fixed width, so it never hints at the answer's
+   length. Its muted underline is 4.6:1 against the pale yellow and 5.1:1
+   against white, above the 3:1 a graphic needs. */
+.sentence-recall h2 {
+  max-width: 30ch;
+  margin: 28px auto 14px;
+  font-size: 25px;
+  letter-spacing: -0.025em;
+  line-height: 1.3;
+  white-space: pre-line;
+  text-wrap: balance;
+}
+.sentence-blank {
+  display: inline-block;
+  min-width: 3.5em;
+  height: 1.1em;
+  vertical-align: text-bottom;
+  background: #fbf2d2;
+  border-bottom: 2px solid var(--muted);
+  border-radius: 2px;
+}
+.sentence-gloss,
+.sentence-word {
+  margin: 0 auto 24px;
+  font-size: 15px;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.sentence-gloss .practice-answer-label {
+  margin-bottom: 2px;
+}
+.sentence-filled {
+  white-space: pre-line;
+}
+.sentence-filled mark {
+  font-weight: 600;
+}
+.sentence-recall .romanian-speech + .practice-answer-label,
+.sentence-recall .speech-availability + .practice-answer-label {
+  margin-top: 20px;
+}
+.sentence-word {
+  margin-bottom: 0;
+}
+/* Holds the direction link's box, so the mode switch stays put. */
+.practice-direction-note {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  min-width: 141px;
+  font-size: 12px;
+}
+.practice-type-instead {
+  margin-top: 18px;
+}
+/* Holds about the height of the round strip and card it turns into, so the
+   page below does not jump when the sentences arrive. */
+.sentence-loading {
+  display: grid;
+  place-items: center;
+  align-content: center;
+  min-height: 580px;
+}
+@media (max-width: 540px) {
+  .practice-direction-note,
+  .practice-type-instead {
+    min-height: 44px;
+  }
+  .practice-direction-note {
+    justify-content: flex-start;
+  }
+  .sentence-loading {
+    min-height: 680px;
   }
 }

@@ -13,6 +13,7 @@ const origin = `http://localhost:${port}`;
 const directory = await mkdtemp(join(tmpdir(), "buna-teacher-preview-"));
 const config = {
   origin,
+  allowedOrigins: [origin],
   port,
   production: false,
   vercel: false,
@@ -156,6 +157,9 @@ const student = await app.store.claim(
 const studentSession = await app.store.session(student);
 const current = await app.store.workspace();
 // verify-practice-ui.mjs depends on these seven due words and their order.
+// verify-sentence-ui.mjs needs server/practice-sentences.json to hold a
+// sentence for each of them and for luni, ploaia, bucătăria and uneori below;
+// astăzi is the one word without a sentence.
 const practiceWords = [
   // Sections are subject headings of the doc tab "חוברת מתכללת".
   ["mamă", "mother", "family breakfast", "תיאור אנשים ומקומות"],

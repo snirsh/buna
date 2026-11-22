@@ -15,6 +15,8 @@ import { renderProposalEmail } from "./mail.ts";
 import { authorizeSave, preserveSectionsInBody } from "./policy.ts";
 import { bearerMatches, exportWords } from "./export.ts";
 import { checkPracticeAnswer, practiceAliasesSchema } from "../src/practice.ts";
+import { checkSentenceAnswer, sentenceFor } from "../src/sentences.ts";
+import { sentenceIndex, sentencesBody } from "./sentences.ts";
 export type Config = CalendarConfig & {
   allowedOrigins: string[];
   databasePath: string;
@@ -266,7 +268,7 @@ export async function createApplication(config: Config) {
           const input = z
             .object({
               wordId: z.string().min(1),
-              direction: z.enum(["meaning", "romanian"]),
+              direction: z.enum(["meaning", "romanian", "sentence"]),
               prompt: z.string(),
               answer: z.string().trim().min(1).max(500),
             })
@@ -279,6 +281,19 @@ export async function createApplication(config: Config) {
               404,
               "This word was removed. Reload your vocabulary.",
             );
+          if (input.direction === "sentence") {
+            const sentence = sentenceFor(sentenceIndex, word);
+            if (sentence?.ro !== input.prompt)
+              throw new ApiError(
+                409,
+                "This sentence changed. Reload practice before checking it.",
+              );
+            return json(
+              response,
+              200,
+              checkSentenceAnswer(input.answer, sentence, word.romanian),
+            );
+          }
           const reverse = input.direction === "romanian";
           if (input.prompt !== (reverse ? word.meaning : word.romanian))
             throw new ApiError(
@@ -305,6 +320,13 @@ export async function createApplication(config: Config) {
                   : [],
             }),
           );
+        }
+        if (url.pathname === "/api/practice/sentences" && method === "GET") {
+          owner(actor);
+          response.writeHead(200, {
+            "Content-Type": "application/json; charset=utf-8",
+          });
+          return response.end(sentencesBody);
         }
         if (url.pathname === "/api/logout" && method === "POST") {
           await store.logout(token);

@@ -13,6 +13,9 @@ import { stateSchema, createWord } from "../src/model.ts";
 import { cancellationSchema } from "../src/cancellations.ts";
 import { proposalSchema } from "../src/proposals.ts";
 import { signOut } from "../src/api.ts";
+import { practiceResultSchema } from "../src/practice.ts";
+import { sentenceFileSchema, sentenceFor } from "../src/sentences.ts";
+import { sentenceIndex } from "./sentences.ts";
 const workspaceSchema = z.object({ state: stateSchema, revision: z.number() });
 function settings(path: string): Config {
   return {
@@ -3056,6 +3059,168 @@ test("written practice is private, checks Hebrew aliases without changing progre
       expected: "parent",
       match: null,
     });
+  } finally {
+    await f.close();
+  }
+});
+
+test("sentence checks grade the blank with the Romanian matcher, and refuse stale prompts", async () => {
+  const f = await fixture();
+  try {
+    const owner = await f.claim(f.config.ownerEmail, "student");
+    const teacher = await f.claim(f.config.teacherEmail ?? "", "teacher");
+    const word = (romanian: string, meaning: string) =>
+      createWord({ romanian, meaning, example: "", connection: "" });
+    const mother = word("mamă", "mother"),
+      white = word("alb / albă", "white"),
+      eat = word("a mânca – mănânc", "to eat – I eat"),
+      more = word("mai", "more; still"),
+      may = word("mai", "מאי"),
+      none = word("masă", "table"),
+      she = word("el / ea", "he / she"),
+      small = word("mare / mic", "big / small"),
+      today = word("azi / astăzi", "today");
+    const current = await f.app.store.workspace();
+    await f.app.store.save(
+      {
+        ...current.state,
+        words: [mother, white, eat, more, may, none, she, small, today],
+      },
+      current.revision,
+    );
+    const prompt = (target: typeof mother) => {
+      const sentence = sentenceFor(sentenceIndex, target);
+      assert.ok(sentence, `${target.romanian} has a checked-in sentence`);
+      return sentence;
+    };
+    const check = async (
+      target: typeof mother,
+      answer: string,
+      ro = prompt(target).ro,
+      cookie = owner,
+    ) =>
+      f.call(
+        "/api/practice/check",
+        "POST",
+        { wordId: target.id, direction: "sentence", prompt: ro, answer },
+        cookie,
+      );
+    const result = async (target: typeof mother, answer: string) => {
+      const response = await check(target, answer);
+      assert.equal(response.status, 200, answer);
+      return practiceResultSchema.parse(await response.json());
+    };
+    const blank = prompt(mother).blank;
+    assert.equal((await check(mother, blank, undefined, "")).status, 401);
+    assert.equal((await check(mother, blank, undefined, teacher)).status, 403);
+    assert.deepEqual(await result(mother, blank), {
+      verdict: "correct",
+      slip: null,
+      expected: blank,
+      match: null,
+    });
+    assert.deepEqual(await result(mother, "mama"), {
+      verdict: "close",
+      slip: "accents",
+      expected: blank,
+      match: "mamă",
+    });
+    assert.equal((await result(mother, "tată")).verdict, "incorrect");
+    const eaten = prompt(eat).blank;
+    assert.equal(eaten, "mănânc");
+    assert.deepEqual(await result(eat, "mănânk"), {
+      verdict: "close",
+      slip: "spelling",
+      expected: "mănânc",
+      match: "mănânc",
+    });
+    assert.equal(
+      (await result(eat, "a mânca – mănânc")).verdict,
+      "correct",
+      "the full entry is accepted",
+    );
+    const otherForm = async (
+      target: typeof mother,
+      answer: string,
+      fitted: string,
+    ) => {
+      assert.equal(prompt(target).blank.toLocaleLowerCase("ro"), fitted);
+      assert.deepEqual(
+        await result(target, answer),
+        {
+          verdict: "close",
+          slip: "form",
+          expected: prompt(target).blank,
+          match: fitted,
+        },
+        `${answer} is another form of ${target.romanian}, not the one that fits`,
+      );
+    };
+    await otherForm(white, "alb", "albă");
+    await otherForm(she, "el", "ea");
+    await otherForm(small, "mare", "mic");
+    assert.equal(prompt(today).blank, "Astăzi");
+    assert.equal(
+      (await result(today, "azi")).verdict,
+      "correct",
+      "a form the sentence lists as also fitting is correct",
+    );
+    assert.equal(
+      (await result(small, "mare / mic")).verdict,
+      "correct",
+      "the full slash entry is accepted",
+    );
+    assert.equal((await check(mother, blank, "Ea este {mamă}.")).status, 409);
+    const missing = await check(none, "masă", "Este o {masă} mare.");
+    assert.equal(missing.status, 409);
+    assert.match((await missing.json()).error, /sentence changed/);
+    assert.equal(
+      (
+        await f.call(
+          "/api/practice/check",
+          "POST",
+          {
+            wordId: "no-such-word",
+            direction: "sentence",
+            prompt: prompt(mother).ro,
+            answer: blank,
+          },
+          owner,
+        )
+      ).status,
+      404,
+    );
+    assert.notEqual(prompt(more).ro, prompt(may).ro);
+    assert.equal((await result(more, prompt(more).blank)).verdict, "correct");
+    assert.equal((await result(may, prompt(may).blank)).verdict, "correct");
+    assert.equal((await check(more, "mai", prompt(may).ro)).status, 409);
+    assert.equal((await check(may, "mai", prompt(more).ro)).status, 409);
+  } finally {
+    await f.close();
+  }
+});
+
+test("only the owner can load the practice sentences", async () => {
+  const f = await fixture();
+  try {
+    const owner = await f.claim(f.config.ownerEmail, "student");
+    const teacher = await f.claim(f.config.teacherEmail ?? "", "teacher");
+    assert.equal((await f.call("/api/practice/sentences")).status, 401);
+    assert.equal(
+      (await f.call("/api/practice/sentences", "GET", undefined, teacher))
+        .status,
+      403,
+    );
+    const response = await f.call(
+      "/api/practice/sentences",
+      "GET",
+      undefined,
+      owner,
+    );
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("cache-control"), "no-store");
+    const entries = sentenceFileSchema.parse(await response.json());
+    assert.ok(entries.some((entry) => entry.key === "mamă"));
   } finally {
     await f.close();
   }

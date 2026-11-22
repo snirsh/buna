@@ -12,7 +12,7 @@
   "functions": {
     "api/index.ts": {
       "maxDuration": 60,
-      "includeFiles": "server/calendar-lessons.json"
+      "includeFiles": "server/*.json"
     }
   },
   "headers": [

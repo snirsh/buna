@@ -7,6 +7,7 @@ import {
   type Word,
 } from "../src/model.ts";
 import { UNSORTED } from "../src/sections.ts";
+import { wordKey } from "../src/word-key.ts";
 
 const sectionLabel = sectionLabelSchema.refine(
   (label) => label.toLocaleLowerCase() !== UNSORTED.toLocaleLowerCase(),
@@ -75,17 +76,7 @@ export const lessonVocabularyInput = z
     }
   });
 
-export function wordKey(value: string) {
-  return value
-    .normalize("NFC")
-    .toLocaleLowerCase("ro")
-    .replaceAll("ş", "ș")
-    .replaceAll("ţ", "ț")
-    .trim()
-    .replace(/\s+/gu, " ")
-    .replace(/\s*\/\s*/gu, " / ")
-    .replace(/[.!?…]+$/u, "");
-}
+export { wordKey };
 
 export function mergeLessonVocabulary(
   state: AppState,

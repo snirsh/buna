@@ -22,6 +22,15 @@ assert.equal(
   false,
   "The owner calendar ID must not be bundled.",
 );
+const sentences = JSON.parse(
+  await readFile("server/practice-sentences.json", "utf8"),
+);
+for (const { ro } of sentences)
+  assert.equal(
+    html.includes(ro.replace(/[{}]/gu, "")),
+    false,
+    `Practice sentences load on demand, not in the first page: "${ro}".`,
+  );
 process.stdout.write(
-  "Verified: private calendar snapshot is absent from the frontend bundle.\n",
+  "Verified: private calendar snapshot and practice sentences are absent from the frontend bundle.\n",
 );
