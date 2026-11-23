@@ -21,6 +21,12 @@ import {
 import { roundScope, sentenceFor, type SentenceIndex } from "./sentences";
 import { loadSentences, loadedSentences } from "./sentence-data";
 import {
+  nextTurns,
+  parseSentenceTurns,
+  sentenceTurnsKey,
+  type SentenceTurns,
+} from "./sentence-turns";
+import {
   UNSORTED,
   bookletEnglish,
   optionName,
@@ -1826,6 +1832,14 @@ function readPracticeMode(): PracticeMode {
   }
 }
 
+function readSentenceTurns(): SentenceTurns {
+  try {
+    return parseSentenceTurns(window.localStorage.getItem(sentenceTurnsKey));
+  } catch {
+    return {};
+  }
+}
+
 type SentenceData =
   | { kind: "idle" }
   | { kind: "loading" }
@@ -1861,6 +1875,8 @@ function Practice({
     return index ? { kind: "ready", index } : { kind: "idle" };
   });
   const sentenceIndex = sentences.kind === "ready" ? sentences.index : null;
+  /** Each word's finished Sentence cards, so its next card shows another sentence. */
+  const [turns, setTurns] = useState(readSentenceTurns);
   /** The words a round can use; Sentence mode keeps those with a sentence. */
   const inScope = (
     list: readonly Word[],
@@ -1962,6 +1978,15 @@ function Practice({
   function rate(rating: Rating) {
     if (!item) return;
     if (ratingReschedules(item.word, rating, TODAY)) onRate(item.word, rating);
+    if (mode === "sentence") {
+      const taken = nextTurns(turns, item.word.id);
+      setTurns(taken);
+      try {
+        window.localStorage.setItem(sentenceTurnsKey, JSON.stringify(taken));
+      } catch {
+        // Storage can be unavailable in private browsing; turns still rotate this visit.
+      }
+    }
     const next = advancePracticeSession(session, rating);
     setSession(next);
     if (round.fromPicker) setRound({ ...round, fromPicker: false });
@@ -1980,7 +2005,7 @@ function Practice({
   const finished = !item && index > 0;
   const sentence =
     item && mode === "sentence" && sentenceIndex
-      ? sentenceFor(sentenceIndex, item.word)
+      ? sentenceFor(sentenceIndex, item.word, turns[item.word.id])
       : null;
   const nextReview =
     nextDue && nextDue > TODAY ? [`next review ${dateLabel(nextDue)}`] : [];

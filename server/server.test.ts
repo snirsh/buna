@@ -14,7 +14,11 @@ import { cancellationSchema } from "../src/cancellations.ts";
 import { proposalSchema } from "../src/proposals.ts";
 import { signOut } from "../src/api.ts";
 import { practiceResultSchema } from "../src/practice.ts";
-import { sentenceFileSchema, sentenceFor } from "../src/sentences.ts";
+import {
+  sentenceFileSchema,
+  sentenceFor,
+  sentencesFor,
+} from "../src/sentences.ts";
 import { sentenceIndex } from "./sentences.ts";
 const workspaceSchema = z.object({ state: stateSchema, revision: z.number() });
 function settings(path: string): Config {
@@ -3523,6 +3527,17 @@ test("sentence checks grade the blank with the Romanian matcher, and refuse stal
       );
     };
     await otherForm(white, "alb", "albă");
+    const masculine = sentencesFor(sentenceIndex, white).find(
+      ({ blank }) => blank === "alb",
+    );
+    assert.ok(masculine, "alb / albă has a sentence that blanks alb");
+    assert.deepEqual(
+      practiceResultSchema.parse(
+        await (await check(white, "albă", masculine.ro)).json(),
+      ),
+      { verdict: "close", slip: "form", expected: "alb", match: "alb" },
+      "the grade uses the prompted sentence, not the word's first one",
+    );
     await otherForm(she, "el", "ea");
     await otherForm(small, "mare", "mic");
     assert.equal(prompt(today).blank, "Astăzi");
@@ -3536,7 +3551,31 @@ test("sentence checks grade the blank with the Romanian matcher, and refuse stal
       "correct",
       "the full slash entry is accepted",
     );
+    assert.ok(sentencesFor(sentenceIndex, mother).length >= 3);
+    for (const { ro, blank } of sentencesFor(sentenceIndex, mother)) {
+      const response = await check(mother, blank, ro);
+      assert.equal(response.status, 200, ro);
+      assert.equal(
+        practiceResultSchema.parse(await response.json()).verdict,
+        "correct",
+        `any of the word's sentences is a valid prompt: ${ro}`,
+      );
+    }
     assert.equal((await check(mother, blank, "Ea este {mamă}.")).status, 409);
+    assert.equal(
+      (await check(mother, blank, prompt(white).ro)).status,
+      409,
+      "another word's sentence is stale",
+    );
+    const moved = prompt(mother)
+      .ro.replace(/[{}]/gu, "")
+      .replace(/^(\S+)/u, "{$1}");
+    assert.notEqual(moved, prompt(mother).ro);
+    assert.equal(
+      (await check(mother, blank, moved)).status,
+      409,
+      "the right words with the blank elsewhere are stale",
+    );
     const missing = await check(none, "masă", "Este o {masă} mare.");
     assert.equal(missing.status, 409);
     assert.match((await missing.json()).error, /sentence changed/);
@@ -3585,8 +3624,15 @@ test("only the owner can load the practice sentences", async () => {
     );
     assert.equal(response.status, 200);
     assert.equal(response.headers.get("cache-control"), "no-store");
+    assert.equal(response.headers.get("content-encoding"), "gzip");
+    assert.equal(response.headers.get("vary"), "Accept-Encoding");
     const entries = sentenceFileSchema.parse(await response.json());
     assert.ok(entries.some((entry) => entry.key === "mamă"));
+    const plain = await fetch(`${f.config.origin}/api/practice/sentences`, {
+      headers: { "Accept-Encoding": "identity", Cookie: owner },
+    });
+    assert.equal(plain.headers.get("content-encoding"), null);
+    assert.deepEqual(sentenceFileSchema.parse(await plain.json()), entries);
   } finally {
     await f.close();
   }

@@ -3,7 +3,7 @@ import { mkdir } from "node:fs/promises";
 const { chromium } = await import(
   process.env.PLAYWRIGHT_MODULE ?? "playwright"
 );
-const origin = "http://localhost:3188";
+const origin = process.env.ORIGIN ?? "http://localhost:3188";
 const output = new URL("../.impeccable/review/", import.meta.url);
 await mkdir(output, { recursive: true });
 const browser = await chromium.launch({

@@ -7,7 +7,7 @@ import data from "../server/practice-sentences.json" with { type: "json" };
 
 // Run against a fresh `npm run preview:teacher`. Screenshots go to
 // SECTIONS_OUTPUT (default .impeccable/review/); keep them out of Git.
-const origin = "http://localhost:3188";
+const origin = process.env.ORIGIN ?? "http://localhost:3188";
 const output = process.env.SECTIONS_OUTPUT
   ? new URL(`file://${process.env.SECTIONS_OUTPUT.replace(/\/?$/, "/")}`)
   : new URL("../.impeccable/review/", import.meta.url);
@@ -19,12 +19,29 @@ const browser = await chromium.launch({
     "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
 });
 const modeKey = "buna-practice-mode";
-const filled = new Map(
-  data.map(({ key, ro }) => [key, ro.replace(/[{}]/gu, "")]),
-);
-const blankOf = new Map(
-  data.map(({ key, ro }) => [key, /\{([^{}]+)\}/u.exec(ro)[1]]),
-);
+const turnsKey = "buna-sentence-turns";
+/** The data entry the card shows: its prompt reads before + "blank" + after. */
+async function shown(page) {
+  const prompt = await page.locator("#sentence-prompt").textContent();
+  const entry = data.find(
+    ({ ro }) => ro.replace(/\{[^{}]+\}/u, "blank") === prompt,
+  );
+  assert.ok(entry, `a data entry reads ${JSON.stringify(prompt)}`);
+  return {
+    ...entry,
+    blank: /\{([^{}]+)\}/u.exec(entry.ro)[1],
+    filled: entry.ro.replace(/[{}]/gu, ""),
+  };
+}
+const sentencesOf = (key) => data.filter((entry) => entry.key === key);
+/** The hint's text, `lang`, `dir` and computed direction. */
+const hintOf = (locator) =>
+  locator.evaluate((element) => ({
+    text: element.textContent,
+    lang: element.getAttribute("lang"),
+    dir: element.getAttribute("dir"),
+    direction: getComputedStyle(element).direction,
+  }));
 const today = new Intl.DateTimeFormat("en-CA", {
   timeZone: "Asia/Jerusalem",
   year: "numeric",
@@ -124,13 +141,15 @@ const button = (page, name) => page.getByRole("button", { name, exact: true });
 const heading = (page, name) =>
   page.getByRole("heading", { name, exact: true }).waitFor();
 const input = (page) => page.locator("#practice-answer");
-const gloss = (page) => page.locator('#sentence-gloss [dir="auto"]');
-async function onCard(page, meaning) {
+const gloss = (page) => page.locator("#sentence-gloss .sentence-hint");
+const hebrewLine = (page) =>
+  page.locator("#sentence-gloss .sentence-hint-hebrew");
+async function onCard(page, hint) {
   await page.waitForFunction(
-    (meaning) =>
-      document.querySelector('#sentence-gloss [dir="auto"]')?.textContent ===
-      meaning,
-    meaning,
+    (hint) =>
+      document.querySelector("#sentence-gloss .sentence-hint")?.textContent ===
+      hint,
+    hint,
   );
 }
 async function answer(page, text) {
@@ -317,7 +336,23 @@ try {
   const prompt = page.locator("#sentence-prompt");
   assert.equal(await prompt.getAttribute("lang"), "ro");
   const front = await page.locator(".sentence-recall").innerText();
-  assert.ok(!front.includes(blankOf.get("mamă")), "the front hides the answer");
+  const mother = await shown(page);
+  assert.equal(
+    mother.ro,
+    sentencesOf("mamă")[0].ro,
+    "a new device starts at the word's first sentence",
+  );
+  assert.ok(!front.includes(mother.blank), "the front hides the answer");
+  assert.deepEqual(
+    await hintOf(gloss(page)),
+    { text: "mother", lang: "en", dir: "ltr", direction: "ltr" },
+    "the hint is the English gloss",
+  );
+  assert.equal(
+    await page.locator('#sentence-gloss [lang="he"]').count(),
+    0,
+    "no Hebrew in the hint of a word with an English meaning",
+  );
   assert.equal(
     await page.locator(".sentence-recall .romanian-speech").count(),
     0,
@@ -374,19 +409,17 @@ try {
 
   // pisică: right first time; Listen speaks the whole sentence.
   await onCard(page, "cat");
-  await answer(page, blankOf.get("pisică"));
+  const cat = await shown(page);
+  await answer(page, cat.blank);
   await heading(page, "Correct");
+  await page.locator(".sentence-filled mark", { hasText: cat.blank }).waitFor();
   await page
-    .locator(".sentence-filled mark", { hasText: blankOf.get("pisică") })
-    .waitFor();
-  const english = data.find((entry) => entry.key === "pisică").en;
-  await page
-    .locator(".practice-feedback .example-sentence", { hasText: english })
+    .locator(".practice-feedback .example-sentence", { hasText: cat.en })
     .waitFor();
   await button(page, "Listen to sentence in Romanian").click();
   assert.equal(
     await page.evaluate(() => window.__speechTest.calls.at(-1)),
-    filled.get("pisică"),
+    cat.filled,
   );
   assert.equal(
     await page.locator(".sentence-word").count(),
@@ -404,6 +437,7 @@ try {
 
   // a avea: two misses.
   await onCard(page, "to have");
+  const firstShown = { "to have": await shown(page) };
   await answer(page, "xyz");
   await page
     .locator(".retry-message", { hasText: "Not quite. Give it one more try." })
@@ -424,7 +458,7 @@ try {
   assert.ok(
     (
       await page.locator(".practice-retry .sentence-filled").textContent()
-    ).includes(`answer: ${blankOf.get("a avea")}`),
+    ).includes(`answer: ${firstShown["to have"].blank}`),
     "screen readers hear which word filled the blank",
   );
   assert.equal(
@@ -444,6 +478,7 @@ try {
 
   // frate: Esc reveals.
   await onCard(page, "brother");
+  firstShown.brother = await shown(page);
   await input(page).focus();
   await page.keyboard.press("Escape");
   await heading(page, "Let’s learn it");
@@ -474,6 +509,7 @@ try {
   await afterGuard(page);
 
   await onCard(page, "father");
+  firstShown.father = await shown(page);
   await answer(page, "tatăl meu");
   await page.locator(".retry-message").waitFor();
   await answer(page, "mamă");
@@ -485,17 +521,20 @@ try {
   await heading(page, "Correct");
   await afterGuard(page);
 
-  // The retry pass brings the three missed words back once.
-  for (const [meaning, romanian] of [
-    ["to have", "avea"],
-    ["brother", "frate"],
-    ["father", "tată"],
-  ]) {
-    await onCard(page, meaning);
+  // The retry pass brings the three missed words back once, each in another
+  // sentence, and the server grades the rotated sentence.
+  for (const hint of ["to have", "brother", "father"]) {
+    await onCard(page, hint);
     await page
       .locator(".status-yellow", { hasText: "One more look" })
       .waitFor();
-    await answer(page, romanian);
+    const retry = await shown(page);
+    assert.notEqual(
+      retry.ro,
+      firstShown[hint].ro,
+      `${hint}: the retry shows another sentence`,
+    );
+    await answer(page, retry.blank);
     await heading(page, "Correct");
     await afterGuard(page);
   }
@@ -545,6 +584,91 @@ try {
       before.words.find((word) => word.romanian === romanian),
       `${romanian} is untouched`,
     );
+
+  // The device counts each word's finished cards, so after a reload a word
+  // comes back in its next sentence.
+  const idOf = (romanian) =>
+    before.words.find((word) => word.romanian === romanian).id;
+  const turns = JSON.parse(
+    await page.evaluate((key) => localStorage.getItem(key), turnsKey),
+  );
+  for (const [romanian, sequence] of Object.entries(ratings))
+    assert.equal(
+      turns[idOf(romanian)],
+      sequence.length,
+      `${romanian}: one turn for each finished card`,
+    );
+  await page.reload();
+  await page
+    .getByText("sentences for 13 of 14 words", { exact: false })
+    .first()
+    .waitFor();
+  await page
+    .locator("#practice-section")
+    .selectOption({ value: "שגרה יומיומית ופעלים" });
+  const goOver = page.getByRole("button", { name: /^Go over this section/ });
+  const seen = new Set();
+  while (!seen.has("a alerga") || !seen.has("a citi")) {
+    await page.locator("#sentence-prompt").or(goOver).first().waitFor();
+    if (await goOver.isVisible()) {
+      await goOver.click();
+      continue;
+    }
+    const card = await shown(page);
+    if (card.key === "a avea" && !seen.has("a avea"))
+      assert.equal(
+        card.ro,
+        sentencesOf("a avea")[2].ro,
+        "after a reload, a avea shows its third sentence",
+      );
+    if (card.key === "a alerga") {
+      assert.deepEqual(await hintOf(gloss(page)), {
+        text: "to run",
+        lang: "en",
+        dir: "ltr",
+        direction: "ltr",
+      });
+      assert.equal(
+        await page.locator('#sentence-gloss [lang="he"]').count(),
+        0,
+        "no Hebrew in the hint before the answer",
+      );
+    }
+    if (card.key === "a citi") {
+      assert.deepEqual(
+        await hintOf(gloss(page)),
+        { text: "לקרוא", lang: "he", dir: "rtl", direction: "rtl" },
+        "a word without an English meaning shows its saved meaning, right to left",
+      );
+      assert.equal(
+        await input(page).getAttribute("aria-describedby"),
+        "sentence-prompt sentence-gloss",
+      );
+      await capture(page, "sentence-fallback");
+      await noScrollAt(page, "sentence-fallback", 320);
+    }
+    seen.add(card.key);
+    await answer(page, card.blank);
+    await heading(page, "Correct");
+    if (card.key === "a alerga") {
+      assert.deepEqual(
+        await hintOf(hebrewLine(page)),
+        { text: "לרוץ", lang: "he", dir: "rtl", direction: "rtl" },
+        "after the answer, the saved Hebrew meaning joins the English hint",
+      );
+      await capture(page, "sentence-hebrew-after");
+      await noScrollAt(page, "sentence-hebrew-after", 320);
+    }
+    if (card.key === "a citi")
+      assert.equal(
+        await hebrewLine(page).count(),
+        0,
+        "the Hebrew fallback is not repeated after the answer",
+      );
+    await afterGuard(page);
+    await page.locator(".practice-feedback").waitFor({ state: "detached" });
+  }
+  assert.ok(seen.has("a avea"), "the section round showed a avea");
 
   // A section whose only word has no sentence.
   await button(page, "Add a word").first().click();
@@ -614,7 +738,7 @@ try {
   });
   await phone.page.waitForFunction(
     (first) =>
-      document.querySelector('#sentence-gloss [dir="auto"]')?.textContent !==
+      document.querySelector("#sentence-gloss .sentence-hint")?.textContent !==
         first && !document.querySelector(".practice-feedback"),
     first,
   );
@@ -622,7 +746,7 @@ try {
 
   axe.report();
   console.log(
-    "Verified Sentence mode: the third mode in the switch; sentences load only when chosen and again on a reload that keeps the mode; an unknown stored mode opens Type; the direction link gives way to a note without moving the switch; a fill-in front that hides the answer and has no Listen; a refused check shows the server message; accent slip, accent key at the caret, second-try correct, first-try correct with the filled sentence, translation and Listen speaking the whole sentence; two misses with the text selected, a reveal with Esc, the 400ms guard on Enter and →, the retry pass and the summary; scheduling matches Type for the same ratings and words without a sentence stay untouched; an empty section offers Type and Type picks up its word; another form of the word gets Check the form; the filled word is bold and announced as the answer; the summary's Type link is 44px on a phone; no horizontal scroll at 320; a stalled load offers Type and fails after 15 seconds with a plain message; Try again keeps the footer in place at 1280 and 390; a return to Practice shows the round without a new load; a left swipe goes on on a phone. Captured desktop 1280 and phone 390. No external requests allowed.",
+    "Verified Sentence mode: the third mode in the switch; sentences load only when chosen and again on a reload that keeps the mode; an unknown stored mode opens Type; the direction link gives way to a note without moving the switch; a fill-in front that hides the answer and has no Listen; the hint is the English gloss (lang en, ltr); a word without an English meaning falls back to its Hebrew meaning (lang he, rtl); after the answer a Hebrew meaning joins the English hint as one quiet rtl line; the retry pass shows each missed word in another sentence and the server grades it; each finished card is one stored turn, and after a reload a word shows its next sentence; a refused check shows the server message; accent slip, accent key at the caret, second-try correct, first-try correct with the filled sentence, translation and Listen speaking the whole sentence; two misses with the text selected, a reveal with Esc, the 400ms guard on Enter and →, the retry pass and the summary; scheduling matches Type for the same ratings and words without a sentence stay untouched; an empty section offers Type and Type picks up its word; another form of the word gets Check the form; the filled word is bold and announced as the answer; the summary's Type link is 44px on a phone; no horizontal scroll at 320; a stalled load offers Type and fails after 15 seconds with a plain message; Try again keeps the footer in place at 1280 and 390; a return to Practice shows the round without a new load; a left swipe goes on on a phone. Captured desktop 1280 and phone 390. No external requests allowed.",
   );
 } finally {
   axe.print();

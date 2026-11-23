@@ -5,7 +5,7 @@ import { chromium } from "playwright";
 
 // Run against a fresh `npm run preview:teacher`. Screenshots go to
 // ENGLISH_OUTPUT (default .impeccable/review/); keep them out of Git.
-const origin = "http://localhost:3188";
+const origin = process.env.ORIGIN ?? "http://localhost:3188";
 const output = process.env.ENGLISH_OUTPUT
   ? new URL(`file://${process.env.ENGLISH_OUTPUT.replace(/\/?$/, "/")}`)
   : new URL("../.impeccable/review/", import.meta.url);

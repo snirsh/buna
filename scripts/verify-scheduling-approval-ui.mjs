@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
-const origin = "http://localhost:3188";
+const origin = process.env.ORIGIN ?? "http://localhost:3188";
 const browser = await chromium.launch({
   headless: true,
   executablePath:

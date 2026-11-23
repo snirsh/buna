@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { englishGlossProblem } from "./english.ts";
+import { hebrewText } from "./hebrew.ts";
 import type { Word } from "./model.ts";
 import {
   checkPracticeAnswer,
@@ -41,13 +43,24 @@ const ellipsis = /…|\.\.\./u;
 const innerGap = /\p{L}[^\p{L}]*(?:…|\.\.\.)[^\p{L}]*\p{L}/u;
 
 /**
+ * The pieces around a frame's inner gaps ("Am … de ani." gives "am" and
+ * "de ani"), normalised like the answer matcher; empty for any other entry.
+ */
+export function framePieces(entry: string): string[] {
+  const text = entry.replace(/\([^)]*\)/gu, "");
+  if (!innerGap.test(text)) return [];
+  return text.split(ellipsis).map(normalizeAnswer).filter(Boolean);
+}
+
+/**
  * The surface forms a blank may take for a word entry, normalised like the
- * answer matcher. Empty for a frame with an inner gap ("Am … de ani."),
- * which no single blank can stand for.
+ * answer matcher. A frame with an inner gap ("Am … de ani.") blanks one of
+ * its pieces, and the sentence holds the others.
  */
 export function blankForms(entry: string): string[] {
+  const pieces = framePieces(entry);
+  if (pieces.length) return pieces;
   const text = entry.replace(/\([^)]*\)/gu, "");
-  if (ellipsis.test(text) && innerGap.test(text)) return [];
   const forms = text
     .split("/")
     .flatMap((part) => part.split(/\s[–—-]\s/u))
@@ -80,6 +93,33 @@ export function sentenceTokens(text: string): string[] {
   return wordKey(text).match(/[\p{L}\p{M}]+/gu) ?? [];
 }
 
+type Span = readonly [start: number, end: number];
+
+/**
+ * Where each frame piece sits among the sentence's tokens, in order and with
+ * at least one word in each gap; null when the sentence misses a piece.
+ */
+function frameSpans(
+  pieces: readonly string[],
+  tokens: readonly string[],
+): Span[] | null {
+  const spans: Span[] = [];
+  let from = 0;
+  for (const piece of pieces) {
+    const want = sentenceTokens(piece);
+    let start = from;
+    while (
+      start + want.length <= tokens.length &&
+      !want.every((token, at) => tokens[start + at] === token)
+    )
+      start++;
+    if (start + want.length > tokens.length) return null;
+    spans.push([start, start + want.length]);
+    from = start + want.length + 1;
+  }
+  return spans;
+}
+
 /** Every per-entry authoring rule this entry breaks; empty when it is fine. */
 export function sentenceProblems(raw: unknown): string[] {
   const parsed = sentenceEntrySchema.safeParse(raw);
@@ -109,8 +149,28 @@ export function sentenceProblems(raw: unknown): string[] {
   if (/[/;()\n]/u.test(blank))
     problems.push("the blank holds a slash, semicolon, parenthesis or break");
   const outside = sentenceTokens(`${before} ${after}`);
+  const tokens = sentenceTokens(`${before} ${blank} ${after}`);
+  const blankStart = sentenceTokens(before).length;
+  const blankSpan: Span = [
+    blankStart,
+    blankStart + sentenceTokens(blank).length,
+  ];
+  const pieces = framePieces(key);
+  const spans = pieces.length ? frameSpans(pieces, tokens) : [blankSpan];
+  if (!spans) problems.push("the sentence does not hold the whole frame");
+  else if (
+    !spans.some(
+      ([start, end]) => start === blankSpan[0] && end === blankSpan[1],
+    )
+  )
+    problems.push("the blank is not the frame's own piece");
+  // A frame's other pieces may share the blank's words ("de la", "până la").
+  const rest = tokens.filter(
+    (_, at) =>
+      !(spans ?? [blankSpan]).some(([start, end]) => at >= start && at < end),
+  );
   const repeated = sentenceTokens(blank).filter((token) =>
-    outside.includes(token),
+    rest.includes(token),
   );
   if (repeated.length)
     problems.push(`the blank's words occur again: ${repeated.join(", ")}`);
@@ -135,21 +195,41 @@ export function sentenceProblems(raw: unknown): string[] {
   return problems;
 }
 
-/** Rules across entries: a repeated key needs a distinct `meaning` on each. */
-export function duplicateProblems(entries: readonly SentenceEntry[]) {
-  const byKey = new Map<string, SentenceEntry[]>();
-  for (const entry of entries)
-    byKey.set(entry.key, [...(byKey.get(entry.key) ?? []), entry]);
-  return [...byKey]
-    .filter(([, group]) => group.length > 1)
-    .flatMap(([key, group]) => {
-      const meanings = group.map((entry) => entry.meaning);
-      if (meanings.includes(undefined))
-        return [{ key, problem: "a repeated key needs meaning on each entry" }];
-      return new Set(meanings).size < meanings.length
-        ? [{ key, problem: "two entries share key and meaning" }]
-        : [];
-    });
+/** The sentence as plain words, so two entries compare whatever they blank. */
+export function sentenceText(ro: string): string {
+  return sentenceTokens(ro.replace(/[{}]/gu, "")).join(" ");
+}
+
+/**
+ * Rules across entries. A key may have many sentences, but when one entry of a
+ * key names a `meaning` (a homonym), every entry of that key must. No sentence
+ * may be written twice, under any key or blank.
+ */
+export function duplicateProblems(
+  entries: readonly SentenceEntry[],
+): { key: string; problem: string }[] {
+  const problems: { key: string; problem: string }[] = [];
+  const homonyms = new Set(
+    entries.flatMap(({ key, meaning }) => (meaning ? [key] : [])),
+  );
+  for (const key of homonyms)
+    if (entries.some((entry) => entry.key === key && !entry.meaning))
+      problems.push({
+        key,
+        problem: "a key with meaning on one entry needs it on every entry",
+      });
+  const seen = new Map<string, string>();
+  for (const { key, ro } of entries) {
+    const text = sentenceText(ro);
+    const first = seen.get(text);
+    if (first === undefined) seen.set(text, key);
+    else
+      problems.push({
+        key,
+        problem: `the sentence is written twice (also under ${first})`,
+      });
+  }
+  return problems;
 }
 
 export function buildSentenceIndex(
@@ -167,19 +247,32 @@ export function buildSentenceIndex(
 }
 
 /**
- * The word's sentence, or `null`. An entry with `meaning` applies only to the
- * word with that meaning, so each homonym gets its own sentence.
+ * Every sentence written for the word, in file order. An entry with `meaning`
+ * applies only to the word with that meaning, so each homonym has its own.
  */
-export function sentenceFor(
+export function sentencesFor(
   index: SentenceIndex,
   word: Pick<Word, "romanian" | "meaning">,
-): Sentence | null {
+): readonly Sentence[] {
   const meaning = word.meaning.trim();
   return (
     index
       .get(wordKey(word.romanian))
-      ?.find((entry) => !entry.meaning || entry.meaning === meaning) ?? null
+      ?.filter((entry) => !entry.meaning || entry.meaning === meaning) ?? []
   );
+}
+
+/**
+ * The word's sentence for its `turn`-th showing: its sentences in file order,
+ * wrapping round, so consecutive showings differ when it has two or more.
+ */
+export function sentenceFor(
+  index: SentenceIndex,
+  word: Pick<Word, "romanian" | "meaning">,
+  turn = 0,
+): Sentence | null {
+  const sentences = sentencesFor(index, word);
+  return sentences[turn % sentences.length] ?? null;
 }
 
 /** The words a Sentence round can use: those with a sentence. */
@@ -187,7 +280,34 @@ export function withSentences<T extends Pick<Word, "romanian" | "meaning">>(
   words: readonly T[],
   index: SentenceIndex,
 ): T[] {
-  return words.filter((word) => sentenceFor(index, word));
+  return words.filter((word) => sentencesFor(index, word).length > 0);
+}
+
+/** The hint under a sentence, with the language and direction to render it in. */
+export type SentenceHint = (
+  | { text: string; lang: "en"; dir: "ltr" }
+  | { text: string; lang: "he"; dir: "rtl" }
+) & {
+  /** The saved Hebrew meaning, shown under an English hint once answered. */
+  hebrew: string | null;
+};
+
+/** The word's English gloss, or its saved meaning when the gloss is unusable. */
+export function sentenceHint(
+  word: Pick<Word, "meaning" | "english">,
+): SentenceHint {
+  const meaning = word.meaning.trim();
+  const hebrew = hebrewText.test(meaning);
+  if (englishGlossProblem(word.english) === null)
+    return {
+      text: word.english.trim(),
+      lang: "en",
+      dir: "ltr",
+      hebrew: hebrew ? meaning : null,
+    };
+  return hebrew
+    ? { text: meaning, lang: "he", dir: "rtl", hebrew: null }
+    : { text: meaning, lang: "en", dir: "ltr", hebrew: null };
 }
 
 /**

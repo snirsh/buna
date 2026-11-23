@@ -3959,6 +3959,10 @@ kbd {
 .sentence-gloss .practice-answer-label {
   margin-bottom: 2px;
 }
+.sentence-hint-hebrew {
+  display: block;
+  margin-top: 3px;
+}
 .sentence-filled {
   white-space: pre-line;
 }

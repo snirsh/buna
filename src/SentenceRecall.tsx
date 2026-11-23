@@ -1,8 +1,7 @@
 import { request } from "./api";
 import { practiceResultSchema } from "./practice";
 import type { Word, Rating } from "./model";
-import type { Sentence } from "./sentences";
-import { hebrewText } from "./hebrew";
+import { sentenceHint, type Sentence } from "./sentences";
 import { wordKey } from "./word-key";
 import { RomanianSpeech } from "./RomanianSpeech";
 import { SwipeCard } from "./practice-gestures";
@@ -15,8 +14,6 @@ import {
   useWrittenAttempt,
   type Done,
 } from "./written-answer";
-
-const glossLang = (meaning: string) => (hebrewText.test(meaning) ? "he" : "en");
 
 export function SentenceRecall({
   word,
@@ -49,6 +46,7 @@ export function SentenceRecall({
     mode: "sentence",
   });
   const { done } = written;
+  const hint = sentenceHint(word);
 
   return (
     <>
@@ -69,9 +67,14 @@ export function SentenceRecall({
         </h2>
         <p id="sentence-gloss" className="sentence-gloss">
           <span className="practice-answer-label">Meaning</span>
-          <span dir="auto" lang={glossLang(word.meaning)}>
-            {word.meaning}
+          <span className="sentence-hint" lang={hint.lang} dir={hint.dir}>
+            {hint.text}
           </span>
+          {done && hint.hebrew && (
+            <span className="quiet sentence-hint-hebrew" lang="he" dir="rtl">
+              {hint.hebrew}
+            </span>
+          )}
         </p>
         {!done ? (
           <AnswerForm

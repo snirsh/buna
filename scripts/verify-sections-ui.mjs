@@ -7,7 +7,7 @@ import { chromium } from "playwright";
 // Run against a fresh `npm run preview:teacher`. Screenshots and the
 // recording go to SECTIONS_OUTPUT (default .impeccable/review/); keep them
 // out of Git and attach them to the pull request instead.
-const origin = "http://localhost:3188";
+const origin = process.env.ORIGIN ?? "http://localhost:3188";
 const output = process.env.SECTIONS_OUTPUT
   ? new URL(`file://${process.env.SECTIONS_OUTPUT.replace(/\/?$/, "/")}`)
   : new URL("../.impeccable/review/", import.meta.url);

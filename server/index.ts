@@ -20,8 +20,8 @@ import {
 } from "./policy.ts";
 import { bearerMatches, exportWords } from "./export.ts";
 import { checkPracticeAnswer, practiceAliasesSchema } from "../src/practice.ts";
-import { checkSentenceAnswer, sentenceFor } from "../src/sentences.ts";
-import { sentenceIndex, sentencesBody } from "./sentences.ts";
+import { checkSentenceAnswer, sentencesFor } from "../src/sentences.ts";
+import { sentenceIndex, sentencesBody, sentencesGzip } from "./sentences.ts";
 export type Config = CalendarConfig & {
   allowedOrigins: string[];
   databasePath: string;
@@ -64,9 +64,7 @@ export function configuration(env = process.env): Config {
           .split(",")
           .map((entry) => entry.trim())
           .filter(Boolean)
-          .map((entry) =>
-            bareOrigin(entry, "APP_ALLOWED_ORIGINS", production),
-          ),
+          .map((entry) => bareOrigin(entry, "APP_ALLOWED_ORIGINS", production)),
       ]),
     ];
   const databaseUrl = env.DATABASE_URL ?? null;
@@ -287,8 +285,11 @@ export async function createApplication(config: Config) {
               "This word was removed. Reload your vocabulary.",
             );
           if (input.direction === "sentence") {
-            const sentence = sentenceFor(sentenceIndex, word);
-            if (sentence?.ro !== input.prompt)
+            // Practice rotates a word's sentences, so any current one is a valid prompt.
+            const sentence = sentencesFor(sentenceIndex, word).find(
+              ({ ro }) => ro === input.prompt,
+            );
+            if (!sentence)
               throw new ApiError(
                 409,
                 "This sentence changed. Reload practice before checking it.",
@@ -328,10 +329,15 @@ export async function createApplication(config: Config) {
         }
         if (url.pathname === "/api/practice/sentences" && method === "GET") {
           owner(actor);
+          const gzip = /\bgzip\b/u.test(
+            request.headers["accept-encoding"] ?? "",
+          );
           response.writeHead(200, {
             "Content-Type": "application/json; charset=utf-8",
+            Vary: "Accept-Encoding",
+            ...(gzip ? { "Content-Encoding": "gzip" } : {}),
           });
-          return response.end(sentencesBody);
+          return response.end(gzip ? sentencesGzip : sentencesBody);
         }
         if (url.pathname === "/api/logout" && method === "POST") {
           await store.logout(token);
