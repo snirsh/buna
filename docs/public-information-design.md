@@ -14,7 +14,7 @@ These are static public documents. Neither page requires an account to explain t
 
 The yellow navigation band, Figtree typography, charcoal text, gray page ground, and flat white bordered reading area follow the existing application. `public/information.css` supplies the shared implementation. The pages use locally served Figtree files and no new imagery.
 
-Desktop content has a single centered reading column rather than the application's working grid. A page heading and short introduction establish the subject; section headings divide the document. The privacy page adds wrapping section links. The about page ends with a charcoal link to open Bună. Both pages include about, privacy, and contact links in the footer.
+Desktop content has a single centered reading column rather than the application's working grid. A page heading and short introduction establish the subject; section headings divide the document. The privacy page adds wrapping section links. The about page ends with a charcoal link to open Bună. Both pages include about, privacy, and contact links in the footer. The footer ends with the "made by Snir Sharristh" credit, whose name links to `https://snirsh.codes` in a new tab.
 
 At widths up to 600px, the reading area reduces its margins and padding, headings become smaller, and the section links and footer can wrap. Paragraphs retain a maximum line length of 72ch. These are document-specific layout choices, not new global design tokens.
 

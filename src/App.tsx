@@ -1,4 +1,5 @@
 import { Wordmark } from "./Wordmark";
+import { Credit } from "./Credit";
 import {
   advancePracticeSession,
   ratingReschedules,
@@ -1144,7 +1145,8 @@ export default function App({
             Romanian, together.
           </span>
           <span>
-            Shared learning space <span aria-hidden="true">·</span> Israel time
+            Shared learning space <span aria-hidden="true">·</span> Israel time{" "}
+            <span aria-hidden="true">·</span> <Credit />
           </span>
           <a href="/privacy.html">Privacy and your data</a>
         </footer>

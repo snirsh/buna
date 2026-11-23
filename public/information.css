@@ -127,6 +127,25 @@ footer {
   gap: 14px 24px;
   font-size: 15px;
 }
+.credit {
+  margin-left: auto;
+  color: #637078;
+  white-space: nowrap;
+}
+.credit a {
+  position: relative;
+}
+.credit a::after {
+  content: "";
+  position: absolute;
+  left: -6px;
+  right: -6px;
+  top: calc(50% - 22px);
+  height: 44px;
+}
+.credit a:focus-visible {
+  outline-offset: 1px;
+}
 .action {
   display: inline-block;
   border-radius: 6px;
@@ -169,6 +188,9 @@ footer {
   }
   header .enter {
     font-size: 15px;
+  }
+  .credit {
+    margin-left: 0;
   }
 }
 @media (prefers-reduced-motion: reduce) {

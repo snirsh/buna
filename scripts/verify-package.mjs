@@ -31,6 +31,10 @@ for (const { ro } of sentences)
     false,
     `Practice sentences load on demand, not in the first page: "${ro}".`,
   );
+assert.ok(
+  (await readFile("dist/index.html", "utf8")).includes("https://snirsh.codes"),
+  "The app bundle carries the maker credit link.",
+);
 process.stdout.write(
-  "Verified: private calendar snapshot and practice sentences are absent from the frontend bundle.\n",
+  "Verified: private calendar snapshot and practice sentences are absent from the frontend bundle; the maker credit is in it.\n",
 );

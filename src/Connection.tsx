@@ -1,4 +1,5 @@
 import { Wordmark } from "./Wordmark";
+import { Credit } from "./Credit";
 import { useEffect, useState, type FormEvent } from "react";
 import App from "./App";
 import { lessonEventFromHash } from "./navigation";
@@ -124,6 +125,9 @@ export default function Connection() {
           />
         )}
       </section>
+      <footer className="quiet page-credit">
+        <Credit />
+      </footer>
     </main>
   );
 }

@@ -1,6 +1,7 @@
 import { LessonTimePicker } from "./LessonTimePicker";
 import { availabilitySchema, type DayAvailability } from "./availability";
 import { Wordmark } from "./Wordmark";
+import { Credit } from "./Credit";
 import { useEffect, useRef, useState } from "react";
 import { z } from "zod";
 import { ApiError, request, type Session } from "./api";
@@ -772,6 +773,9 @@ export function ProposalReview({
           </p>
         )}
       </main>
+      <footer className="quiet page-credit">
+        <Credit />
+      </footer>
     </div>
   );
 }

@@ -363,12 +363,38 @@
     align-items: center;
     gap: 7px;
   }
+  /* Paints above the credit's tap area when the credit wraps onto the row above. */
+  .app-footer > a {
+    position: relative;
+  }
 }
 
 @layer components {
   .quiet {
     color: var(--muted);
     font-size: 13px;
+  }
+  .credit {
+    white-space: nowrap;
+  }
+  .credit a {
+    position: relative;
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+  }
+  .credit a::after {
+    content: "";
+    position: absolute;
+    left: -6px;
+    right: -6px;
+    top: calc(50% - 22px);
+    height: 44px;
+  }
+  .credit a:hover {
+    color: var(--ink);
+  }
+  .credit a:focus-visible {
+    outline-offset: 1px;
   }
   .button {
     border: 1px solid transparent;
@@ -1840,6 +1866,9 @@
       font-size: 10px;
       margin-top: 32px;
     }
+    .app-footer > span {
+      flex-wrap: wrap;
+    }
     .vocab-table-heading,
     .vocab-row {
       grid-template-columns: 1.1fr 1fr 0.8fr 30px;
@@ -2258,6 +2287,18 @@
   margin: 8vh auto;
   padding: 24px;
 }
+.page-credit {
+  margin-top: 20px;
+}
+.proposal-page > .page-credit {
+  max-width: 760px;
+  margin: 20px auto 40px;
+}
+@media (max-width: 540px) {
+  .proposal-page > .page-credit {
+    margin: 16px 12px 24px;
+  }
+}
 .auth-card {
   margin-top: 48px;
   background: white;
@@ -2457,7 +2498,7 @@
 }
 .proposal-review {
   max-width: 760px;
-  margin: 40px auto;
+  margin: 40px auto 0;
   padding: 32px;
   background: var(--surface);
   border: 1px solid var(--line);
@@ -2563,7 +2604,7 @@
 }
 @media (max-width: 540px) {
   .proposal-review {
-    margin: 20px 12px;
+    margin: 20px 12px 0;
     padding: 24px 20px;
   }
   .proposal-page > header {

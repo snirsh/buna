@@ -187,6 +187,26 @@ test("public privacy information is readable without exposing the workspace", as
     await f.close();
   }
 });
+test("public pages carry the maker credit", async () => {
+  const f = await fixture();
+  try {
+    for (const path of ["/about.html", "/privacy.html"]) {
+      const page = await (await f.call(path)).text();
+      const credits = [
+        ...page.matchAll(
+          /<span class="credit"\s*>made by\s+<a ([^>]*)\s*>Snir Sharristh<\/a\s*><\/span\s*>/g,
+        ),
+      ];
+      assert.equal(credits.length, 1, path);
+      assert.equal(page.match(/https:\/\/snirsh\.codes/g)?.length, 1, path);
+      assert.match(credits[0][1], /href="https:\/\/snirsh\.codes"/);
+      assert.match(credits[0][1], /target="_blank"/);
+      assert.match(credits[0][1], /rel="noopener noreferrer"/);
+    }
+  } finally {
+    await f.close();
+  }
+});
 
 test("real HTTP sessions, single-use invites, shared state, roles, conflicts and persistence", async () => {
   const f = await fixture();

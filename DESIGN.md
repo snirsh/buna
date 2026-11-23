@@ -229,6 +229,12 @@ The yellow header holds the wordmark, labeled icon links, prototype badge, and p
 
 Lucide icons use consistent strokes, usually 1.8px through the shared icon wrapper. Use SVG icons with accessible labels on icon-only buttons. Decorative icons stay hidden from assistive technology.
 
+### Footer credit
+
+Every screen carries one credit: "made by Snir Sharristh". Only the name is a link, to `https://snirsh.codes`, in a new tab with `rel="noopener noreferrer"` so a practice round survives. The shared `Credit` component renders it. In the app footer it ends the context line after a `·`. On sign-in and proposal review it sits under the card in `quiet` text. On public pages it is the last footer item, pushed to the far end on desktop and wrapped under the links at 600px.
+
+The credit inherits the surrounding size and `muted` colour. The name keeps a 1px underline, because a person's name does not say it is a link, and turns `ink` on hover. It never wraps inside the name. A transparent `::after` gives the name a 44px tap area while the focus ring stays tight around the text, at a 1px offset so it clears the "y" of "by". When large text wraps the credit, the app footer's Privacy link paints above that tap area and keeps its own taps. Do not add a logo, a second line, bold, or colour.
+
 ### Vocabulary sections
 
 Section names are the Hebrew subject headings of the doc tab "חוברת מתכללת". Sections list in booklet order, then others, then Unsorted. A chosen section stays selected across Vocabulary and Practice for the browser tab. A chosen section that loses its last word is forgotten, in storage too, so it can't come back by itself. Today's Start a short review always opens Practice on All sections, because Today counts every due word.
