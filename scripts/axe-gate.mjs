@@ -25,11 +25,10 @@ export function axeGate() {
     console.log(lines.join("\n"));
   }
   return {
-    /** `exclude` skips one selector, for a screen with a known finding. */
-    async scan(page, screen, width, { exclude } = {}) {
-      const builder = new AxeBuilder({ page }).withTags(tags);
-      if (exclude) builder.exclude(exclude);
-      const { violations } = await builder.analyze();
+    async scan(page, screen, width) {
+      const { violations } = await new AxeBuilder({ page })
+        .withTags(tags)
+        .analyze();
       const counts = Object.fromEntries(impacts.map((impact) => [impact, 0]));
       const found = [];
       for (const violation of violations) {
@@ -42,12 +41,7 @@ export function axeGate() {
         if (violation.impact === "serious" || violation.impact === "critical")
           blocking.push(`${screen} ${width}: ${entry}`);
       }
-      rows.push({
-        screen: exclude ? `${screen} (without ${exclude})` : screen,
-        width,
-        counts,
-        found,
-      });
+      rows.push({ screen, width, counts, found });
     },
     /** Prints the table; also safe in a `finally`, so a failed run still shows it. */
     print,

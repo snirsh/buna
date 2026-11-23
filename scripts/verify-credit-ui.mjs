@@ -41,12 +41,9 @@ const publicPage = (name) => ({
   texts: [],
   links: ["About Bună", "Privacy", "Contact Snir"],
 });
-// Today's week strip has a known axe finding on main (label-content-name-mismatch
-// on its five .week-day buttons). Scan the rest of Today until the strip is fixed.
 const screens = [
   {
     ...app("today"),
-    axeExclude: ".week-day",
     narrowest: 320,
     wrap: true,
   },
@@ -299,7 +296,7 @@ async function check(screen, width) {
         `${label}: lang="he" stays RTL (${directions.hebrew.join(", ")})`,
       );
     }
-    await axe.scan(page, screen.name, width, { exclude: screen.axeExclude });
+    await axe.scan(page, screen.name, width);
   } finally {
     await context.close();
   }
@@ -310,9 +307,6 @@ try {
   for (const screen of screens)
     for (const width of [1280, 390, screen.narrowest].filter(Boolean))
       await check(screen, width);
-  console.log(
-    "Today skips .week-day: the week strip has a known axe finding on main.",
-  );
   axe.report();
   console.log(
     `Verified the credit on ${screens.length} screens at 1280 and 390 (320 on ${screens

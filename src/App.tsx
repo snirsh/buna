@@ -998,7 +998,6 @@ export default function App({
                           onClick={() =>
                             lesson ? openLesson(lesson.id) : go("lessons")
                           }
-                          aria-label={`${dateLabel(date)}, ${lesson ? formatTime(lesson.start) : "choose a lesson"}`}
                         >
                           <span>
                             {["Sun", "Mon", "Tue", "Wed", "Thu"][index]}
@@ -1006,11 +1005,19 @@ export default function App({
                           <strong>{Number(date.slice(-2))}</strong>
                           <span className="week-day-foot">
                             {lesson?.status === "completed" ? (
-                              <Icon icon={Check} size={17} />
+                              <>
+                                <Icon icon={Check} size={17} />
+                                <span className="sr-only">
+                                  {formatTime(lesson.start)}, completed
+                                </span>
+                              </>
                             ) : lesson ? (
                               formatTime(lesson.start)
                             ) : (
-                              <Icon icon={Plus} size={16} />
+                              <>
+                                <Icon icon={Plus} size={16} />
+                                <span className="sr-only">choose a lesson</span>
+                              </>
                             )}
                           </span>
                         </button>
