@@ -1413,12 +1413,16 @@ test("independent calendar instances share the booking lock and auth limits", as
     assert.equal(posts, 1);
 
     for (let i = 0; i < 20; i++)
-      await (i % 2 ? second : f.app.store).consumeAuthAttempt(
-        "shared-limit-test",
+      assert.equal(
+        await (i % 2 ? second : f.app.store).consumeAuthAttempt(
+          "shared-limit-test",
+          20,
+        ),
+        true,
       );
-    await assert.rejects(
-      second.consumeAuthAttempt("shared-limit-test"),
-      /Too many attempts/,
+    assert.equal(
+      await second.consumeAuthAttempt("shared-limit-test", 20),
+      false,
     );
   } finally {
     await second.close();

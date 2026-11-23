@@ -12,7 +12,7 @@ Serverless instances share PostgreSQL. Database transactions protect invitation 
 
 ## Access and migration
 
-The operator creates Snir's one-time claim link with the local bootstrap command. Snir sets a password, then creates Teacher's email-bound claim link in settings. The app does not send email. Sharing the exact link is a separate user action.
+The operator creates Snir's one-time claim link with the local bootstrap command. Snir sets a password, then creates Teacher's email-bound claim link in settings. The app does not email claim links. Sharing the exact link is a separate user action.
 
 The production workspace starts with seven imported calendar lessons and empty learning lists. Sample words and homework stay in the original prototype. An explicit JSON import can transfer personal data exported from the old browser origin; copying repository files does not copy localStorage.
 

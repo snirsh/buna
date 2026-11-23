@@ -37,3 +37,18 @@ export function lessonEventFromHash(hash: string): string | null {
   if (!hash.startsWith("#/lessons?")) return null;
   return new URLSearchParams(hash.split("?")[1]).get("event") || null;
 }
+
+export type AccountRoute =
+  { kind: "forgot" } | { kind: "reset"; token: string | null };
+
+export function accountRoute(hash: string): AccountRoute | null {
+  if (hash === "#/forgot") return { kind: "forgot" };
+  if (hash === "#/reset") return { kind: "reset", token: null };
+  if (hash.startsWith("#/reset?"))
+    return {
+      kind: "reset",
+      token:
+        new URLSearchParams(hash.slice("#/reset?".length)).get("token") || null,
+    };
+  return null;
+}

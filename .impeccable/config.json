@@ -1,0 +1,26 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "overused-font",
+        "value": "arial",
+        "files": [
+          "server/mail.ts"
+        ],
+        "createdAt": "2026-11-23T15:54:05.024Z",
+        "reason": "HTML email can't load Figtree, so the proposal and cancellation mails already use Arial as the email-safe face, and the reset mail reuses their shell"
+      },
+      {
+        "rule": "design-system-font",
+        "value": "arial",
+        "files": [
+          "server/mail.ts"
+        ],
+        "createdAt": "2026-11-23T15:54:05.038Z",
+        "reason": "HTML email can't load Figtree, so the proposal and cancellation mails already use Arial as the email-safe face, and the reset mail reuses their shell"
+      }
+    ]
+  }
+}

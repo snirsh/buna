@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomBytes } from "node:crypto";
+import { z } from "zod";
 import { Store } from "./store.ts";
 import { createWord } from "../src/model.ts";
 const execute = promisify(execFile);
@@ -87,6 +88,23 @@ test("legacy SQLite migration preserves accounts and learning and refuses to ove
     assert.deepEqual(
       (await store.db.query("SELECT target,expected_email FROM oauth")).rows,
       [{ target: null, expected_email: null }],
+    );
+    const migratedEmail = z
+      .object({ email: z.string() })
+      .parse((await store.db.query("SELECT email FROM users")).rows[0]).email;
+    await store.db
+      .prepare("INSERT INTO password_resets(hash,email,expires) VALUES(?,?,?)")
+      .run("reset-hash", migratedEmail, Date.now() + 600000);
+    assert.deepEqual(
+      (await store.db.query("SELECT hash,email FROM password_resets")).rows,
+      [{ hash: "reset-hash", email: migratedEmail }],
+    );
+    await assert.rejects(
+      store.db
+        .prepare(
+          "INSERT INTO password_resets(hash,email,expires) VALUES(?,?,?)",
+        )
+        .run("second-reset-hash", migratedEmail, Date.now() + 600000),
     );
     await store.db
       .prepare(
@@ -192,6 +210,7 @@ test("legacy SQLite migration preserves accounts and learning and refuses to ove
     assert.match(text, /unknown/);
     assert.match(text, /lesson_cancellations/);
     assert.match(text, /Saved cancellation reason/);
+    assert.doesNotMatch(text, /password_resets|reset-hash/);
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

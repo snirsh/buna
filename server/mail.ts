@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { scheduleLabel, type Schedule } from "../src/proposals.ts";
 export type ProposalMail = {
   proposer: string;
@@ -107,5 +108,26 @@ export function gmailCancellationRaw(
     input.recipient,
     input.by,
     `cancel-${id}`,
+  );
+}
+
+export function renderPasswordResetEmail(link: string) {
+  const subject = "Reset your Bună password";
+  const text = `Someone asked to reset the password for your Bună account.\n\nChoose a new password: ${link}\n\nThis link works once and expires in 60 minutes. If you didn't ask for this, ignore this email. Your password stays the same.`;
+  const html = `<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>${subject}</title></head><body style="margin:0;background:#f5f6f7;color:#242b30;font-family:Arial,sans-serif"><div style="display:none;max-height:0;overflow:hidden">Choose a new password for Bună. The link expires in 60 minutes.</div><table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr><td align="center" style="padding:24px 12px"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:580px;background:#fff;border:1px solid #e0e4e6;border-radius:10px;overflow:hidden"><tr><td style="padding:24px 28px;background:#f1d044;font-size:32px;font-weight:700;letter-spacing:-1px">bună.</td></tr><tr><td style="padding:32px 28px"><h1 style="margin:0 0 16px;font-size:28px;line-height:1.2">Reset your password</h1><p style="font-size:16px;line-height:1.6;margin:0 0 24px">Someone asked to reset the password for your Bună account.</p><a href="${escape(link)}" style="display:inline-block;background:#242b30;color:#fff;text-decoration:none;padding:15px 22px;border-radius:6px;font-size:16px;font-weight:700">Choose a new password</a><p style="font-size:14px;line-height:1.6;color:#637078;margin:24px 0 0">This link works once and expires in 60 minutes. If you didn’t ask for this, ignore this email. Your password stays the same.</p></td></tr><tr><td style="padding:20px 28px;border-top:1px solid #e0e4e6;font-size:13px;line-height:1.6;color:#637078">Romanian, together.<br>If the button doesn’t open, copy this address:<br><a style="color:#242b30;word-break:break-all" href="${escape(link)}">${escape(link)}</a></td></tr></table></td></tr></table></body></html>`;
+  return { subject, text, html };
+}
+export function passwordResetRaw(
+  recipient: string,
+  link: string,
+  sender: string,
+  id: string,
+) {
+  return mimeRaw(
+    renderPasswordResetEmail(link),
+    sender,
+    z.email().parse(recipient),
+    sender,
+    id,
   );
 }

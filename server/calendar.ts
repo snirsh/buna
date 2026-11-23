@@ -1,5 +1,10 @@
 import type { DayAvailability } from "../src/availability.ts";
-import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
+import {
+  createCipheriv,
+  createDecipheriv,
+  randomBytes,
+  randomUUID,
+} from "node:crypto";
 import { z } from "zod";
 import {
   warningSchema,
@@ -14,7 +19,7 @@ import {
   type CancelRequest,
   type Cancellation,
 } from "../src/cancellations.ts";
-import { gmailCancellationRaw, gmailRaw } from "./mail.ts";
+import { gmailCancellationRaw, gmailRaw, passwordResetRaw } from "./mail.ts";
 const proposalBodySchema = z.object({
   kind: z.literal("reschedule").default("reschedule"),
   warnings: z.array(warningSchema).default([]),
@@ -340,7 +345,13 @@ export class Calendar {
   }
   async fetch(url: string, init: RequestInit = {}) {
     try {
-      return await fetch(url, { ...init, signal: AbortSignal.timeout(15000) });
+      return await fetch(url, {
+        ...init,
+        signal: AbortSignal.any([
+          AbortSignal.timeout(15000),
+          ...(init.signal ? [init.signal] : []),
+        ]),
+      });
     } catch {
       throw new ApiError(
         503,
@@ -351,9 +362,11 @@ export class Calendar {
   async tokenRequest(
     parameters: Record<string, string>,
     target: CalendarAccount,
+    signal?: AbortSignal,
   ) {
     const response = await this.fetch("https://oauth2.googleapis.com/token", {
       method: "POST",
+      signal,
       body: new URLSearchParams({
         ...parameters,
         client_id: this.config.googleClientId,
@@ -367,7 +380,7 @@ export class Calendar {
       );
     return tokensSchema.parse(await response.json());
   }
-  private async token(target: CalendarAccount) {
+  private async token(target: CalendarAccount, signal?: AbortSignal) {
     const refreshToken = await this.storedRefresh(target);
     if (!refreshToken || !this.configured())
       throw new ApiError(
@@ -378,6 +391,7 @@ export class Calendar {
       await this.tokenRequest(
         { grant_type: "refresh_token", refresh_token: refreshToken },
         target,
+        signal,
       )
     ).access_token;
   }
@@ -2209,12 +2223,13 @@ export class Calendar {
       ),
     };
   }
-  private async sendEmail(raw: string) {
-    const token = await this.token("mail");
+  private async sendEmail(raw: string, signal?: AbortSignal) {
+    const token = await this.token("mail", signal);
     const response = await this.fetch(
       "https://gmail.googleapis.com/gmail/v1/users/me/messages/send",
       {
         method: "POST",
+        signal,
         headers: {
           Authorization: `Bearer ${token}`,
           "Content-Type": "application/json",
@@ -2229,6 +2244,28 @@ export class Calendar {
         .safeParse(await response.json().catch(() => null)).success
     )
       throw new ApiError(503, "Email submission could not be confirmed.");
+  }
+  async sendPasswordReset(
+    recipient: string,
+    link: string,
+    deadline: AbortSignal | undefined,
+  ): Promise<"sent" | "not-connected" | "send-failed" | "timed-out"> {
+    if (!this.configured() || !(await this.storedRefresh("mail")))
+      return "not-connected";
+    try {
+      await this.sendEmail(
+        passwordResetRaw(
+          recipient,
+          link,
+          this.config.ownerEmail,
+          `reset-${randomUUID()}`,
+        ),
+        deadline,
+      );
+      return "sent";
+    } catch {
+      return deadline?.aborted ? "timed-out" : "send-failed";
+    }
   }
   private async emailCancellation(actor: Actor, id: string) {
     const claim = await this.store.db.bookingLock(async () => {

@@ -2324,6 +2324,9 @@
   gap: 20px;
   margin: 28px 0;
 }
+.auth-form:last-child {
+  margin-bottom: 0;
+}
 .auth-form input,
 .shared-settings input {
   width: 100%;
@@ -2334,8 +2337,27 @@
   background: white;
   font: inherit;
 }
-.auth-form button {
+.auth-form button,
+.auth-form .button {
   min-height: 48px;
+}
+.auth-card h1:focus {
+  outline: none;
+}
+.auth-form input[aria-invalid="true"] {
+  border-color: #a82f2f;
+}
+.auth-link {
+  position: relative;
+  justify-self: start;
+}
+.auth-link::after {
+  content: "";
+  position: absolute;
+  left: -6px;
+  right: -6px;
+  top: calc(50% - 22px);
+  height: 44px;
 }
 .account-name {
   font-size: 14px;

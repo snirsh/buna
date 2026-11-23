@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { canOpenView, resolveView } from "./navigation.ts";
+import { accountRoute, canOpenView, resolveView } from "./navigation.ts";
 
 test("Teacher can open only Today, Lessons, and Homework", () => {
   for (const view of ["today", "lessons", "homework"] as const) {
@@ -31,4 +31,25 @@ test("Calendar management links open Lessons for either participant", async () =
   assert.equal(resolveView("student", hash), "lessons");
   assert.equal(lessonEventFromHash(hash), "source+lesson");
   assert.equal(lessonEventFromHash("#/today?event=source"), null);
+});
+
+test("account routes come from the hash", () => {
+  assert.deepEqual(accountRoute("#/forgot"), { kind: "forgot" });
+  assert.deepEqual(accountRoute("#/reset"), { kind: "reset", token: null });
+  assert.deepEqual(accountRoute("#/reset?token=abc"), {
+    kind: "reset",
+    token: "abc",
+  });
+  assert.deepEqual(accountRoute("#/reset?token="), {
+    kind: "reset",
+    token: null,
+  });
+  for (const hash of [
+    "#/today",
+    "#/reset-x",
+    "#/claim?token=abc",
+    "",
+    "#/forgot?x",
+  ])
+    assert.equal(accountRoute(hash), null);
 });

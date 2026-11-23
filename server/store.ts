@@ -29,6 +29,10 @@ export function digest(value: string) {
 export function secret() {
   return randomBytes(32).toString("base64url");
 }
+function passwordHash(password: string) {
+  const salt = randomBytes(16).toString("hex");
+  return `${salt}:${scryptSync(password, salt, 64).toString("hex")}`;
+}
 const credentialSchema = actorSchema.extend({ password: z.string() });
 const invitationSchema = z.object({
   email: z.email(),
@@ -67,6 +71,8 @@ export class Store {
       CREATE TABLE IF NOT EXISTS booking_requests(id TEXT PRIMARY KEY,event_id TEXT NOT NULL,proposer TEXT NOT NULL,recipient TEXT NOT NULL,body TEXT NOT NULL,status TEXT NOT NULL,created BIGINT NOT NULL,expires BIGINT NOT NULL,email_state TEXT NOT NULL DEFAULT 'unsent');
       CREATE TABLE IF NOT EXISTS bookings(request_id TEXT PRIMARY KEY,body TEXT NOT NULL,result TEXT);
       CREATE TABLE IF NOT EXISTS auth_attempts(address TEXT PRIMARY KEY,count INTEGER NOT NULL,expires BIGINT NOT NULL);
+      CREATE TABLE IF NOT EXISTS password_resets(hash TEXT PRIMARY KEY,email TEXT NOT NULL REFERENCES users(email) ON DELETE CASCADE,expires BIGINT NOT NULL);
+      CREATE UNIQUE INDEX IF NOT EXISTS one_reset_per_email ON password_resets(email);
     `);
         await db
           .prepare("INSERT INTO workspace VALUES(1,?,0) ON CONFLICT DO NOTHING")
@@ -130,8 +136,7 @@ export class Store {
         400,
         "This invitation is invalid or expired. Ask Snir for a new link.",
       );
-    const salt = randomBytes(16).toString("hex");
-    const hash = `${salt}:${scryptSync(password, salt, 64).toString("hex")}`;
+    const hash = passwordHash(password);
     const actor = {
       email: row.data.email,
       role: row.data.role,
@@ -154,7 +159,61 @@ export class Store {
       return actor;
     });
   }
-  async login(email: string, password: string): Promise<Actor> {
+  /** Replaces the email's reset token. Null when no user has that email. */
+  async createPasswordReset(email: string): Promise<string | null> {
+    const token = secret(),
+      now = Date.now();
+    await this.db
+      .prepare("DELETE FROM password_resets WHERE expires<?")
+      .run(now);
+    const created = await this.db
+      .prepare(
+        "INSERT INTO password_resets(hash,email,expires) SELECT ?,email,? FROM users WHERE email=? ON CONFLICT(email) DO UPDATE SET hash=excluded.hash,expires=excluded.expires",
+      )
+      .run(digest(token), now + 60 * 60000, email);
+    return created.changes === 1 ? token : null;
+  }
+  async deletePasswordReset(token: string) {
+    await this.db
+      .prepare("DELETE FROM password_resets WHERE hash=?")
+      .run(digest(token));
+  }
+  /** Consumes the token, sets the password and ends every session of that user. */
+  async resetPassword(token: string, password: string): Promise<Actor> {
+    const hash = passwordHash(password);
+    return this.db.transaction(async () => {
+      const consumed = z
+        .object({ email: z.string() })
+        .safeParse(
+          await this.db
+            .prepare(
+              "DELETE FROM password_resets WHERE hash=? AND expires>? RETURNING email",
+            )
+            .get(digest(token), Date.now()),
+        );
+      if (!consumed.success)
+        throw new ApiError(
+          400,
+          "This reset link is invalid or expired. Request a new one.",
+        );
+      const actor = actorSchema.parse(
+        await this.db
+          .prepare(
+            "UPDATE users SET password=? WHERE email=? RETURNING email,role,name",
+          )
+          .get(hash, consumed.data.email),
+      );
+      await this.db
+        .prepare("DELETE FROM sessions WHERE email=?")
+        .run(actor.email);
+      return actor;
+    });
+  }
+  /** Opens a session only while the password still matches the one checked. */
+  async login(
+    email: string,
+    password: string,
+  ): Promise<{ actor: Actor; session: string }> {
     const row = credentialSchema.safeParse(
       await this.db.prepare("SELECT * FROM users WHERE email=?").get(email),
     );
@@ -172,7 +231,23 @@ export class Store {
       !timingSafeEqual(actual, expected)
     )
       throw new ApiError(401, "Email or password is incorrect.");
-    return actorSchema.parse(row.data);
+    const session = secret();
+    await this.db
+      .prepare("DELETE FROM sessions WHERE expires<?")
+      .run(Date.now());
+    const opened = await this.db
+      .prepare(
+        "INSERT INTO sessions(hash,email,expires) SELECT ?,email,? FROM users WHERE email=? AND password=?",
+      )
+      .run(
+        digest(session),
+        Date.now() + 14 * 86400000,
+        email,
+        row.data.password,
+      );
+    if (opened.changes !== 1)
+      throw new ApiError(401, "Email or password is incorrect.");
+    return { actor: actorSchema.parse(row.data), session };
   }
   async session(actor: Actor) {
     const token = secret();
@@ -226,7 +301,8 @@ export class Store {
       );
     return row.success ? row.data.email : null;
   }
-  async consumeAuthAttempt(address: string) {
+  /** Counts one attempt in `key`'s 15-minute window. False once the window holds more than `limit`. */
+  async consumeAuthAttempt(key: string, limit: number) {
     const now = Date.now();
     const row = z.object({ count: z.number() }).parse(
       (
@@ -234,13 +310,12 @@ export class Store {
           `INSERT INTO auth_attempts(address,count,expires) VALUES($1,1,$2)
       ON CONFLICT(address) DO UPDATE SET count=CASE WHEN auth_attempts.expires<$3 THEN 1 ELSE auth_attempts.count+1 END,
       expires=CASE WHEN auth_attempts.expires<$3 THEN $2 ELSE auth_attempts.expires END RETURNING count`,
-          [digest(address), now + 15 * 60000, now],
+          [digest(key), now + 15 * 60000, now],
         )
       ).rows[0],
     );
-    if (row.count > 20)
-      throw new ApiError(429, "Too many attempts. Try again in 15 minutes.");
     await this.db.prepare("DELETE FROM auth_attempts WHERE expires<?").run(now);
+    return row.count <= limit;
   }
   async close() {
     await this.db.close();

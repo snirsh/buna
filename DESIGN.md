@@ -235,6 +235,10 @@ Every screen carries one credit: "made by Snir Sharristh". Only the name is a li
 
 The credit inherits the surrounding size and `muted` colour. The name keeps a 1px underline, because a person's name does not say it is a link, and turns `ink` on hover. It never wraps inside the name. A transparent `::after` gives the name a 44px tap area while the focus ring stays tight around the text, at a 1px offset so it clears the "y" of "by". When large text wraps the credit, the app footer's Privacy link paints above that tap area and keeps its own taps. Do not add a logo, a second line, bold, or colour.
 
+### Sign-in links and password reset
+
+Sign-in, forgot password and reset share the auth card. Secondary actions there ("Forgot password?", "Back to sign in") are `text-link`s at the foot of the form, after the primary button. A transparent `::after` gives each a 44px tap area that stays clear of the button above. The reset form checks length itself (`noValidate`): a short password shows an inline `form-error` under the field, the field gets `aria-invalid` and a border in the same red, and focus returns to it. After a submit that changes the screen ("Check your email", "This link can’t be used"), focus moves to the heading; like a focused `main`, it shows no ring, because it is not a control. The reset page drops the token from the address bar, so a reload has none; it then asks for the email link again rather than calling the link invalid.
+
 ### Vocabulary sections
 
 Section names are the Hebrew subject headings of the doc tab "חוברת מתכללת". Sections list in booklet order, then others, then Unsorted. A chosen section stays selected across Vocabulary and Practice for the browser tab. A chosen section that loses its last word is forgotten, in storage too, so it can't come back by itself. Today's Start a short review always opens Practice on All sections, because Today counts every due word.

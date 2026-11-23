@@ -26,6 +26,8 @@ const config = {
   databaseUrl: null,
 };
 const app = await createApplication(config);
+// Mail the preview pretended to send, decoded, for GET /preview/mail.
+const sentMail = [];
 let day = addDays(jerusalemDate(), 1);
 while ([5, 6].includes(new Date(`${day}T12:00:00Z`).getUTCDay()))
   day = addDays(day, 1);
@@ -88,8 +90,12 @@ app.calendar.fetch = async (value, init = {}) => {
   if (
     url.origin === "https://gmail.googleapis.com" &&
     url.pathname.endsWith("/messages/send")
-  )
+  ) {
+    sentMail.push(
+      Buffer.from(JSON.parse(String(init.body)).raw, "base64url").toString(),
+    );
     return Response.json({ id: "preview-email" });
+  }
   const base = `/calendar/v3/calendars/${encodeURIComponent(config.ownerEmail)}/events`;
   if (
     url.origin !== "https://www.googleapis.com" ||
@@ -260,6 +266,12 @@ const server = createServer(async (request, response) => {
       "Cache-Control": "no-store",
     });
     response.end();
+  } else if (request.url === "/preview/mail" && request.method === "GET") {
+    response.writeHead(200, {
+      "Content-Type": "application/json",
+      "Cache-Control": "no-store",
+    });
+    response.end(JSON.stringify(sentMail));
   } else if (request.url === "/" && request.method === "GET") {
     const html = await readFile(
       new URL("../dist/index.html", import.meta.url),

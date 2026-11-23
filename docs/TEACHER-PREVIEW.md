@@ -33,7 +33,7 @@ Open [Snir's preview](http://localhost:3188/preview/student) to switch this brow
 
 ## Isolation and scheduling limits
 
-The preview runs the production application code with a temporary local database and simulated Google responses. It ignores production database and OAuth environment values. Its Calendar adapter rejects requests outside the fixture. It does not consume Teacher's real invitation or create real Calendar events. Stop it with Ctrl+C to remove its temporary data. Starting it again creates a fresh fixture. The preview is available only on this computer.
+The preview runs the production application code with a temporary local database and simulated Google responses. It ignores production database and OAuth environment values. Its Calendar adapter rejects requests outside the fixture. It sends no real email: `GET /preview/mail` lists the mail it pretended to send, such as a password-reset link. It does not consume Teacher's real invitation or create real Calendar events. Stop it with Ctrl+C to remove its temporary data. Starting it again creates a fresh fixture. The preview is available only on this computer.
 
 Teacher can book a new lesson. A confirmed production booking creates a real event on Snir's calendar. Calendar invitations and emails are not sent automatically. Teacher selects a time that also works for her; her own calendar is not connected.
 

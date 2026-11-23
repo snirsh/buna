@@ -4,6 +4,7 @@ import {
   type ServerResponse,
 } from "node:http";
 import { readFile } from "node:fs/promises";
+import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { z } from "zod";
 import { stateSchema, durationSchema } from "../src/model.ts";
@@ -30,6 +31,8 @@ export type Config = CalendarConfig & {
   port: number;
   production: boolean;
   exportToken?: string | null;
+  /** Tests only. 0 turns off the forgot floor and its mail deadline. */
+  passwordResetFloorMs?: number;
 };
 function bareOrigin(value: string, name: string, production: boolean) {
   if (!z.url().safeParse(value).success)
@@ -176,17 +179,21 @@ export async function createApplication(config: Config) {
   }
   async function authRateLimit(request: IncomingMessage) {
     const forwarded = config.vercel ? request.headers["x-real-ip"] : undefined;
-    await store.consumeAuthAttempt(
+    const address =
       typeof forwarded === "string"
         ? forwarded
-        : (request.socket.remoteAddress ?? "unknown"),
+        : (request.socket.remoteAddress ?? "unknown");
+    if (!(await store.consumeAuthAttempt(address, 20)))
+      throw new ApiError(429, "Too many attempts. Try again in 15 minutes.");
+  }
+  function sessionCookie(response: ServerResponse, session: string) {
+    response.setHeader(
+      "Set-Cookie",
+      `buna_session=${session}; HttpOnly; SameSite=Lax; Path=/; Max-Age=1209600${config.production ? "; Secure" : ""}`,
     );
   }
   async function setSession(response: ServerResponse, actor: Actor) {
-    response.setHeader(
-      "Set-Cookie",
-      `buna_session=${await store.session(actor)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=1209600${config.production ? "; Secure" : ""}`,
-    );
+    sessionCookie(response, await store.session(actor));
   }
   const handler = async (
     request: IncomingMessage,
@@ -221,8 +228,11 @@ export async function createApplication(config: Config) {
         const input = z
           .object({ email: emailSchema, password: z.string().max(256) })
           .parse(await body(request));
-        const actor = await store.login(input.email, input.password);
-        await setSession(response, actor);
+        const { actor, session } = await store.login(
+          input.email,
+          input.password,
+        );
+        sessionCookie(response, session);
         return json(response, 200, actor);
       }
       if (url.pathname === "/api/claim" && method === "POST") {
@@ -236,6 +246,55 @@ export async function createApplication(config: Config) {
         const actor = await store.claim(input.token, input.password);
         await setSession(response, actor);
         return json(response, 200, actor);
+      }
+      if (url.pathname === "/api/password/forgot" && method === "POST") {
+        await authRateLimit(request);
+        const { email } = z
+          .object({ email: emailSchema })
+          .parse(await body(request));
+        // Every accepted answer waits for the floor. Mail work stops at 80% of
+        // it, so a slow Google cannot make a real account answer later.
+        const floorMs = config.passwordResetFloorMs ?? 3000,
+          floor = delay(floorMs),
+          deadline =
+            floorMs > 0 ? AbortSignal.timeout(floorMs * 0.8) : undefined;
+        try {
+          if (await store.consumeAuthAttempt(`reset:${email}`, 3)) {
+            const token = await store.createPasswordReset(email);
+            if (token) {
+              const origin =
+                config.allowedOrigins.find(
+                  (allowed) => allowed === request.headers.origin,
+                ) ?? config.origin;
+              const outcome = await calendar.sendPasswordReset(
+                email,
+                `${origin}/#/reset?token=${token}`,
+                deadline,
+              );
+              if (outcome !== "sent") {
+                await store.deletePasswordReset(token);
+                console.error(`password reset mail failed: ${outcome}`);
+              }
+            }
+          }
+        } catch (error) {
+          console.error(
+            `password reset request failed: ${error instanceof Error ? error.name : "unknown"}`,
+          );
+        }
+        await floor;
+        return json(response, 200, { ok: true });
+      }
+      if (url.pathname === "/api/password/reset" && method === "POST") {
+        await authRateLimit(request);
+        const input = z
+          .object({ token: z.string(), password: passwordSchema })
+          .parse(await body(request));
+        await setSession(
+          response,
+          await store.resetPassword(input.token, input.password),
+        );
+        return json(response, 200, { ok: true });
       }
       if (url.pathname === "/api/export/words" && method === "GET") {
         // Read-only: owner session or the configured bearer token. Never writes.

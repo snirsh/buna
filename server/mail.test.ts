@@ -5,6 +5,8 @@ import {
   gmailRaw,
   renderCancellationEmail,
   gmailCancellationRaw,
+  renderPasswordResetEmail,
+  passwordResetRaw,
 } from "./mail.ts";
 test("proposal email renders old and suggested times with an escaped authenticated review link", () => {
   const input = {
@@ -69,4 +71,73 @@ test("cancellation mail includes the saved note and escapes markup", () => {
     mime.split("\r\n").every((line) => line.length <= 998),
     true,
   );
+});
+
+function decodeParts(raw: string) {
+  const mime = Buffer.from(raw, "base64url").toString();
+  const parts = [
+    ...mime.matchAll(/base64\r\n\r\n([A-Za-z0-9+/=\r\n]+?)\r\n--/g),
+  ].map((match) =>
+    Buffer.from(match[1]!.replace(/\r\n/g, ""), "base64").toString(),
+  );
+  return { mime, parts };
+}
+test("password reset email carries the subject, one recipient, the link and the expiry", () => {
+  const link = 'https://buna.example/#/reset?token=a&b"c';
+  const mail = renderPasswordResetEmail(link);
+  assert.equal(mail.subject, "Reset your Bună password");
+  assert.ok(mail.text.includes(link));
+  assert.ok(mail.text.includes("60 minutes"));
+  assert.ok(mail.text.includes("ignore this email"));
+  assert.ok(mail.html.includes("token=a&amp;b&quot;c"));
+  assert.equal(mail.html.includes(link), false);
+  const { mime, parts } = decodeParts(
+    passwordResetRaw(
+      "learner@example.com",
+      link,
+      "owner@example.com",
+      "reset-1",
+    ),
+  );
+  const headers = mime.split("\r\n\r\n")[0]!.split("\r\n");
+  assert.deepEqual(
+    headers.filter((line) => /^to:/i.test(line)),
+    ["To: learner@example.com"],
+  );
+  assert.ok(headers.includes("From: Buna <owner@example.com>"));
+  assert.equal(
+    headers.some((line) => /^(cc|bcc):/i.test(line)),
+    false,
+  );
+  const subject = headers.find((line) => line.startsWith("Subject: "));
+  assert.equal(
+    Buffer.from(
+      subject!.slice("Subject: =?UTF-8?B?".length, -2),
+      "base64",
+    ).toString(),
+    "Reset your Bună password",
+  );
+  assert.equal(parts.length, 2);
+  assert.equal(parts[0], mail.text);
+  assert.equal(parts[1], mail.html);
+  assert.equal(
+    mime.split("\r\n").every((line) => line.length <= 998),
+    true,
+  );
+});
+test("password reset email refuses a recipient that could add a header or a second address", () => {
+  for (const recipient of [
+    "a@example.com\r\nBcc: evil@example.com",
+    "a@example.com\n",
+    "a@example.com, b@example.com",
+    "A <a@example.com>",
+  ])
+    assert.throws(() =>
+      passwordResetRaw(
+        recipient,
+        "https://buna.example/#/reset?token=x",
+        "owner@example.com",
+        "reset-1",
+      ),
+    );
 });

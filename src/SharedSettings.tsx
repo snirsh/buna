@@ -151,8 +151,8 @@ export function SharedSettings({
           <h3>Send proposal emails</h3>
           <p>
             Connect send-only access to your Google account. Bună can then email
-            lesson suggestions to the other participant. Your calendar
-            connection stays separate.
+            lesson suggestions to the other participant, and password reset
+            links. Your calendar connection stays separate.
           </p>
           {status?.configured && (
             <a className="button button-secondary" href="/api/email/connect">
@@ -163,8 +163,8 @@ export function SharedSettings({
           )}
           <p className="quiet">
             {status?.emailConnected
-              ? "Email sending is connected. Each proposal has an explicit Email review link action."
-              : "Email sending is not connected. Review links can still be copied and shared."}
+              ? "Email sending is connected. Each proposal has an explicit Email review link action. Password reset emails use it too."
+              : "Email sending is not connected, so password reset emails can’t be sent. Review links can still be copied and shared."}
           </p>
           <h3>Invite Teacher</h3>
           <p>

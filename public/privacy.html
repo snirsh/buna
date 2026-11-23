@@ -53,9 +53,10 @@
       <h2>What you save</h2>
       <p>
         Bună stores account email addresses, roles, protected password hashes,
-        session and invitation records, vocabulary and personal word
-        connections, practice progress, homework, and lesson notes. Learning
-        records are shared with the invited teacher according to their role.
+        session, invitation and password-reset records, vocabulary and personal
+        word connections, practice progress, homework, and lesson notes.
+        Learning records are shared with the invited teacher according to their
+        role.
       </p>
       <h2 id="google">What Google Calendar access does</h2>
       <p>The learner connects Google Calendar. Bună requests permission to:</p>
@@ -118,13 +119,21 @@
       </p>
       <p>
         The learner may separately authorize the Gmail send-only permission,
-        gmail.send. Bună uses it only when a participant chooses to email a
-        proposal to the other configured participant. Emails are sent from the
-        learner’s Google account, with the proposer as Reply-To. This permission
-        does not let Bună read your inbox. The email includes lesson times and a
-        review link. Bună stores a separately encrypted sending refresh token;
-        it does not store a copy of your mailbox. Google processes and delivers
-        the email. An uncertain send is not automatically retried.
+        gmail.send. Bună uses it when a participant chooses to email a proposal
+        to the other configured participant, and for password-reset links below.
+        Emails are sent from the learner’s Google account, with the proposer as
+        Reply-To. This permission does not let Bună read your inbox. The email
+        includes lesson times and a review link. Bună stores a separately
+        encrypted sending refresh token; it does not store a copy of your
+        mailbox. Google processes and delivers the email. An uncertain send is
+        not automatically retried.
+      </p>
+      <p>
+        Bună also uses gmail.send to email a password-reset link to an
+        account’s own address when someone asks for one on the sign-in screen.
+        Bună stores only a hash of that link, for 60 minutes. The message is
+        sent from the learner’s Google account, so it stays in that account’s
+        sent mail.
       </p>
       <p>
         Either participant can cancel an upcoming lesson with a required note.
@@ -172,11 +181,11 @@
       <p>
         Learning and imported lesson records remain until removed or a deletion
         request is fulfilled. Disconnecting Google does not automatically erase
-        previously imported lessons. Session and invitation records have expiry
-        times; expired records may remain in storage until maintenance. Private
-        backups may retain earlier copies and are handled separately from the
-        live database. Bună does not claim an automatic backup-deletion
-        schedule.
+        previously imported lessons. Session, invitation and password-reset
+        records have expiry times; expired records may remain in storage until
+        maintenance. Private backups may retain earlier copies and are handled
+        separately from the live database. Bună does not claim an automatic
+        backup-deletion schedule.
       </p>
       <p>
         The browser uses a session cookie to keep you signed in. It may keep an
