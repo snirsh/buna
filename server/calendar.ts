@@ -93,6 +93,136 @@ export type CalendarConfig = {
   encryptionKey: string;
 };
 type CalendarAccount = "owner" | "teacher" | "mail";
+/**
+ * Google's error codes that the reset log may carry. Anything else Google
+ * sends is dropped, so the log never repeats a string Google chose.
+ */
+const oauthErrors = z.enum([
+  "invalid_request",
+  "invalid_client",
+  "invalid_grant",
+  "unauthorized_client",
+  "unsupported_grant_type",
+  "invalid_scope",
+  "access_denied",
+  "admin_policy_enforced",
+  "org_internal",
+  "deleted_client",
+  "disabled_client",
+  "server_error",
+  "temporarily_unavailable",
+]);
+const gmailStatuses = z.enum([
+  "CANCELLED",
+  "UNKNOWN",
+  "INVALID_ARGUMENT",
+  "DEADLINE_EXCEEDED",
+  "NOT_FOUND",
+  "ALREADY_EXISTS",
+  "PERMISSION_DENIED",
+  "UNAUTHENTICATED",
+  "RESOURCE_EXHAUSTED",
+  "FAILED_PRECONDITION",
+  "ABORTED",
+  "OUT_OF_RANGE",
+  "UNIMPLEMENTED",
+  "INTERNAL",
+  "UNAVAILABLE",
+  "DATA_LOSS",
+]);
+const gmailReasons = z.enum([
+  "badRequest",
+  "invalid",
+  "invalidArgument",
+  "invalidParameter",
+  "required",
+  "parseError",
+  "authError",
+  "unauthorized",
+  "forbidden",
+  "insufficientPermissions",
+  "accessNotConfigured",
+  "domainPolicy",
+  "notFound",
+  "conflict",
+  "failedPrecondition",
+  "limitExceeded",
+  "quotaExceeded",
+  "rateLimitExceeded",
+  "userRateLimitExceeded",
+  "dailyLimitExceeded",
+  "backendError",
+  "internalError",
+]);
+/** Google answered and refused, so it did not take the mail. */
+type Refusal =
+  | {
+      reason: "token_refresh_failed";
+      status: number;
+      code?: z.infer<typeof oauthErrors>;
+    }
+  | {
+      reason: "gmail_error";
+      status: number;
+      code?: z.infer<typeof gmailStatuses> | number;
+      gmailReason?: z.infer<typeof gmailReasons>;
+    };
+/** What a failed Google call can tell. */
+type GoogleFailure = { reason: "network" | "unconfirmed" } | Refusal;
+/**
+ * Why a mail did not go out. `stage` is `send` once the Gmail send request
+ * was made, from which point Gmail may have the mail.
+ */
+export type MailFailure =
+  | { reason: "not_configured" | "no_mail_token" | "unconfirmed" }
+  | { reason: "timed_out" | "network"; stage: "token" | "send" }
+  | Refusal;
+/** Whether Gmail may have accepted the mail, so its link has to keep working. */
+export function mayHaveSent(failure: MailFailure) {
+  return (
+    failure.reason === "unconfirmed" ||
+    ("stage" in failure && failure.stage === "send")
+  );
+}
+export type MailOutcome =
+  { outcome: "sent" } | ({ outcome: "send_failed" } & MailFailure);
+/**
+ * An ApiError that also says which Google step failed. `failure` may read the
+ * error body, so only a caller that asks for it waits on that read, and never
+ * past `deadline`.
+ */
+export class GoogleError extends ApiError {
+  failure: (deadline?: AbortSignal) => Promise<GoogleFailure>;
+  constructor(
+    status: number,
+    message: string,
+    failure: (deadline?: AbortSignal) => Promise<GoogleFailure>,
+  ) {
+    super(status, message);
+    this.failure = failure;
+  }
+}
+/** Resolves once `deadline` has fired, and never when there is none. */
+function expiry(deadline: AbortSignal | undefined) {
+  return new Promise<undefined>((resolve) => {
+    if (deadline?.aborted) resolve(undefined);
+    deadline?.addEventListener("abort", () => resolve(undefined), {
+      once: true,
+    });
+  });
+}
+const oauthErrorSchema = z.object({
+  error: oauthErrors.optional().catch(undefined),
+});
+const gmailErrorSchema = z.object({
+  error: z.object({
+    code: z.number().optional(),
+    status: gmailStatuses.optional().catch(undefined),
+    errors: z
+      .array(z.object({ reason: gmailReasons.optional().catch(undefined) }))
+      .optional(),
+  }),
+});
 const busyIntervalSchema = z
   .object({
     start: z.iso.datetime({ offset: true }),
@@ -353,9 +483,10 @@ export class Calendar {
         ]),
       });
     } catch {
-      throw new ApiError(
+      throw new GoogleError(
         503,
         "Google Calendar is unavailable. If you were booking, retry the same request to confirm its outcome.",
+        async () => ({ reason: "network" }),
       );
     }
   }
@@ -374,9 +505,19 @@ export class Calendar {
       }),
     });
     if (!response.ok)
-      throw new ApiError(
+      throw new GoogleError(
         503,
         `${target === "teacher" ? "Teacher" : "Snir"} needs to reconnect Google Calendar.`,
+        async (deadline) => ({
+          reason: "token_refresh_failed",
+          status: response.status,
+          code: oauthErrorSchema.safeParse(
+            await Promise.race([
+              response.json().catch(() => null),
+              expiry(deadline),
+            ]),
+          ).data?.error,
+        }),
       );
     return tokensSchema.parse(await response.json());
   }
@@ -2224,7 +2365,10 @@ export class Calendar {
     };
   }
   private async sendEmail(raw: string, signal?: AbortSignal) {
-    const token = await this.token("mail", signal);
+    return this.gmailSend(await this.token("mail", signal), raw, signal);
+  }
+  /** Sends one message and returns its Gmail id. Once it has asked Gmail, it throws only GoogleError. */
+  private async gmailSend(token: string, raw: string, signal?: AbortSignal) {
     const response = await this.fetch(
       "https://gmail.googleapis.com/gmail/v1/users/me/messages/send",
       {
@@ -2237,34 +2381,68 @@ export class Calendar {
         body: JSON.stringify({ raw }),
       },
     );
-    if (
-      !response.ok ||
-      !z
-        .object({ id: z.string() })
-        .safeParse(await response.json().catch(() => null)).success
-    )
-      throw new ApiError(503, "Email submission could not be confirmed.");
+    const unconfirmed = "Email submission could not be confirmed.";
+    if (!response.ok)
+      throw new GoogleError(503, unconfirmed, async (deadline) => {
+        const error = gmailErrorSchema.safeParse(
+          await Promise.race([
+            response.json().catch(() => null),
+            expiry(deadline),
+          ]),
+        ).data?.error;
+        return {
+          reason: "gmail_error",
+          status: response.status,
+          code: error?.status ?? error?.code,
+          gmailReason: error?.errors?.[0]?.reason,
+        };
+      });
+    const sent = z
+      .object({ id: z.string() })
+      .safeParse(await response.json().catch(() => null));
+    if (!sent.success)
+      throw new GoogleError(503, unconfirmed, async () => ({
+        reason: "unconfirmed",
+      }));
+    return sent.data.id;
   }
   async sendPasswordReset(
     recipient: string,
     link: string,
     deadline: AbortSignal | undefined,
-  ): Promise<"sent" | "not-connected" | "send-failed" | "timed-out"> {
-    if (!this.configured() || !(await this.storedRefresh("mail")))
-      return "not-connected";
+  ): Promise<MailOutcome> {
+    if (!this.configured())
+      return { outcome: "send_failed", reason: "not_configured" };
+    if (!(await this.storedRefresh("mail")))
+      return { outcome: "send_failed", reason: "no_mail_token" };
+    const raw = passwordResetRaw(
+      recipient,
+      link,
+      this.config.ownerEmail,
+      `reset-${randomUUID()}`,
+    );
+    let stage: "token" | "send" = "token";
     try {
-      await this.sendEmail(
-        passwordResetRaw(
-          recipient,
-          link,
-          this.config.ownerEmail,
-          `reset-${randomUUID()}`,
-        ),
-        deadline,
-      );
-      return "sent";
-    } catch {
-      return deadline?.aborted ? "timed-out" : "send-failed";
+      const token = await this.token("mail", deadline);
+      stage = "send";
+      const id = await this.gmailSend(token, raw, deadline);
+      return id
+        ? { outcome: "sent" }
+        : { outcome: "send_failed", reason: "unconfirmed" };
+    } catch (error) {
+      const failure =
+        error instanceof GoogleError
+          ? await error.failure(deadline)
+          : undefined;
+      // A refusal is Google's answer, so it stands even after the deadline.
+      if (failure && "status" in failure)
+        return { outcome: "send_failed", ...failure };
+      if (deadline?.aborted)
+        return { outcome: "send_failed", reason: "timed_out", stage };
+      if (failure?.reason === "network")
+        return { outcome: "send_failed", reason: "network", stage };
+      if (failure) return { outcome: "send_failed", reason: "unconfirmed" };
+      throw error;
     }
   }
   private async emailCancellation(actor: Actor, id: string) {

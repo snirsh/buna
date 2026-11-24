@@ -9,7 +9,12 @@ import { pathToFileURL } from "node:url";
 import { z } from "zod";
 import { stateSchema, durationSchema } from "../src/model.ts";
 import { Store, ApiError, type Actor } from "./store.ts";
-import { Calendar, type CalendarConfig } from "./calendar.ts";
+import {
+  Calendar,
+  mayHaveSent,
+  type CalendarConfig,
+  type MailOutcome,
+} from "./calendar.ts";
 import { cancelRequestSchema } from "../src/cancellations.ts";
 import { warningSchema } from "../src/proposals.ts";
 import { renderProposalEmail } from "./mail.ts";
@@ -150,6 +155,71 @@ async function body(request: IncomingMessage): Promise<unknown> {
     throw new ApiError(400, "Invalid JSON.");
   }
 }
+/** Error names safe to log. pg names its query errors "error". */
+const errorNames = [
+  "Error",
+  "TypeError",
+  "RangeError",
+  "SyntaxError",
+  "ReferenceError",
+  "AbortError",
+  "TimeoutError",
+  "ZodError",
+  "ApiError",
+  "GoogleError",
+  "DatabaseError",
+  "error",
+] as const;
+type Failed = {
+  outcome: "error";
+  reason: (typeof errorNames)[number] | "unknown";
+};
+/** What happened to the reset token after a mail that did not go out. */
+type Cleanup = "kept" | "deleted";
+type ResetRequestLog =
+  | { outcome: "rate_limited"; scope: "ip" | "email" }
+  | { outcome: "forbidden_origin" | "invalid_input" | "no_match" | "sent" }
+  | (Extract<MailOutcome, { outcome: "send_failed" }> & { cleanup: Cleanup })
+  | (Failed & { cleanup?: Cleanup });
+function failed(error: unknown): Failed {
+  const name = error instanceof Error ? error.name : undefined;
+  return {
+    outcome: "error",
+    reason: errorNames.find((known) => known === name) ?? "unknown",
+  };
+}
+/** One line per forgot request, for searching Vercel logs. Never names the account. */
+function logResetRequest(entry: ResetRequestLog, sender: string) {
+  const field = (key: string, value: string | number | undefined) =>
+    value === undefined
+      ? []
+      : [
+          `${key}=${String(value)
+            .replace(/[^A-Za-z0-9_.:-]/g, "_")
+            .slice(0, 64)}`,
+        ];
+  const mailed = entry.outcome === "sent" || entry.outcome === "send_failed";
+  const line = [
+    "password_reset_request",
+    ...field("outcome", entry.outcome),
+    ...field("scope", "scope" in entry ? entry.scope : undefined),
+    ...field("reason", "reason" in entry ? entry.reason : undefined),
+    ...field("stage", "stage" in entry ? entry.stage : undefined),
+    ...field("status", "status" in entry ? entry.status : undefined),
+    ...field("code", "code" in entry ? entry.code : undefined),
+    ...field(
+      "gmail_reason",
+      "gmailReason" in entry ? entry.gmailReason : undefined,
+    ),
+    ...field("cleanup", "cleanup" in entry ? entry.cleanup : undefined),
+    ...(mailed
+      ? [`sender=${sender[0]}***${sender.slice(sender.indexOf("@"))}`]
+      : []),
+  ].join(" ");
+  if (entry.outcome === "send_failed" || entry.outcome === "error")
+    console.error(line);
+  else console.log(line);
+}
 function cookieToken(request: IncomingMessage) {
   const value = request.headers.cookie
     ?.split(";")
@@ -219,8 +289,11 @@ export async function createApplication(config: Config) {
         method !== "GET" &&
         method !== "HEAD" &&
         !config.allowedOrigins.includes(request.headers.origin ?? "")
-      )
+      ) {
+        if (url.pathname === "/api/password/forgot" && method === "POST")
+          logResetRequest({ outcome: "forbidden_origin" }, config.ownerEmail);
         throw new ApiError(403, "This request did not originate from Bună.");
+      }
       if (url.pathname === "/api/health")
         return json(response, 200, { ok: true });
       if (url.pathname === "/api/login" && method === "POST") {
@@ -248,40 +321,67 @@ export async function createApplication(config: Config) {
         return json(response, 200, actor);
       }
       if (url.pathname === "/api/password/forgot" && method === "POST") {
-        await authRateLimit(request);
-        const { email } = z
-          .object({ email: emailSchema })
-          .parse(await body(request));
-        // Every accepted answer waits for the floor. Mail work stops at 80% of
-        // it, so a slow Google cannot make a real account answer later.
+        let email: string;
+        try {
+          await authRateLimit(request);
+          ({ email } = z
+            .object({ email: emailSchema })
+            .parse(await body(request)));
+        } catch (error) {
+          logResetRequest(
+            error instanceof ApiError && error.status === 429
+              ? { outcome: "rate_limited", scope: "ip" }
+              : error instanceof ApiError || error instanceof z.ZodError
+                ? { outcome: "invalid_input" }
+                : failed(error),
+            config.ownerEmail,
+          );
+          throw error;
+        }
+        let result: ResetRequestLog,
+          token: string | null = null;
+        try {
+          if (!(await store.consumeAuthAttempt(`reset:${email}`, 3)))
+            result = { outcome: "rate_limited", scope: "email" };
+          else {
+            token = await store.createPasswordReset(email);
+            result = { outcome: "no_match" };
+          }
+        } catch (error) {
+          result = failed(error);
+        }
+        // The floor and the mail deadline start together once the DB work is
+        // done. A slow DB cannot eat the mail budget, and mail stops at 80% of
+        // the floor, so a real account cannot answer later than an unknown one.
         const floorMs = config.passwordResetFloorMs ?? 3000,
           floor = delay(floorMs),
           deadline =
             floorMs > 0 ? AbortSignal.timeout(floorMs * 0.8) : undefined;
-        try {
-          if (await store.consumeAuthAttempt(`reset:${email}`, 3)) {
-            const token = await store.createPasswordReset(email);
-            if (token) {
-              const origin =
-                config.allowedOrigins.find(
-                  (allowed) => allowed === request.headers.origin,
-                ) ?? config.origin;
-              const outcome = await calendar.sendPasswordReset(
+        if (token)
+          try {
+            const origin =
+              config.allowedOrigins.find(
+                (allowed) => allowed === request.headers.origin,
+              ) ?? config.origin;
+            const mail = await calendar
+              .sendPasswordReset(
                 email,
                 `${origin}/#/reset?token=${token}`,
                 deadline,
-              );
-              if (outcome !== "sent") {
-                await store.deletePasswordReset(token);
-                console.error(`password reset mail failed: ${outcome}`);
-              }
+              )
+              .catch(failed);
+            if (mail.outcome === "sent") result = mail;
+            else {
+              // Keep a link Gmail may deliver. The delete matches this
+              // request's own hash, so it never removes a newer request's link.
+              const kept = mail.outcome === "send_failed" && mayHaveSent(mail);
+              if (!kept) await store.deletePasswordReset(token);
+              result = { ...mail, cleanup: kept ? "kept" : "deleted" };
             }
+          } catch (error) {
+            result = failed(error);
           }
-        } catch (error) {
-          console.error(
-            `password reset request failed: ${error instanceof Error ? error.name : "unknown"}`,
-          );
-        }
+        logResetRequest(result, config.ownerEmail);
         await floor;
         return json(response, 200, { ok: true });
       }

@@ -1979,6 +1979,9 @@ async function rescheduleFixture({ start = 600, duration = 60 } = {}) {
     sends = 0,
     losePatch = false,
     loseMail = false,
+    refuseMail = false,
+    refuseMailToken = false,
+    mailId = "sent-id",
     teacherBlocked = false,
     stale = false,
     rawMail = "";
@@ -1990,14 +1993,17 @@ async function rescheduleFixture({ start = 600, duration = 60 } = {}) {
   );
   f.app.calendar.fetch = async (url, init = {}) => {
     if (url.includes("/token"))
-      return Response.json({ access_token: "access" });
+      return refuseMailToken && String(init.body).includes("mail-refresh")
+        ? stalledRefusal(400)
+        : Response.json({ access_token: "access" });
     if (url.includes("gmail/v1")) {
       sends++;
       rawMail = z
         .object({ raw: z.string() })
         .parse(JSON.parse(String(init.body))).raw;
       if (loseMail) throw new Error("Lost email response");
-      return Response.json({ id: "sent-id" });
+      if (refuseMail) return stalledRefusal(403);
+      return Response.json({ id: mailId });
     }
     if (url.endsWith("/freeBusy"))
       return freeBusyResponse(
@@ -2145,6 +2151,24 @@ async function rescheduleFixture({ start = 600, duration = 60 } = {}) {
     },
     set loseMail(value: boolean) {
       loseMail = value;
+    },
+    get refuseMail() {
+      return refuseMail;
+    },
+    set refuseMail(value: boolean) {
+      refuseMail = value;
+    },
+    get refuseMailToken() {
+      return refuseMailToken;
+    },
+    set refuseMailToken(value: boolean) {
+      refuseMailToken = value;
+    },
+    get mailId() {
+      return mailId;
+    },
+    set mailId(value: string) {
+      mailId = value;
     },
     get teacherBlocked() {
       return teacherBlocked;
@@ -3032,6 +3056,98 @@ test("a pending cancellation prevents approval and a pending Google move prevent
     assert.equal(g.deletes, 0);
   } finally {
     await g.close();
+  }
+});
+/** A Google refusal whose error body takes 3 s to finish arriving. */
+function stalledRefusal(status: number) {
+  return new Response(
+    new ReadableStream({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('{"error":{}'));
+        setTimeout(() => {
+          controller.enqueue(new TextEncoder().encode("}"));
+          controller.close();
+        }, 3000).unref();
+      },
+    }),
+    { status, headers: { "Content-Type": "application/json" } },
+  );
+}
+for (const [step, refuse, sends] of [
+  ["Gmail", "refuseMail", 2],
+  ["mail token", "refuseMailToken", 0],
+] as const)
+  test(`a ${step} refusal leaves proposal and cancellation email unknown without waiting on its body`, async () => {
+    const f = await rescheduleFixture();
+    try {
+      await f.app.store.setSecret(
+        `google-mail-refresh:${f.config.ownerEmail}`,
+        f.app.calendar.encrypt("mail-refresh"),
+      );
+      f[refuse] = true;
+      const quick = async (call: Promise<Response>) => {
+        const start = performance.now();
+        const response = await call;
+        assert.ok(performance.now() - start < 1500, "waited on the body");
+        return response;
+      };
+      const p = proposalSchema.parse(
+        await (
+          await f.call("/api/proposals", "POST", f.proposalInput, f.ownerCookie)
+        ).json(),
+      );
+      const mailed = await quick(
+        f.call(`/api/proposals/${p.id}/email`, "POST", {}, f.ownerCookie),
+      );
+      assert.equal(mailed.status, 200);
+      assert.equal(proposalSchema.parse(await mailed.json()).email, "unknown");
+      const cancelled = await quick(
+        f.call(
+          "/api/cancellations",
+          "POST",
+          cancellationInput(f),
+          f.ownerCookie,
+        ),
+      );
+      const result = cancellationResultSchema.parse(await cancelled.json());
+      assert.equal(result.cancellation.status, "cancelled");
+      assert.equal(result.cancellation.email, "unknown");
+      assert.equal(f.sends, sends);
+    } finally {
+      await f.close();
+    }
+  });
+test("an empty Gmail message id still counts as sent for proposal and cancellation email", async () => {
+  const f = await rescheduleFixture();
+  try {
+    await f.app.store.setSecret(
+      `google-mail-refresh:${f.config.ownerEmail}`,
+      f.app.calendar.encrypt("mail-refresh"),
+    );
+    f.mailId = "";
+    const p = proposalSchema.parse(
+      await (
+        await f.call("/api/proposals", "POST", f.proposalInput, f.ownerCookie)
+      ).json(),
+    );
+    const mailed = await f.call(
+      `/api/proposals/${p.id}/email`,
+      "POST",
+      {},
+      f.ownerCookie,
+    );
+    assert.equal(proposalSchema.parse(await mailed.json()).email, "sent");
+    const cancelled = await f.call(
+      "/api/cancellations",
+      "POST",
+      cancellationInput(f),
+      f.ownerCookie,
+    );
+    const result = cancellationResultSchema.parse(await cancelled.json());
+    assert.equal(result.cancellation.email, "sent");
+    assert.equal(f.sends, 2);
+  } finally {
+    await f.close();
   }
 });
 test("stale cancellation versions keep the event, and email failure does not undo a confirmed cancellation", async () => {
