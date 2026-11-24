@@ -25,6 +25,8 @@ type Options = {
   google?: boolean;
   floor?: number;
   production?: boolean;
+  /** `null` runs the server without OWNER_EMAIL. */
+  ownerEmail?: null;
 };
 
 async function fixture(options: Options = {}) {
@@ -32,8 +34,10 @@ async function fixture(options: Options = {}) {
   const config: Config = {
     origin: "http://127.0.0.1",
     allowedOrigins: ["http://127.0.0.1"],
-    ownerEmail: owner,
+    ownerEmail: options.ownerEmail === null ? null : owner,
     teacherEmail: teacher,
+    teacherName: "Teacher",
+    vacationsCalendarTitle: null,
     googleClientId: options.google === false ? "" : "client",
     googleClientSecret: options.google === false ? "" : "secret",
     encryptionKey: randomBytes(32).toString("base64"),
@@ -118,7 +122,11 @@ async function fixture(options: Options = {}) {
     throw new Error(`Unexpected Google request ${url}`);
   };
   async function account(email: string, role: "student" | "teacher") {
-    return app.store.claim(await app.store.invite(email, role), password);
+    return app.store.claim(
+      await app.store.invite(email, role),
+      password,
+      config.teacherName,
+    );
   }
   async function call(
     path: string,
@@ -1067,6 +1075,14 @@ const outcomes: Outcome[] = [
     body: neutral,
     stream: "error",
     line: `password_reset_request outcome=send_failed reason=not_configured cleanup=deleted sender=${sender}`,
+  },
+  {
+    name: "send_failed reason=not_configured without OWNER_EMAIL",
+    options: { ownerEmail: null },
+    status: 200,
+    body: neutral,
+    stream: "error",
+    line: "password_reset_request outcome=send_failed reason=not_configured cleanup=deleted",
   },
   {
     name: "send_failed reason=token_refresh_failed",

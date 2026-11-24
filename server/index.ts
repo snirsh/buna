@@ -11,12 +11,12 @@ import { stateSchema, durationSchema } from "../src/model.ts";
 import { Store, ApiError, type Actor } from "./store.ts";
 import {
   Calendar,
+  incomingWarningSchema,
   mayHaveSent,
   type CalendarConfig,
   type MailOutcome,
 } from "./calendar.ts";
 import { cancelRequestSchema } from "../src/cancellations.ts";
-import { warningSchema } from "../src/proposals.ts";
 import { renderProposalEmail } from "./mail.ts";
 import {
   authorizeSave,
@@ -83,13 +83,19 @@ export function configuration(env = process.env): Config {
   return {
     origin,
     allowedOrigins,
-    ownerEmail: z
-      .email()
-      .parse(env.OWNER_EMAIL ?? "owner@example.com")
-      .toLowerCase(),
+    ownerEmail: env.OWNER_EMAIL
+      ? z.email().parse(env.OWNER_EMAIL).toLowerCase()
+      : null,
     teacherEmail: env.TEACHER_EMAIL
       ? z.email().parse(env.TEACHER_EMAIL).toLowerCase()
       : null,
+    teacherName:
+      z
+        .string()
+        .trim()
+        .max(40)
+        .parse(env.TEACHER_NAME ?? "") || "Teacher",
+    vacationsCalendarTitle: env.VACATIONS_CALENDAR_TITLE?.trim() || null,
     googleClientId: env.GOOGLE_CLIENT_ID ?? "",
     googleClientSecret: env.GOOGLE_CLIENT_SECRET ?? "",
     encryptionKey: env.TOKEN_ENCRYPTION_KEY ?? "",
@@ -120,7 +126,7 @@ const bookingSchema = z.object({
   start: z.number().int().min(0).max(1439),
   duration: durationSchema,
   requestId: z.uuid(),
-  acknowledgedWarnings: z.array(warningSchema).default([]),
+  acknowledgedWarnings: z.array(incomingWarningSchema).default([]),
 });
 async function body(request: IncomingMessage): Promise<unknown> {
   if (!request.headers["content-type"]?.startsWith("application/json"))
@@ -189,7 +195,7 @@ function failed(error: unknown): Failed {
   };
 }
 /** One line per forgot request, for searching Vercel logs. Never names the account. */
-function logResetRequest(entry: ResetRequestLog, sender: string) {
+function logResetRequest(entry: ResetRequestLog, sender: string | null) {
   const field = (key: string, value: string | number | undefined) =>
     value === undefined
       ? []
@@ -212,7 +218,7 @@ function logResetRequest(entry: ResetRequestLog, sender: string) {
       "gmailReason" in entry ? entry.gmailReason : undefined,
     ),
     ...field("cleanup", "cleanup" in entry ? entry.cleanup : undefined),
-    ...(mailed
+    ...(mailed && sender
       ? [`sender=${sender[0]}***${sender.slice(sender.indexOf("@"))}`]
       : []),
   ].join(" ");
@@ -265,6 +271,15 @@ export async function createApplication(config: Config) {
   async function setSession(response: ServerResponse, actor: Actor) {
     sessionCookie(response, await store.session(actor));
   }
+  /** Without OWNER_EMAIL there is no owner, so no student account gets in. */
+  function admit(actor: Actor) {
+    if (actor.role === "student" && !config.ownerEmail)
+      throw new ApiError(
+        403,
+        "Owner sign-in is disabled until OWNER_EMAIL is configured.",
+      );
+    return actor;
+  }
   const handler = async (
     request: IncomingMessage,
     response: ServerResponse,
@@ -305,6 +320,7 @@ export async function createApplication(config: Config) {
           input.email,
           input.password,
         );
+        admit(actor);
         sessionCookie(response, session);
         return json(response, 200, actor);
       }
@@ -316,7 +332,9 @@ export async function createApplication(config: Config) {
             password: passwordSchema,
           })
           .parse(await body(request));
-        const actor = await store.claim(input.token, input.password);
+        const actor = admit(
+          await store.claim(input.token, input.password, config.teacherName),
+        );
         await setSession(response, actor);
         return json(response, 200, actor);
       }
@@ -392,7 +410,7 @@ export async function createApplication(config: Config) {
           .parse(await body(request));
         await setSession(
           response,
-          await store.resetPassword(input.token, input.password),
+          admit(await store.resetPassword(input.token, input.password)),
         );
         return json(response, 200, { ok: true });
       }
@@ -405,7 +423,7 @@ export async function createApplication(config: Config) {
             throw new ApiError(401, "Export access denied.");
           }
         } else {
-          const actor = await store.actor(cookieToken(request));
+          const actor = admit(await store.actor(cookieToken(request)));
           if (actor.role !== "student")
             throw new ApiError(403, "Only Snir can export words.");
         }
@@ -420,11 +438,20 @@ export async function createApplication(config: Config) {
           ),
         );
       }
+      if (url.pathname === "/api/session" && method === "GET") {
+        // The name is not secret, and the sign-in screen names the teacher too.
+        const { teacherName } = config;
+        try {
+          const actor = admit(await store.actor(cookieToken(request)));
+          return json(response, 200, { ...actor, teacherName });
+        } catch (error) {
+          if (!(error instanceof ApiError) || error.status !== 401) throw error;
+          return json(response, 401, { error: error.message, teacherName });
+        }
+      }
       if (url.pathname.startsWith("/api/")) {
         const token = cookieToken(request),
-          actor = await store.actor(token);
-        if (url.pathname === "/api/session" && method === "GET")
-          return json(response, 200, actor);
+          actor = admit(await store.actor(token));
         if (url.pathname === "/api/practice/check" && method === "POST") {
           owner(actor);
           const input = z
@@ -578,15 +605,18 @@ export async function createApplication(config: Config) {
           if (!config.teacherEmail)
             throw new ApiError(
               503,
-              "Configure Teacher’s email on the server before creating an invitation.",
+              `Configure ${config.teacherName}’s email on the server before creating an invitation.`,
             );
           if (input.email !== config.teacherEmail)
             throw new ApiError(
               403,
-              "Invitations are restricted to Teacher’s configured email.",
+              `Invitations are restricted to ${config.teacherName}’s configured email.`,
             );
           if (input.email === config.ownerEmail)
-            throw new ApiError(400, "Use Teacher’s email, not your own.");
+            throw new ApiError(
+              400,
+              `Use ${config.teacherName}’s email, not your own.`,
+            );
           const teacher = await store.teacherEmail();
           if (teacher && teacher !== input.email)
             throw new ApiError(

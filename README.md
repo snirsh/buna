@@ -1,8 +1,8 @@
 # Bună
 
-A private Romanian learning companion for Snir and Teacher. Capture words, meanings and personal connections, practice recall, exchange homework and feedback, and keep lesson notes together.
+A Romanian learning companion for two people, a learner (Snir) and the teacher. Capture words, meanings and personal connections, practice recall, exchange homework and feedback, and keep lesson notes together.
 
-This repository is local at `~/PrivateProjects/buna`. It includes the full React source, server, imported lesson snapshot, design decisions, references, and earlier screenshots. The original prototype remains in the Codex workspace. The private source repository is [snirsh/buna](https://github.com/snirsh/buna). The app is live at [buna-chi.vercel.app](https://buna-chi.vercel.app), hosted on Vercel with Neon PostgreSQL on the free plan. Google Calendar still needs its OAuth client and Snir’s consent.
+This repository holds the full React source, the Node server, design decisions and references. The app runs at [buna.snirsh.codes](https://buna.snirsh.codes) on Vercel with Neon PostgreSQL. Google Calendar needs a Google OAuth client and the owner's consent; see `docs/GOOGLE-SETUP.md`.
 
 ## Run locally
 
@@ -18,19 +18,28 @@ npm start
 
 The bootstrap command prints a private, one-use account link. Open it to choose Snir's password, then use [Bună locally](http://127.0.0.1:3000). The link expires after seven days. Running bootstrap again revokes older unused owner links and can reset the owner's password after claiming the new link.
 
-`npm run setup` creates a private `.env` and an ignored `data/` directory. Local persistence uses PGlite, a PostgreSQL engine; production uses a remote PostgreSQL database. It never replaces an existing encryption key. Keep `.env`, database files, backups and invitation links out of Git. The server starts with the seven imported lessons and empty vocabulary and homework lists. Existing SQLite data can be preserved with `npm run migrate:sqlite`; see the deployment guide before changing an existing database.
+`npm run setup` creates a private `.env` and an ignored `data/` directory. Local persistence uses PGlite, a PostgreSQL engine; production uses a remote PostgreSQL database. It never replaces an existing encryption key. Keep `.env`, database files, backups and invitation links out of Git. The server starts a fresh workspace with no lessons and empty vocabulary and homework lists. An existing workspace is never reseeded. Existing SQLite data can be preserved with `npm run migrate:sqlite`; see the deployment guide before changing an existing database.
+
+The people in the shared space and the owner's vacations calendar come from the server environment (see `.env.example`; [the deployment guide](docs/DEPLOYMENT.md) lists the rest):
+
+| Variable | Meaning |
+| --- | --- |
+| `OWNER_EMAIL` | Snir's sign-in and Google account. Unset or empty, the server still runs but refuses every owner sign-in and owner session. |
+| `TEACHER_EMAIL` | The only address a teacher invitation may use. Unset, invitations and the teacher's calendar stay off. |
+| `TEACHER_NAME` | The teacher's name in the app and in server messages, at most 40 characters. Unset, the app says "Teacher". The browser reads it from `GET /api/session`, never from the static bundle. |
+| `VACATIONS_CALENDAR_TITLE` | The exact title of the owner's vacations calendar, matched case-insensitively when Snir connects Google Calendar. Unset, no vacations calendar is connected and the server logs `vacations_calendar title_unset` once. |
 
 Local PGlite must be opened by one process at a time. Stop `npm start` before running a local bootstrap, backup, or migration command. Production PostgreSQL supports concurrent serverless connections.
 
 For frontend development, run `npm start` and `npm run dev` in separate terminals. Vite proxies `/api` to the local server. The built server URL is the simplest route for everyday local use. `npm run preview` previews assets only; it is not the shared application server.
 
-## Give Teacher access
+## Give the teacher access
 
-Sign in as Snir, open Settings, enter Teacher's confirmed email, and create a private invitation. The server permits only the address configured in `TEACHER_EMAIL`. Share the link directly with her. Bună does not email invitations. Whoever holds an unused claim link can activate its account, so share it privately. Teacher chooses her own password and signs in without a work account. Roles come from the server, and the role preview selector has been removed.
+Sign in as Snir, open Settings, enter the teacher's confirmed email, and create a private invitation. The server permits only the address configured in `TEACHER_EMAIL`. Share the link directly with her. Bună does not email invitations. Whoever holds an unused claim link can activate its account, so share it privately. The teacher chooses her own password and signs in with her own Bună account. Roles come from the server, and the role preview selector has been removed.
 
 Bună sends one kind of account email: the password reset. **Forgot password?** on the sign-in screen emails a one-time link that works for 60 minutes. It goes through Snir's connected Google email (**Settings**, then **Connect email sending**), so reset mail needs that connection.
 
-Teacher can add and check words, set homework and review submitted work. Snir can capture words, record personal connections, practice, draft and submit homework. Both can write lesson notes and request a booking. Teacher accounts cannot access the Google connection controls or tokens.
+The teacher can add and check words, set homework and review submitted work. Snir can capture words, record personal connections, practice, draft and submit homework. Both can write lesson notes and request a booking. Teacher accounts cannot access the Google connection controls or tokens.
 
 ## Connect your calendar
 
@@ -38,7 +47,7 @@ Follow [deployment and Google setup](docs/DEPLOYMENT.md). The deployed app needs
 
 The server checks both calendars to suggest free times Sunday through Thursday, 08:00 to 15:30 in Asia/Jerusalem, for 45, 60 or 90 minutes. Either person can enter any valid future date and time. Bold warnings identify who is unavailable, unknown availability, and times outside schedule hours. Sending a request with warnings requires confirmation. Native OOO, transparent events, declined invitations, and working-location events do not count as conflicts. Exact OOO and Out of Office titles are also ignored when Google identifies Snir as the organizer.
 
-Sending a request records the sender's approval. The calendar event is created only after the other person approves in Bună. Approval creates the event with a Google Meet link and sends Teacher a calendar invitation. Both people can also propose a new time for an existing lesson. The current event stays unchanged until the counterpart approves. Availability warnings do not prevent approval. Either participant can cancel an upcoming lesson with a required note.
+Sending a request records the sender's approval. The calendar event is created only after the other person approves in Bună. Approval creates the event with a Google Meet link and sends the teacher a calendar invitation. Both people can also propose a new time for an existing lesson. The current event stays unchanged until the counterpart approves. Availability warnings do not prevent approval. Either participant can cancel an upcoming lesson with a required note.
 
 Only lesson records, suggested times, and availability warnings reach the shared UI. Work meeting details and encrypted Google refresh tokens remain on the server.
 
@@ -66,20 +75,21 @@ Access is limited to Snir's signed-in session or `Authorization: Bearer <token>`
 npm run verify
 ```
 
-This runs model tests, real HTTP tests with temporary PostgreSQL databases, calendar adapter tests with fixtures, TypeScript, a production build, and a check that imported calendar IDs and timestamps are absent from unauthenticated HTML. Calendar fixtures do not verify a real Google account. Separate real Neon and production HTTPS checks are recorded in `docs/production-verification.json` and `docs/DEPLOYMENT.md`. Earlier visual evidence in `.impeccable/review/` belongs to the prototype; the authenticated UI has not been browser-verified because local browser use is disabled in Work settings.
+This runs model tests, real HTTP tests with temporary PostgreSQL databases, calendar adapter tests with fixtures, TypeScript, a production build, and a check that Google Calendar event links and the configured account emails are absent from unauthenticated HTML. Calendar fixtures do not verify a real Google account. Separate real Neon and production HTTPS checks are recorded in `docs/production-verification.json` and `docs/DEPLOYMENT.md`. Browser checks of the UI are the `verify:*` scripts in `package.json`; their screenshots stay local and are not committed.
 
 ## Repository map
 
 | Path | Contents |
 | --- | --- |
 | `src/` | React UI, API client, shared Zod learning schemas and rules |
-| `server/` | Sessions, permissions, PostgreSQL storage, Google adapter, private lesson seed and HTTP tests |
+| `server/` | Sessions, permissions, PostgreSQL storage, Google adapter and HTTP tests |
 | `scripts/` | Local setup, owner bootstrap, backup and package verification |
 | `docs/DEPLOYMENT.md` | Hosting, Google consent, deployment gates and operations |
 | `docs/ARCHITECTURE.md` | Chosen design and tradeoffs |
 | `docs/decisions.tsv` | Decision and verification trail |
-| `DESIGN.md`, `.impeccable/` | Full design system, references, decisions and historical review evidence |
+| `DESIGN.md`, `.impeccable/` | Full design system, references, decisions and review notes |
 | `api/index.ts`, `vercel.json` | Vercel function entry point and deployment routing |
-| `server/calendar-lessons.json` | Seven authorized lesson records, kept out of the frontend bundle |
+
+Bună is released under the MIT License; see `LICENSE`.
 
 See `THIRD-PARTY-LICENSES.txt` for bundled library and Figtree licenses. Regenerate `dist/index.html` from source. Never edit the build directly.

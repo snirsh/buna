@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
 import { z } from "zod";
 import { calendarStatusSchema, request } from "./api";
+import { useTeacherName } from "./teacher-name";
 
 export function CalendarConnection({ role }: { role: "student" | "teacher" }) {
+  const teacherName = useTeacherName();
   const [status, setStatus] = useState<z.infer<
     typeof calendarStatusSchema
   > | null>(null);
@@ -44,11 +46,11 @@ export function CalendarConnection({ role }: { role: "student" | "teacher" }) {
                   ? "Snir needs to connect Google Calendar before approved requests can create events. You can still send a request."
                   : role === "teacher"
                     ? "Connect your Google Calendar to find times when you and Snir are both free."
-                    : "Teacher can connect Google Calendar from her Lessons page. Until then, her availability is unknown."}
+                    : `${teacherName} can connect Google Calendar from her Lessons page. Until then, her availability is unknown.`}
             </p>
             <p className="quiet">
-              Snir: {status.ownerConnected ? "Connected" : "Not connected"} ·
-              Teacher:{" "}
+              Snir: {status.ownerConnected ? "Connected" : "Not connected"} ·{" "}
+              {teacherName}:{" "}
               {status.teacherConnected ? "Connected" : "Not connected"}
             </p>
           </>

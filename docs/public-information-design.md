@@ -22,12 +22,7 @@ The HTML includes a skip link, named navigation regions, one main landmark, and 
 
 ## Review evidence
 
-On 2 November 2026, the public HTML and stylesheet were checked against the existing `DESIGN.md` and `PRODUCT.md`. All four rendered screenshots were inspected for text wrapping, reading hierarchy, navigation, and consistency with the existing design:
-
-- `.impeccable/review/about-desktop.png`
-- `.impeccable/review/about-mobile.png`
-- `.impeccable/review/privacy-desktop.png`
-- `.impeccable/review/privacy-mobile.png`
+On 2 November 2026, the public HTML and stylesheet were checked against the existing `DESIGN.md` and `PRODUCT.md`. Four rendered screenshots (about and privacy, at desktop and mobile widths) were inspected for text wrapping, reading hierarchy, navigation, and consistency with the existing design. The screenshots are not kept in the repository.
 
 The finish reviewer returned a ship verdict with no material findings after reviewing all four screenshots. The rendered pages preserve the existing yellow, Figtree, and charcoal treatment, and the mobile captures show the full documents without clipped text.
 

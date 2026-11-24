@@ -1,26 +1,28 @@
 # Deploy Bună on Vercel
 
-Source repository: https://github.com/snirsh/buna. It is private. The user selected their existing Vercel account for the frontend and API. Vercel authorization is complete. Production is live in Snir’s Hobby workspace. The canonical address is https://buna.snirsh.codes, and https://buna-chi.vercel.app still serves the same deployment as an alias. Neon resource `buna-db` uses the `free_v3` plan in Frankfurt and is connected only to production. GitHub pushes to `main` trigger deployment. Metadata is recorded in deployment.json; HTTP checks are in production-verification.json.
+This guide deploys Bună to Vercel with a Neon PostgreSQL database. Vercel serves the frontend and the API, and pushes to `main` deploy through Vercel's Git integration. The hosting provider and regions are recorded in deployment.json; HTTP checks are in production-verification.json.
 
 ## Architecture
 
 Vercel serves the Vite build and routes `/api/*` to `api/index.ts`. The API uses PostgreSQL for learning data, accounts, sessions, OAuth state, encrypted Google credentials, rate limits and booking requests. Production requires `DATABASE_URL` and never stores shared data on a function's temporary filesystem.
 
-Neon through Vercel Marketplace is provisioned on its free plan. No paid service was purchased. PGlite provides a local PostgreSQL engine for development and tests. The earlier SQLite implementation remains in Git history, and a migration script preserves existing local data.
+Neon through the Vercel Marketplace provides the database; its free plan is enough. PGlite provides a local PostgreSQL engine for development and tests. The earlier SQLite implementation remains in Git history, and a migration script preserves existing local data.
 
 References: [Vercel storage integrations](https://vercel.com/docs/marketplace-storage), [Node runtimes](https://vercel.com/docs/functions/runtimes/node-js/node-js-versions), [system environment variables](https://vercel.com/docs/environment-variables/system-environment-variables).
 
 ## Provision and deploy
 
-1. Complete Vercel CLI sign-in, then verify the authenticated username and available teams. Use Snir's personal/default scope unless a different scope is selected explicitly.
-2. Create and link a Vercel project named `buna`. Connect it to the private GitHub repository. Keep automatic deployment disconnected until production secrets and the database are configured.
+1. Complete Vercel CLI sign-in, then verify the authenticated username and available teams. Use the personal or team scope you intend to deploy under.
+2. Create and link a Vercel project named `buna`. Connect it to the GitHub repository. Keep automatic deployment disconnected until production secrets and the database are configured.
 3. Add the Neon Marketplace integration, choose an appropriate confirmed free plan, and connect it to the **production** environment. Do not share the production database with preview deployments by default. The integration supplies `DATABASE_URL`.
 4. Set production environment variables:
 
 | Variable | Value |
 | --- | --- |
-| `OWNER_EMAIL` | `owner@example.com` |
-| `TEACHER_EMAIL` | `set-in-vercel-env-TEACHER_EMAIL` |
+| `OWNER_EMAIL` | The owner's sign-in and Google account email. Unset or empty, the server runs but refuses every owner sign-in and owner session |
+| `TEACHER_EMAIL` | set in vercel env TEACHER_EMAIL |
+| `TEACHER_NAME` | The teacher's name in the app and server messages, at most 40 characters. Unset shows "Teacher" |
+| `VACATIONS_CALENDAR_TITLE` | The exact title of the owner's vacations calendar, matched case-insensitively. Unset, no vacations calendar is connected |
 | `TOKEN_ENCRYPTION_KEY` | 32 random bytes encoded as base64, held as a secret |
 | `APP_ORIGIN` | The canonical HTTPS production origin, `https://buna.snirsh.codes` |
 | `APP_ALLOWED_ORIGINS` | Optional comma-separated extra origins allowed to send mutations, such as `https://buna-chi.vercel.app` |
@@ -33,10 +35,10 @@ Every generated link uses `APP_ORIGIN`: claim and invitation links, lesson and r
 
 To move the canonical origin, first add the new callback URI in Google Cloud (see GOOGLE-SETUP.md). Then set `APP_ORIGIN=https://buna.snirsh.codes` and `APP_ALLOWED_ORIGINS=https://buna-chi.vercel.app`, and redeploy.
 
-5. Pull production variables into an ignored private environment file when running migration or account bootstrap from this Mac. Never replace the local `.env` accidentally or print database URLs and keys.
-6. Run `npm run verify`, commit the exact source, push it to GitHub, and deploy that source with `vercel --prod`. `vercel.json` runs verification before building the deployment. The lockfile must use public npm tarball URLs; `scripts/verify-registry.mjs` rejects private registry hosts. The first build exposed work mirror URLs and the corrected lockfile deployed successfully.
+5. Pull production variables into an ignored private environment file when running migration or account bootstrap from a local machine. Never replace the local `.env` accidentally or print database URLs and keys.
+6. Run `npm run verify`, commit the exact source, push it to GitHub, and deploy that source with `vercel --prod`. `vercel.json` runs verification before building the deployment. The lockfile must use public npm tarball URLs; `scripts/verify-registry.mjs` rejects private registry hosts. A lockfile resolved through a private registry mirror fails this check, because Vercel cannot reach that mirror.
 7. Confirm the deployment status, actual HTTPS domain, `/api/health`, anonymous `/api/state` returning 401, and API routing. Verify the deployment commit matches GitHub `main`.
-8. Bootstrap the owner account against the production database and canonical origin, then open the private claim link to choose Snir's password. Create Teacher's account invitation at the same origin after owner sign-in. Share the link privately. Bună sends no email.
+8. Bootstrap the owner account against the production database and canonical origin, then open the private claim link to choose Snir's password. Create the teacher's account invitation at the same origin after owner sign-in. Share the link privately. Bună sends no email.
 9. Connect Vercel's Git integration so future pushes to `main` deploy automatically. Confirm that connection rather than assuming a CLI deployment created it.
 
 The local Vercel device URL is short-lived. If it expires, run `vercel login` again. Never put Vercel access tokens in source, shell arguments, or the application environment.
@@ -52,25 +54,25 @@ Browser-only learning data from the original prototype still needs its separate 
 ## Google Calendar
 
 1. Create or select an appropriate Google Cloud project and enable Google Calendar API.
-2. Configure OAuth consent for Snir's `owner@example.com` account. Only Snir authorizes the work calendar; Teacher never needs work access. work administrators may need to permit the requested scopes.
+2. Configure OAuth consent for the owner's Google account (the account set in OWNER_EMAIL). Only Snir authorizes his calendar; the teacher never needs access to the owner's account. The organization's admin policy, if any, may need to permit the requested scopes.
 3. Create a **Web application** OAuth client. Add the verified production URI `https://ACTUAL_PRODUCTION_HOST/api/calendar/callback`. Optionally add `http://127.0.0.1:3000/api/calendar/callback` for local testing.
 4. Store the client ID and secret in Vercel production variables and redeploy. Sign in as Snir, choose **Connect Google Calendar** in Settings, complete consent, then sync.
-5. Confirm both Romanian Lesson and Romanian studies records and the discovered vacations calendar. Own OOO remains available; real meetings block their times.
+5. Confirm both Romanian Lesson and Romanian studies records and the vacations calendar discovered by `VACATIONS_CALENDAR_TITLE`. Own OOO remains available; real meetings block their times.
 
-Owner scopes remain `openid`, `email`, `calendar.events`, and `calendar.calendarlist.readonly`. Teacher consent requests only `openid`, `email`, and `calendar.freebusy`. Declare the additional freebusy scope in Google Cloud Data Access. Teacher signs into her own Bună account, opens Lessons and chooses Connect my calendar. Google must verify her configured email. Booking stays unavailable until both credentials work. Each booking rechecks the teacher primary calendar through FreeBusy, fails closed on incomplete responses, and sends Teacher a Calendar invitation using `sendUpdates=all`. Existing bookings are not backfilled. Owner sync remains independent of teacher consent. The events scope is broader than lesson-only writes, so the server confines writes to its primary-calendar lesson booking operation. Refresh tokens stay encrypted in PostgreSQL; the encryption key remains in Vercel secrets. External testing consent configurations can expire refresh tokens, so confirm the project's publishing state and work policy before relying on continuous use.
+Owner scopes remain `openid`, `email`, `calendar.events`, and `calendar.calendarlist.readonly`. Teacher consent requests only `openid`, `email`, and `calendar.freebusy`. Declare the additional freebusy scope in Google Cloud Data Access. The teacher signs into her own Bună account, opens Lessons and chooses Connect my calendar. Google must verify her configured email. Booking stays unavailable until both credentials work. Each booking rechecks the teacher primary calendar through FreeBusy, fails closed on incomplete responses, and sends the teacher a Calendar invitation using `sendUpdates=all`. Existing bookings are not backfilled. Owner sync remains independent of teacher consent. The events scope is broader than lesson-only writes, so the server confines writes to its primary-calendar lesson booking operation. Refresh tokens stay encrypted in PostgreSQL; the encryption key remains in Vercel secrets. External testing consent configurations can expire refresh tokens, so confirm the project's publishing state and the organization's admin policy, if any, before relying on continuous use.
 
 References: [Google web-server OAuth](https://developers.google.com/identity/protocols/oauth2/web-server), [event listing](https://developers.google.com/workspace/calendar/api/v3/reference/events/list), [event creation](https://developers.google.com/workspace/calendar/api/v3/reference/events/insert).
 
 ## Verification gates
 
-- Anonymous requests cannot retrieve learning data; public HTML contains no imported lesson IDs or timestamps.
+- Anonymous requests cannot retrieve learning data; public HTML contains no Google Calendar event links or configured account emails.
 - Separate student and teacher sessions share a word and personal connection across reloads and independent server instances.
 - Teacher access can connect only the configured teacher Google account and cannot retrieve work meeting details.
 - Stale edits return conflicts with an exportable pending draft.
 - Cross-instance booking attempts serialize through PostgreSQL. Uncertain Google outcomes retain their request IDs and reconcile before another insert.
 - Failed Google requests prevent booking. After explicit approval of a test booking, confirm exactly one actual calendar event appears and sync handles its later removal.
 
-PGlite tests prove SQL behavior locally. They do not prove the real Neon network, Vercel deployment routing or real Google consent. Those require deployment checks. Browser access is available. Sign-out was verified in an isolated browser workspace, and the public information pages were reviewed at desktop and mobile sizes. A real Google Calendar test booking has not been created.
+PGlite tests prove SQL behavior locally. They do not prove the real Neon network, Vercel deployment routing or real Google consent. Those require deployment checks.
 
 ## Backup and recovery
 
@@ -78,19 +80,11 @@ For local PGlite, stop the app server before running bootstrap, backup or migrat
 
 Run `npm run backup` with the intended database environment. It writes a private JSON snapshot under `data/backups` in one repeatable-read transaction. The backup contains personal data, password hashes, hashed sessions and encrypted Google credentials. Retain the encryption key separately. Use the database provider's managed backup and restore tools for production point-in-time recovery; do not describe the JSON export as a tested full restore procedure.
 
-Run the owner bootstrap against the production database to recover Snir's account. A fresh invitation to Teacher's configured email can reset her password. Claiming a replacement link revokes the account's sessions. Links expire after seven days and are one-use bearer secrets, not independent proof of email ownership.
-
-## Current verified state
-
-The production site, API health, anonymous-data denial, strict Origin checks and static security headers pass real HTTPS checks. Real Neon checks also verified cross-connection advisory locking, authenticated student/teacher sessions in a temporary schema, shared word connections, stale-write rejection and persistence across independent connections. That test schema was removed afterward. The migrated production learning state matches the preserved local backup.
-
-Private account setup links for Snir and Teacher are stored separately under ignored `data/`. They have not been emailed. Google Calendar OAuth is connected to the owner and vacations calendars. Live sync verified seven lessons and a real availability query. Google OAuth is published In production. The owner reconnected after publishing; live token refresh, lesson sync and availability calls succeeded. See GOOGLE-SETUP.md. Teacher has not yet been verified as having claimed her invitation.
-
-The successful Vercel build passed all 24 tests and the normal strict TypeScript check. Vercel’s separate function transpilation emitted type-library lookup diagnostics for node and vite/client, then completed; the resulting function passed real HTTPS health, authentication and Origin checks. Those isolated transpilation diagnostics remain a tooling issue to investigate separately. They are not counted as a clean function-typecheck pass.
+Run the owner bootstrap against the production database to recover Snir's account. A fresh invitation to the teacher's configured email can reset her password. Claiming a replacement link revokes the account's sessions. Links expire after seven days and are one-use bearer secrets, not independent proof of email ownership.
 
 ## Reviewed rescheduling and proposal email
 
-A new `reschedule_proposals` table has immutable schedules/recipient, lifecycle state and one mail-attempt state. It is included in private backups/imports, with old backups defaulting it empty. Back up production before deploying migrations. Only owner-organized upcoming Romanian event instances may be proposed. One open suggestion per source event prevents conflicting negotiations. Opening a review URL is read-only and requires authentication; only the opposite participant can approve. Same-event conditional PATCH retains Calendar metadata and guests, adds Teacher if needed, and sends guest updates. Google marker recovery prevents a repeated update after lost responses. A committed applying claim prevents process crashes from making an in-flight change cancellable.
+A new `reschedule_proposals` table has immutable schedules/recipient, lifecycle state and one mail-attempt state. It is included in private backups/imports, with old backups defaulting it empty. Back up production before deploying migrations. Only owner-organized upcoming Romanian event instances may be proposed. One open suggestion per source event prevents conflicting negotiations. Opening a review URL is read-only and requires authentication; only the opposite participant can approve. Same-event conditional PATCH retains Calendar metadata and guests, adds the teacher if needed, and sends guest updates. Google marker recovery prevents a repeated update after lost responses. A committed applying claim prevents process crashes from making an in-flight change cancellable.
 
 Gmail sending is a separate owner consent using gmail.send. No provider key or domain is needed. Enable Gmail API, declare the scope, then have Snir authorize through Settings. Emails use the server-rendered yellow/charcoal HTML template and a plain-text alternative. Pending proposals can be previewed, copied or explicitly emailed. A mail failure never removes the proposal. Unknown Gmail outcomes are not auto-retried. Verification must use the disposable teacher preview and mocked Google boundaries, never real messages or reschedules.
 

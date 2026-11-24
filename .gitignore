@@ -12,3 +12,11 @@ data/
 !.env.example
 
 .vercel/
+
+# Local UI captures from scripts/verify-*.mjs (may show real names and calendars)
+.impeccable/review/*.png
+.impeccable/review/*.jpg
+!.impeccable/review/buna-logo-*.png
+
+# Local edit-tracking cache from the impeccable hook (holds absolute paths)
+.impeccable/hook.cache.json

@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, type PointerEvent } from "react";
 import type { Session } from "./api";
 import { clockTime, type DayAvailability } from "./availability";
 import { type Duration } from "./model";
+import { useTeacherName } from "./teacher-name";
 
 type Selection = { start: number; duration: Duration };
 type Props = {
@@ -25,6 +26,7 @@ export function LessonTimePicker({
   disabled,
   onChange,
 }: Props) {
+  const teacherName = useTeacherName();
   const viewport = useRef<HTMLDivElement>(null);
   const drag = useRef<{
     pointer: number;
@@ -64,8 +66,8 @@ export function LessonTimePicker({
       duration: length,
     };
   }
-  const self = role === "student" ? "Snir" : "Teacher";
-  const other = role === "student" ? "Teacher" : "Snir";
+  const self = role === "student" ? "Snir" : teacherName;
+  const other = role === "student" ? teacherName : "Snir";
   const sources = [
     { role, label: `${self} (you)`, className: "self" },
     {

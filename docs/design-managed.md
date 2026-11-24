@@ -15,7 +15,7 @@ const slots = await companion.availability({ date, duration: 60 });
 await companion.book({ slotId: slots[0].id, requestId: crypto.randomUUID() });
 ```
 
-The UI subscribes to workspace record changes and refetches the changed record. It never uploads a replacement AppState. A failed save keeps the draft visible and offers reload or retry. Student-only connection settings start Google authorization by navigating to a server function URL. Teacher signs in through the same email link flow without a work account.
+The UI subscribes to workspace record changes and refetches the changed record. It never uploads a replacement AppState. A failed save keeps the draft visible and offers reload or retry. Student-only connection settings start Google authorization by navigating to a server function URL. The teacher signs in through the same email link flow without access to the owner's account.
 
 ## Shape
 
@@ -25,7 +25,7 @@ Tables:
 
 - workspaces(id), members(workspace_id, auth_user_id, role), invitations(email, workspace_id, role, token_hash, expires_at, consumed_at).
 - words(id, workspace_id, romanian, meaning, connection, example, source, checked_by, revision). Editing Romanian or meaning invalidates checked_by in the server function.
-- word_progress(word_id, student_id, stage, successes, due, revision). Teacher cannot alter Snir's review progress.
+- word_progress(word_id, student_id, stage, successes, due, revision). The teacher cannot alter Snir's review progress.
 - assignments(id, workspace_id, title, instructions, due, revision), submissions(assignment_id, student_id, draft, submitted_at, revision), feedback(submission_id, teacher_id, text, revision).
 - lessons(id, workspace_id, google_event_id unique, starts_at timestamptz, duration in 45/60/90, status, revision), lesson_notes(lesson_id, author_id, text, revision).
 - google_connections(owner_id, encrypted_refresh_token, selected_calendar_ids, connection_status). RLS denies browser access to the entire table.
@@ -51,9 +51,9 @@ These are signature sketches; implementation bodies would throw `new Error('not 
 
 Independent tables avoid treating teacher feedback and student practice as writes to one shared object, per separate-before-serializing-shared-state. Record revision checks catch real shared edits. AppState becomes a derived view for the existing UI during migration, never a persistence API.
 
-Google OAuth uses state bound to the signed-in student, PKCE, offline access, and exact callback origins. The server encrypts refresh tokens using an environment-held AES-GCM key. It verifies the authorized Google identity matches Snir. Read access covers selected calendars; write access is limited as far as Google scopes permit, with writes confined in code to lessons on the primary calendar. Calendar list selection happens after consent, so the infra vacations calendar ID is observed rather than guessed.
+Google OAuth uses state bound to the signed-in student, PKCE, offline access, and exact callback origins. The server encrypts refresh tokens using an environment-held AES-GCM key. It verifies the authorized Google identity matches Snir. Read access covers selected calendars; write access is limited as far as Google scopes permit, with writes confined in code to lessons on the primary calendar. Calendar list selection happens after consent, so the vacations calendar ID is observed rather than guessed.
 
-Availability reads current calendar events on the server, excludes transparent/declined/cancelled events, ignores Snir's own OOO and colleagues' vacation records, and blocks overlapping actual meetings. Secondary vacation entries require observed ownership and event shape before applying a rule. The API returns slot IDs and lesson data, never meeting names, attendees, locations, calendar IDs, or Google tokens to Teacher. Generate slots for Sunday through Thursday, 08:00 through 15:30 in Asia/Jerusalem, using timezone-aware timestamps and excluding elapsed times.
+Availability reads current calendar events on the server, excludes transparent/declined/cancelled events, ignores Snir's own OOO and colleagues' vacation records, and blocks overlapping actual meetings. Secondary vacation entries require observed ownership and event shape before applying a rule. The API returns slot IDs and lesson data, never meeting names, attendees, locations, calendar IDs, or Google tokens to the teacher. Generate slots for Sunday through Thursday, 08:00 through 15:30 in Asia/Jerusalem, using timezone-aware timestamps and excluding elapsed times.
 
 Booking takes a Postgres advisory transaction lock per workspace, rechecks live Google availability, reserves the interval with a database exclusion constraint, writes a deterministic Google event ID, and records the resulting event. External I/O prevents a single atomic transaction across Google and Postgres. A durable pending booking row plus retry/reconciliation resolves crash cases; repeat request IDs return the original result. A Google conflict after reservation marks the request failed and releases its reservation. Google can still be edited externally immediately after recheck, so reconciliation must surface later overlaps instead of promising an impossible absolute guarantee.
 
@@ -78,15 +78,15 @@ A single shared JSON blob in Supabase reduces initial migration work but keeps u
 
 ## Open questions and risks
 
-- Which email will Teacher use, and may Bună send the access email after the address is confirmed?
+- Which email will the teacher use, and may Bună send the access email after the address is confirmed?
 - Which hosting and Supabase accounts should own the app and its billing?
-- Can Snir create a Google OAuth client authorized by work policy for Calendar read/write scopes?
-- Is the Google OAuth app internal to work or external, and what consent/verification requirements apply to its publishing state?
+- Can Snir create a Google OAuth client allowed by the organization's admin policy, if any, for Calendar read/write scopes?
+- Is the Google OAuth app internal to an organization or external, and what consent/verification requirements apply to its publishing state?
 - What is the actual vacations calendar ID and the format of Snir-owned OOO there?
-- Should teacher lesson invitations be emitted at booking, and does Teacher want them at her sign-in address?
+- Should teacher lesson invitations be emitted at booking, and does the teacher want them at her sign-in address?
 
 These are deployment blockers, not reasons to fabricate a live connection. Never reuse the Codex connector credential as an application credential.
 
 ## Next implementation step
 
-Create a local Supabase schema and policy test fixture proving that an uninvited account cannot read a workspace, Teacher can review submitted homework, and Snir cannot write teacher feedback. Then migrate one word capture end to end before replacing the other commit callers.
+Create a local Supabase schema and policy test fixture proving that an uninvited account cannot read a workspace, the teacher can review submitted homework, and Snir cannot write teacher feedback. Then migrate one word capture end to end before replacing the other commit callers.

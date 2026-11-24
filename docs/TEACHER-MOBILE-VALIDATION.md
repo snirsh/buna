@@ -14,7 +14,7 @@ Native Safari 27 automation was attempted, but WebDriver refused because **Allow
 
 - Teacher navigation contains Today, Lessons, and Homework only. Direct teacher hashes for student-only views resolve to Today.
 - Teacher Today shows submitted work ready for review, Snir's work in progress, and the next lesson.
-- Teacher Homework defaults to Submitted. Feedback saved in the disposable session. Unfinished homework has no learner draft editor or submission controls for Teacher.
+- Teacher Homework defaults to Submitted. Feedback saved in the disposable session. Unfinished homework has no learner draft editor or submission controls for the teacher.
 - A simulated 90-minute lesson booking completed in the fixture.
 - The disposable student session captured a word with a personal connection and exercised practice.
 - Portrait and landscape checks found no horizontal overflow. A desktop capture checked the teacher Today layout.
@@ -25,7 +25,7 @@ The mobile stylesheet gives inputs a 16px font and key navigation, icon, segment
 
 ## Captured evidence
 
-All files below are in `.impeccable/review/`. The `iphone17pro` filename suffix identifies the chosen emulation size, not a physical device or Safari engine.
+The captures below were written to `.impeccable/review/` and are not committed. The `iphone17pro` filename suffix identifies the chosen emulation size, not a physical device or Safari engine.
 
 | Capture | State |
 | --- | --- |

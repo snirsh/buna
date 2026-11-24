@@ -8,6 +8,50 @@ const production = {
   APP_ORIGIN: "https://buna.snirsh.codes",
 };
 
+test("OWNER_EMAIL has no fallback: unset or empty means no owner", () => {
+  for (const OWNER_EMAIL of [undefined, ""])
+    assert.equal(
+      configuration({ ...production, OWNER_EMAIL }).ownerEmail,
+      null,
+    );
+  assert.equal(
+    configuration({ ...production, OWNER_EMAIL: "Owner@Example.com" })
+      .ownerEmail,
+    "owner@example.com",
+  );
+});
+
+test("TEACHER_NAME is trimmed, capped at 40 characters and defaults to Teacher", () => {
+  for (const TEACHER_NAME of [undefined, "", "   "])
+    assert.equal(
+      configuration({ ...production, TEACHER_NAME }).teacherName,
+      "Teacher",
+    );
+  assert.equal(
+    configuration({ ...production, TEACHER_NAME: "  Ana " }).teacherName,
+    "Ana",
+  );
+  assert.throws(() =>
+    configuration({ ...production, TEACHER_NAME: "x".repeat(41) }),
+  );
+});
+
+test("VACATIONS_CALENDAR_TITLE is trimmed and has no default", () => {
+  for (const VACATIONS_CALENDAR_TITLE of [undefined, "", "   "])
+    assert.equal(
+      configuration({ ...production, VACATIONS_CALENDAR_TITLE })
+        .vacationsCalendarTitle,
+      null,
+    );
+  assert.equal(
+    configuration({
+      ...production,
+      VACATIONS_CALENDAR_TITLE: "  Team vacations ",
+    }).vacationsCalendarTitle,
+    "Team vacations",
+  );
+});
+
 test("allowed origins default to only the canonical origin", () => {
   for (const APP_ALLOWED_ORIGINS of [undefined, "", " , ,"]) {
     const config = configuration({ ...production, APP_ALLOWED_ORIGINS });

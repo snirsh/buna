@@ -19,6 +19,8 @@ const config = {
   vercel: false,
   ownerEmail: "learner@example.com",
   teacherEmail: "teacher@example.com",
+  teacherName: "Teacher",
+  vacationsCalendarTitle: null,
   googleClientId: "preview-only",
   googleClientSecret: "preview-only",
   encryptionKey: randomBytes(32).toString("base64"),
@@ -154,11 +156,13 @@ await app.calendar.sync();
 const teacher = await app.store.claim(
   await app.store.invite(config.teacherEmail, "teacher"),
   "disposable-preview-password",
+  config.teacherName,
 );
 const session = await app.store.session(teacher);
 const student = await app.store.claim(
   await app.store.invite(config.ownerEmail, "student"),
   "disposable-preview-password",
+  config.teacherName,
 );
 const studentSession = await app.store.session(student);
 const current = await app.store.workspace();

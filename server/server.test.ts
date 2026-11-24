@@ -8,7 +8,11 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { z } from "zod";
 import { createApplication, type Config } from "./index.ts";
 import { Store, ApiError, digest } from "./store.ts";
-import { Calendar, jerusalemTime } from "./calendar.ts";
+import {
+  Calendar,
+  jerusalemTime,
+  legacyWarningPrefixDigests,
+} from "./calendar.ts";
 import { stateSchema, createWord } from "../src/model.ts";
 import { cancellationSchema } from "../src/cancellations.ts";
 import { proposalSchema } from "../src/proposals.ts";
@@ -21,12 +25,14 @@ import {
 } from "../src/sentences.ts";
 import { sentenceIndex } from "./sentences.ts";
 const workspaceSchema = z.object({ state: stateSchema, revision: z.number() });
-function settings(path: string): Config {
+function settings(path: string): Config & { ownerEmail: string } {
   return {
     origin: "http://127.0.0.1",
     allowedOrigins: ["http://127.0.0.1"],
     ownerEmail: "owner@example.com",
     teacherEmail: "teacher@example.com",
+    teacherName: "Teacher",
+    vacationsCalendarTitle: null,
     googleClientId: "",
     googleClientSecret: "",
     encryptionKey: randomBytes(32).toString("base64"),
@@ -139,6 +145,57 @@ test("the frontend sign-out action revokes the real session and clears its cooki
   }
 });
 
+test("without OWNER_EMAIL no account can act as the owner, and the teacher still can", async () => {
+  const f = await fixture();
+  try {
+    const config: Config = f.config;
+    config.ownerEmail = null;
+    const password = "long-enough-password";
+    const claimed = await f.call("/api/claim", "POST", {
+      token: await f.app.store.invite("owner@example.com", "student"),
+      password,
+    });
+    assert.equal(claimed.status, 403);
+    assert.equal(claimed.headers.get("set-cookie"), null);
+    const login = await f.call("/api/login", "POST", {
+      email: "owner@example.com",
+      password,
+    });
+    assert.equal(login.status, 403);
+    assert.equal(login.headers.get("set-cookie"), null);
+    const session = `buna_session=${await f.app.store.session({
+      email: "owner@example.com",
+      name: "Snir",
+      role: "student",
+    })}`;
+    for (const path of [
+      "/api/session",
+      "/api/state",
+      "/api/export/words",
+      "/api/calendar/status",
+    ])
+      assert.equal(
+        (await f.call(path, "GET", undefined, session)).status,
+        403,
+        path,
+      );
+    const teacher = await f.claim("teacher@example.com", "teacher");
+    assert.equal(
+      (await f.call("/api/state", "GET", undefined, teacher)).status,
+      200,
+    );
+    const status = await f.call(
+      "/api/calendar/status",
+      "GET",
+      undefined,
+      teacher,
+    );
+    assert.equal(status.status, 200);
+    assert.equal((await status.json()).ownerConnected, false);
+  } finally {
+    await f.close();
+  }
+});
 test("mutations accept only the canonical origin and configured aliases", async () => {
   const f = await fixture();
   try {
@@ -290,12 +347,36 @@ test("real HTTP sessions, single-use invites, shared state, roles, conflicts and
       (await f.call("/api/calendar/connect", "GET", undefined, teacher)).status,
       503,
     );
+    const fresh = await f.app.store.workspace();
+    assert.deepEqual(
+      fresh.state.lessons,
+      [],
+      "a fresh workspace has no lessons",
+    );
+    const calendarLesson = stateSchema.shape.lessons.element.parse({
+      id: `google:${f.config.ownerEmail}:fixture-event`,
+      title: "Romanian studies",
+      date: "2026-11-05",
+      start: 870,
+      duration: 60,
+      status: "completed",
+      notes: "",
+      origin: {
+        kind: "google",
+        eventId: "fixture-event",
+        url: "https://calendar.google.com/calendar/event?eid=fixture-event",
+      },
+    });
+    await f.app.store.save(
+      { ...fresh.state, lessons: [calendarLesson] },
+      fresh.revision,
+    );
     const initial = workspaceSchema.parse(
       await (await f.call("/api/state", "GET", undefined, student)).json(),
     );
     assert.equal(initial.state.words.length, 0);
     assert.equal(initial.state.homework.length, 0);
-    assert.equal(initial.state.lessons.length, 7);
+    assert.equal(initial.state.lessons.length, 1);
     const word = createWord({
       romanian: "acasă",
       meaning: "home",
@@ -449,7 +530,7 @@ test("real HTTP sessions, single-use invites, shared state, roles, conflicts and
       401,
     );
     const login = await f.call("/api/login", "POST", {
-      email: "owner@example.com",
+      email: "OWNER@EXAMPLE.COM",
       password: "long-enough-password",
     });
     assert.equal(login.status, 200);
@@ -762,22 +843,23 @@ test("calendar fixture synchronization retains notes and removes missing lessons
       f.app.calendar.encrypt("refresh"),
     );
     const before = await f.app.store.workspace();
-    const preserved = before.state.lessons.find(
-      (l) => l.origin.kind === "google",
-    );
-    assert.ok(preserved);
-    const origin = preserved.origin;
-    assert.equal(origin.kind, "google");
-    if (origin.kind !== "google") throw new Error("Expected source lesson");
+    const origin = {
+      kind: "google" as const,
+      eventId: "fixture-event",
+      url: "https://calendar.google.com/calendar/event?eid=fixture-event",
+    };
+    const preserved = stateSchema.shape.lessons.element.parse({
+      id: `google:${f.config.ownerEmail}:${origin.eventId}`,
+      title: "Romanian studies",
+      date: new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10),
+      start: 870,
+      duration: 60,
+      status: "booked",
+      notes: "Keep my association practice",
+      origin,
+    });
     await f.app.store.save(
-      {
-        ...before.state,
-        lessons: before.state.lessons.map((l) =>
-          l.id === preserved.id
-            ? { ...l, notes: "Keep my association practice" }
-            : l,
-        ),
-      },
+      { ...before.state, lessons: [...before.state.lessons, preserved] },
       before.revision,
     );
     let events: unknown[] = [
@@ -4054,6 +4136,109 @@ test("rescheduling conflicts warn but do not veto mutual approval, including old
     );
     assert.equal(f.patches, 1);
     assert.equal(f.remote.start.dateTime, "2030-01-07T06:00:00.000Z");
+  } finally {
+    await f.close();
+  }
+});
+
+test("pre-rename warning keys from stored rows and older clients still read and approve", async () => {
+  const legacyBusy = "legacy-busy";
+  const f = await rescheduleFixture();
+  try {
+    f.teacherBlocked = true;
+    const unknownPrefix = await f.call(
+      "/api/proposals",
+      "POST",
+      {
+        ...f.proposalInput,
+        start: 480,
+        acknowledgedWarnings: [legacyBusy],
+      },
+      f.ownerCookie,
+    );
+    assert.equal(unknownPrefix.status, 400, "a prefix with no stored digest");
+    legacyWarningPrefixDigests.add(digest("legacy"));
+    const response = await f.call(
+      "/api/proposals",
+      "POST",
+      {
+        ...f.proposalInput,
+        start: 480,
+        acknowledgedWarnings: [legacyBusy],
+      },
+      f.ownerCookie,
+    );
+    assert.equal(response.status, 201, "an older client's acknowledgement");
+    const pending = proposalSchema.parse(await response.json());
+    assert.deepEqual(pending.warnings, ["teacher-busy"]);
+    const stored = z
+      .object({ body: z.string() })
+      .parse(
+        await f.app.store.db
+          .prepare("SELECT body FROM reschedule_proposals WHERE id=?")
+          .get(pending.id),
+      );
+    assert.ok(stored.body.includes('"teacher-busy"'));
+    await f.app.store.db
+      .prepare("UPDATE reschedule_proposals SET body=? WHERE id=?")
+      .run(
+        stored.body.replace('"teacher-busy"', JSON.stringify(legacyBusy)),
+        pending.id,
+      );
+    const listed = z
+      .object({ proposals: z.array(proposalSchema) })
+      .parse(
+        await (
+          await f.call("/api/proposals", "GET", undefined, f.teacherCookie)
+        ).json(),
+      );
+    assert.deepEqual(
+      listed.proposals.find((p) => p.id === pending.id)?.warnings,
+      ["teacher-busy"],
+    );
+    const accepted = await f.call(
+      `/api/proposals/${pending.id}/decision`,
+      "POST",
+      { action: "accept" },
+      f.teacherCookie,
+    );
+    assert.equal(
+      proposalSchema.parse(await accepted.json()).status,
+      "accepted",
+    );
+  } finally {
+    legacyWarningPrefixDigests.delete(digest("legacy"));
+    await f.close();
+  }
+});
+
+test("the session response carries TEACHER_NAME, signed in or not", async () => {
+  const f = await fixture();
+  try {
+    f.config.teacherName = "Ana";
+    const anonymous = await f.call("/api/session");
+    assert.equal(anonymous.status, 401);
+    assert.deepEqual(await anonymous.json(), {
+      error: "Sign in to your learning space.",
+      teacherName: "Ana",
+    });
+    const owner = await f.claim("owner@example.com", "student");
+    assert.deepEqual(
+      await (await f.call("/api/session", "GET", undefined, owner)).json(),
+      {
+        email: "owner@example.com",
+        role: "student",
+        name: "Snir",
+        teacherName: "Ana",
+      },
+    );
+    const teacher = await f.claim("teacher@example.com", "teacher");
+    assert.equal(
+      (await (await f.call("/api/session", "GET", undefined, teacher)).json())
+        .name,
+      "Ana",
+      "a new teacher account is named from TEACHER_NAME",
+    );
   } finally {
     await f.close();
   }

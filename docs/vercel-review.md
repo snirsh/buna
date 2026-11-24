@@ -25,4 +25,4 @@ Google OAuth consent and real calendar booking remain unverified. Adapter fixtur
 
 ## Decision trail
 
-The inspected trail accurately records the earlier SQLite/Render state and Teacher's confirmed email. The current Vercel choice, private GitHub push, PostgreSQL migration, review fixes, and still-pending Vercel authorization need their follow-up rows before handback. Do not rewrite the older rows as though Vercel was the original design. The final verification artifact should reflect 22 tests; an earlier run captured while tests were still being added may show 21.
+The inspected trail accurately records the earlier SQLite/Render state and the teacher's confirmed email. The current Vercel choice, private GitHub push, PostgreSQL migration, review fixes, and still-pending Vercel authorization need their follow-up rows before handback. Do not rewrite the older rows as though Vercel was the original design. The final verification artifact should reflect 22 tests; an earlier run captured while tests were still being added may show 21.

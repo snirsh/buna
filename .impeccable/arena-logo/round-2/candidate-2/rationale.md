@@ -39,7 +39,7 @@ This is an isolated proposal. Keep the simple bună. header unchanged.
 ## Reproduce and verify
 
 ```sh
-/tmp/buna-brand-tools/bin/python /tmp/arena-buna-logo/round-2/candidate-2/generate.py ~/PrivateProjects/buna/node_modules/@fontsource/figtree/files/figtree-latin-ext-400-normal.woff2
+/tmp/buna-brand-tools/bin/python /tmp/arena-buna-logo/round-2/candidate-2/generate.py <repo>/node_modules/@fontsource/figtree/files/figtree-latin-ext-400-normal.woff2
 ```
 
 The generator extracts U+0103, glyph `abreve`, with its existing `a` and `uni0306` components. It checks the actual font weight, SVG validity and canvas bounds. The SVG records the font checksum. The master is self-contained and needs no installed font. Small-size visual judgment is intentionally left to the shared Arena board.

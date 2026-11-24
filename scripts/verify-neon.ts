@@ -78,7 +78,7 @@ try {
     assert.equal(response.status, 200);
     return response.headers.get("set-cookie")?.split(";")[0] ?? "";
   };
-  const student = await claim(config.ownerEmail, "student"),
+  const student = await claim(config.ownerEmail ?? "", "student"),
     teacher = await claim(config.teacherEmail ?? "", "teacher");
   const current = workspaceSchema.parse(
     await (await call("/api/state", "GET", undefined, student)).json(),

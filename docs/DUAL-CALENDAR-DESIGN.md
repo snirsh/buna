@@ -1,6 +1,6 @@
 # Mutually available lesson slots
 
-The user requested primary-calendar agreement for owner@example.com and set-in-vercel-env-TEACHER_EMAIL and approved Calendar invitations for confirmed new bookings on 2 November 2026.
+The user requested primary-calendar agreement for the owner address (set in OWNER_EMAIL) and the teacher address (set in vercel env TEACHER_EMAIL) and approved Calendar invitations for confirmed new bookings on 2 November 2026.
 
 ## Runtime and ownership
 

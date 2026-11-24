@@ -11,7 +11,7 @@ Read both candidates in full against the rollout rubric. This is an independent 
 | Local reproducibility with minimal external provisioning | 2 | 0 |
 | Total | 8 | 8 |
 
-Choose the portable candidate as the base. It can exercise real login, roles, database persistence and optimistic conflicts on this Mac before any account is provisioned. Supabase is stronger for managed identity and independent record writes, but its additional account, RLS, functions and hosting contracts cannot currently be verified. Neither candidate removes the hosting, Google OAuth client, consent or Teacher-email prerequisites.
+Choose the portable candidate as the base. It can exercise real login, roles, database persistence and optimistic conflicts on this Mac before any account is provisioned. Supabase is stronger for managed identity and independent record writes, but its additional account, RLS, functions and hosting contracts cannot currently be verified. Neither candidate removes the hosting, Google OAuth client, consent or the teacher's email prerequisites.
 
 Adopt the managed candidate's durable pending booking record and explicit retry/reconciliation state. A deterministic Google event ID alone prevents duplicate creation but does not resolve all crashes between the remote write and local persistence. Keep server-controlled lesson writes separate from learning saves.
 
@@ -19,7 +19,7 @@ Do not graft record-based Postgres storage into the portable design now. Whole-w
 
 Implementation gates:
 
-- Teacher must not receive raw work-event payloads or Google tokens. If the contract promises no calendar IDs, redact the current lesson IDs and Google source metadata too, because the prototype encodes the primary calendar email in lesson IDs.
+- The teacher must not receive raw work-event payloads or Google tokens. If the contract promises no calendar IDs, redact the current lesson IDs and Google source metadata too, because the prototype encodes the primary calendar email in lesson IDs.
 - A client role variable must never authorize a mutation. Validate both the new state and its permitted differences from current server state.
 - Missing Google authorization or any calendar page failure must produce unavailable/error, never simulated or empty-conflict availability.
 - Recheck live conflicts at booking, use timezone-aware conversion, and document Google's unavoidable external check/insert race.

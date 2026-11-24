@@ -5,6 +5,7 @@ import App from "./App";
 import { accountRoute, lessonEventFromHash } from "./navigation";
 import { z } from "zod";
 import { ProposalReview } from "./Rescheduling";
+import { TeacherName } from "./teacher-name";
 import {
   ApiError,
   request,
@@ -26,6 +27,7 @@ export default function Connection() {
   const [attempt, setAttempt] = useState(0);
   const [hash, setHash] = useState(window.location.hash);
   const [email, setEmail] = useState("");
+  const [teacherName, setTeacherName] = useState("Teacher");
   useEffect(() => {
     const changed = () => setHash(window.location.hash);
     window.addEventListener("hashchange", changed);
@@ -53,9 +55,14 @@ export default function Connection() {
     async function load() {
       try {
         const session = await request("/api/session", sessionSchema);
+        if (active) setTeacherName(session.teacherName);
         const workspace = await request("/api/state", workspaceSchema);
         if (active) setConnection({ kind: "ready", session, workspace });
       } catch (error) {
+        const named = z
+          .object({ teacherName: z.string().min(1) })
+          .safeParse(error instanceof ApiError ? error.body : null);
+        if (active && named.success) setTeacherName(named.data.teacherName);
         if (active)
           setConnection(
             error instanceof ApiError && error.status === 401
@@ -78,20 +85,24 @@ export default function Connection() {
   if (route?.kind !== "reset") {
     if (connection.kind === "ready" && parsedReview.success)
       return (
-        <ProposalReview
-          key={parsedReview.data}
-          id={parsedReview.data}
-          session={connection.session}
-          onLogout={logout}
-        />
+        <TeacherName.Provider value={teacherName}>
+          <ProposalReview
+            key={parsedReview.data}
+            id={parsedReview.data}
+            session={connection.session}
+            onLogout={logout}
+          />
+        </TeacherName.Provider>
       );
     if (connection.kind === "ready")
       return (
-        <App
-          session={connection.session}
-          workspace={connection.workspace}
-          onLogout={logout}
-        />
+        <TeacherName.Provider value={teacherName}>
+          <App
+            session={connection.session}
+            workspace={connection.workspace}
+            onLogout={logout}
+          />
+        </TeacherName.Provider>
       );
   }
   return (
@@ -133,6 +144,7 @@ export default function Connection() {
         ) : (
           <SignIn
             token={token}
+            teacherName={teacherName}
             reviewing={parsedReview.success}
             email={email}
             onEmail={setEmail}
@@ -156,12 +168,14 @@ export default function Connection() {
 }
 function SignIn({
   token,
+  teacherName,
   reviewing,
   email,
   onEmail,
   onSuccess,
 }: {
   token: string | null;
+  teacherName: string;
   reviewing: boolean;
   email: string;
   onEmail: (email: string) => void;
@@ -239,8 +253,8 @@ function SignIn({
         )}
       </form>
       <p className="quiet">
-        Only Snir and Teacher can join. Ask Snir for a new invitation if yours
-        has expired.
+        Only Snir and {teacherName} can join. Ask Snir for a new invitation if
+        yours has expired.
       </p>
       <p className="quiet">
         <a href="/about.html">About Bună</a> ·{" "}

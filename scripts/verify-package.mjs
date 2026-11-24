@@ -4,24 +4,22 @@ const pages = (await readdir("dist")).filter((file) => file.endsWith(".html"));
 const html = (
   await Promise.all(pages.map((file) => readFile(`dist/${file}`, "utf8")))
 ).join("\n");
-const seed = JSON.parse(await readFile("server/calendar-lessons.json", "utf8"));
-for (const event of seed.events) {
-  assert.equal(
-    html.includes(event.id),
-    false,
-    "An imported calendar event ID must never ship in unauthenticated HTML.",
-  );
-  assert.equal(
-    html.includes(event.start),
-    false,
-    "An imported calendar timestamp must never ship in unauthenticated HTML.",
-  );
-}
 assert.equal(
-  html.includes(seed.calendarId),
+  html.includes("calendar/event?eid="),
   false,
-  "The owner calendar ID must not be bundled.",
+  "A Google Calendar event link must never ship in unauthenticated HTML.",
 );
+// Only the app bundle: the public pages carry the owner's public contact address.
+const app = (await readFile("dist/index.html", "utf8")).toLowerCase();
+for (const name of ["OWNER_EMAIL", "TEACHER_EMAIL"]) {
+  const email = process.env[name]?.trim().toLowerCase();
+  if (email)
+    assert.equal(
+      app.includes(email),
+      false,
+      `The configured account email in ${name} must not be in the app bundle.`,
+    );
+}
 const sentences = JSON.parse(
   await readFile("server/practice-sentences.json", "utf8"),
 );
@@ -36,5 +34,5 @@ assert.ok(
   "The app bundle carries the maker credit link.",
 );
 process.stdout.write(
-  "Verified: private calendar snapshot and practice sentences are absent from the frontend bundle; the maker credit is in it.\n",
+  "Verified: calendar event links, configured account emails and practice sentences are absent from the frontend bundle; the maker credit is in it.\n",
 );

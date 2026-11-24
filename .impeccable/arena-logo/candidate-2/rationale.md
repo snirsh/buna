@@ -24,7 +24,7 @@ This is an icon proposal only. It does not authorize a symbol beside the header 
 ## Reproduce
 
 ```sh
-/tmp/buna-brand-tools/bin/python /tmp/arena-buna-logo/candidate-2/generate.py ~/PrivateProjects/buna/node_modules/@fontsource/figtree/files/figtree-latin-ext-700-normal.woff2
+/tmp/buna-brand-tools/bin/python /tmp/arena-buna-logo/candidate-2/generate.py <repo>/node_modules/@fontsource/figtree/files/figtree-latin-ext-700-normal.woff2
 ```
 
 The generator extracts U+0103, glyph `abreve`, from Figtree Bold 700. Its existing components are `a` and `uni0306`. The SVG embeds its font checksum and records the source glyph. The generator checks XML validity and that the exact scaled glyph stays inside the 64 × 64 canvas. Small-size visual review belongs to the shared Arena board.

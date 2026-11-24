@@ -1,6 +1,6 @@
 ---
 name: buna-vocabulary-sync
-description: Refresh Snir's Bună vocabulary from Teacher's Google Doc meeting tabs, including English meanings and Hebrew practice answers. Use when asked to sync or update Bună's study words from the lesson document.
+description: Refresh Snir's Bună vocabulary from the teacher's Google Doc meeting tabs, including English meanings and Hebrew practice answers. Use when asked to sync or update Bună's study words from the lesson document.
 ---
 
 # Bună vocabulary sync
@@ -9,8 +9,8 @@ Complete a manual refresh into the live Bună workspace. Invoking this skill aut
 
 ## Source and implementation
 
-Repository: `~/PrivateProjects/buna`.
-Source: [Teacher's lesson document](https://docs.google.com/document/d/BUNA_LESSON_DOC_ID/edit).
+Repository: `<repo>`.
+Source: The teacher's lesson document. Its id comes from the `BUNA_LESSON_DOC_ID` env var or the operator's private note, and is never committed.
 
 Read `docs/VOCABULARY-SYNC.md` and the schema in `server/lesson-vocabulary.ts` before preparing input. Use the existing `scripts/sync-lesson-vocabulary.ts` importer, production environment file and database configuration. Keep source snapshots, credentials and backups in the existing ignored private paths.
 

@@ -1,4 +1,3 @@
-import { calendarLessons, mergeCalendarLessons } from "../server/seed.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
@@ -229,128 +228,11 @@ test("a personal connection survives saving and a practice rating", () => {
   const restored = stateSchema.parse(
     JSON.parse(JSON.stringify({ ...initialState, words: [word] })),
   );
-  assert.equal(
-    restored.words[0]?.connection,
-    "Learning together with Teacher",
-  );
+  assert.equal(restored.words[0]?.connection, "Learning together with Teacher");
   assert.equal(
     rateWord(word, "easy").connection,
     "Learning together with Teacher",
   );
-});
-
-test("the calendar snapshot includes both studies and lesson titles with their exact times", () => {
-  assert.deepEqual(
-    calendarLessons.map((lesson) => ({
-      title: lesson.title,
-      date: lesson.date,
-      start: formatTime(lesson.start),
-      duration: lesson.duration,
-      source: lesson.origin.kind,
-    })),
-    [
-      {
-        title: "Romanian studies",
-        date: "2026-11-01",
-        start: "14:30",
-        duration: 60,
-        source: "google",
-      },
-      {
-        title: "Romanian studies",
-        date: "2026-11-02",
-        start: "14:30",
-        duration: 60,
-        source: "google",
-      },
-      {
-        title: "Romanian studies",
-        date: "2026-11-03",
-        start: "08:30",
-        duration: 60,
-        source: "google",
-      },
-      {
-        title: "Romanian studies",
-        date: "2026-11-05",
-        start: "14:30",
-        duration: 60,
-        source: "google",
-      },
-      {
-        title: "Romanian Lesson",
-        date: "2026-11-08",
-        start: "14:30",
-        duration: 60,
-        source: "google",
-      },
-      {
-        title: "Romanian Lesson",
-        date: "2026-11-09",
-        start: "14:00",
-        duration: 90,
-        source: "google",
-      },
-      {
-        title: "Romanian Lesson",
-        date: "2026-11-10",
-        start: "14:00",
-        duration: 90,
-        source: "google",
-      },
-    ],
-  );
-});
-
-test("calendar import replaces sample lessons once and preserves words, custom bookings, and imported lesson notes", () => {
-  const firstImported = calendarLessons[0];
-  assert.ok(firstImported);
-  const personalWord = createWord({
-    romanian: "caiet",
-    meaning: "notebook",
-    english: "notebook",
-    connection: "A blue cover",
-    example: "My saved example",
-  });
-  const customBooking = createLesson({
-    date: "2026-11-04",
-    start: 480,
-    duration: 45,
-  });
-  const legacy = stateSchema.parse({
-    ...initialState,
-    words: [personalWord],
-    lessons: [
-      {
-        id: "l1",
-        title: "Previous sample lesson",
-        date: "2026-11-01",
-        start: 540,
-        duration: 45,
-        status: "completed",
-        notes: "Previous sample notes",
-      },
-      { ...firstImported, notes: "Bring my vocabulary questions" },
-      customBooking,
-    ],
-  });
-  const merged = mergeCalendarLessons(legacy);
-  assert.equal(merged.lessons.length, 8);
-  assert.equal(
-    merged.lessons.some((lesson) => lesson.id === "l1"),
-    false,
-  );
-  assert.equal(
-    merged.lessons.find((lesson) => lesson.id === firstImported.id)?.notes,
-    "Bring my vocabulary questions",
-  );
-  assert.deepEqual(merged.words, [personalWord]);
-  assert.deepEqual(merged.homework, legacy.homework);
-  assert.deepEqual(
-    merged.lessons.find((lesson) => lesson.id === customBooking.id),
-    customBooking,
-  );
-  assert.deepEqual(mergeCalendarLessons(merged), merged);
 });
 
 test("the upcoming lesson week shows the actual November 8–12 dates", () => {

@@ -101,6 +101,7 @@ import {
   type Rating,
   type Word,
 } from "./model";
+import { useTeacherName } from "./teacher-name";
 
 import {
   ApiError,
@@ -409,6 +410,7 @@ export default function App({
   workspace: Workspace;
   onLogout: () => Promise<void>;
 }) {
+  const teacherName = useTeacherName();
   const [state, setState] = useState(workspace.state);
   const revision = useRef(workspace.revision);
   const saving = useRef(false);
@@ -755,8 +757,8 @@ export default function App({
           <div className="notice teacher-notice">
             <Icon icon={ShieldCheck} />
             <span>
-              Teacher’s teaching space. Plan lessons, set homework, and review
-              Snir’s work.
+              {teacherName}’s teaching space. Plan lessons, set homework, and
+              review Snir’s work.
             </span>
           </div>
         )}
@@ -917,7 +919,7 @@ export default function App({
                     <p className="quiet">
                       {role === "teacher"
                         ? "No assignments are in progress. Add homework for the next lesson."
-                        : "Your homework is up to date. Teacher can add the next assignment."}
+                        : `Your homework is up to date. ${teacherName} can add the next assignment.`}
                     </p>
                   )}
                 </section>
@@ -947,7 +949,7 @@ export default function App({
                           <GraduationCap size={18} />
                         </span>
                         <span>
-                          {role === "teacher" ? "Snir" : "Teacher"}
+                          {role === "teacher" ? "Snir" : teacherName}
                           <small>
                             {nextLesson.origin.kind === "google"
                               ? "Imported from Google Calendar"
@@ -1093,7 +1095,7 @@ export default function App({
                     : item,
                 ),
               });
-              setToast("Meaning marked as checked by Teacher.");
+              setToast(`Meaning marked as checked by ${teacherName}.`);
             }}
           />
         )}
@@ -1468,6 +1470,7 @@ function Vocabulary({
   onEdit: (word: Word) => void;
   onConfirm: (word: Word) => void;
 }) {
+  const teacherName = useTeacherName();
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<"all" | "due" | "unchecked">("all");
   const [expanded, setExpanded] = useState<Word["id"] | null>(null);
@@ -1577,7 +1580,7 @@ function Vocabulary({
               {word.reviewedByTeacher ? (
                 <span className="teacher-checked">
                   <Icon icon={CheckCheck} size={16} />
-                  Meaning checked by Teacher
+                  Meaning checked by {teacherName}
                 </span>
               ) : role === "teacher" ? (
                 <Button
@@ -1588,7 +1591,9 @@ function Vocabulary({
                   Confirm meaning
                 </Button>
               ) : (
-                <span className="quiet">Meaning awaits Teacher’s review.</span>
+                <span className="quiet">
+                  Meaning awaits {teacherName}’s review.
+                </span>
               )}
             </div>
           </div>
@@ -1668,7 +1673,7 @@ function Vocabulary({
               },
               {
                 id: "unchecked",
-                text: "Awaiting Teacher",
+                text: `Awaiting ${teacherName}`,
                 count: words.filter((word) => !word.reviewedByTeacher).length,
               },
             ] as const
@@ -2429,6 +2434,7 @@ function HomeworkView({
   notify: (message: string) => void;
   onAddWord: () => void;
 }) {
+  const teacherName = useTeacherName();
   const focusedTask = tasks.find((task) => task.id === initialTaskId);
   const [filter, setFilter] = useState(
     focusedTask?.work.kind ?? (role === "teacher" ? "submitted" : "todo"),
@@ -2461,7 +2467,7 @@ function HomeworkView({
       >
         {role === "teacher"
           ? "Set assignments for Snir, review his submissions, and leave feedback."
-          : "Your assignments, your drafts, and Teacher’s feedback in one place."}
+          : `Your assignments, your drafts, and ${teacherName}’s feedback in one place.`}
       </Heading>
       {adding && (
         <form
@@ -2607,7 +2613,7 @@ function HomeworkView({
                           });
                           setFilter("submitted");
                           notify(
-                            "Submitted. Teacher can now review your homework.",
+                            `Submitted. ${teacherName} can now review your homework.`,
                           );
                         }}
                         icon={ArrowRight}
@@ -2632,7 +2638,7 @@ function HomeworkView({
                           <Icon icon={MessageCircle} size={17} />
                           {role === "teacher"
                             ? "Your feedback"
-                            : "Teacher’s feedback"}
+                            : `${teacherName}’s feedback`}
                         </span>
                         <p>{task.work.feedback}</p>
                       </div>
@@ -2673,8 +2679,8 @@ function HomeworkView({
                       </>
                     ) : (
                       <p className="quiet">
-                        Ready for Teacher’s review. No email is sent by this
-                        shared space.
+                        Ready for {teacherName}’s review. No email is sent by
+                        this shared space.
                       </p>
                     )}
                   </>
@@ -2700,10 +2706,10 @@ function HomeworkView({
                   ? "Add an assignment for Snir to work on before the next lesson."
                   : "Your feedback will appear here after you review a submission."
               : filter === "todo"
-                ? "Teacher can add your next assignment from her account."
+                ? `${teacherName} can add your next assignment from her account.`
                 : filter === "submitted"
                   ? "Submit a completed assignment and it will appear here for review."
-                  : "Once Teacher reviews an assignment, you can return to their feedback here."}
+                  : `Once ${teacherName} reviews an assignment, you can return to their feedback here.`}
           </Empty>
         )}
       </div>

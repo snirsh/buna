@@ -7,7 +7,6 @@ import {
 } from "node:crypto";
 import { z } from "zod";
 import { stateSchema, type AppState } from "../src/model.ts";
-import { calendarLessons } from "./seed.ts";
 
 export const actorSchema = z.object({
   email: z.email(),
@@ -81,7 +80,7 @@ export class Store {
               version: 1,
               words: [],
               homework: [],
-              lessons: calendarLessons,
+              lessons: [],
               reviewCount: 0,
             }),
           );
@@ -125,7 +124,11 @@ export class Store {
       .run(digest(token), email, role, Date.now() + 7 * 86400000);
     return token;
   }
-  async claim(token: string, password: string): Promise<Actor> {
+  async claim(
+    token: string,
+    password: string,
+    teacherName: string,
+  ): Promise<Actor> {
     const row = invitationSchema.safeParse(
       await this.db
         .prepare("SELECT email,role,expires FROM invitations WHERE hash=?")
@@ -140,7 +143,7 @@ export class Store {
     const actor = {
       email: row.data.email,
       role: row.data.role,
-      name: row.data.role === "student" ? "Snir" : "Teacher",
+      name: row.data.role === "student" ? "Snir" : teacherName,
     };
     return this.db.transaction(async () => {
       const consumed = await this.db
@@ -285,6 +288,9 @@ export class Store {
         "INSERT INTO secrets VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
       )
       .run(key, value);
+  }
+  async deleteSecret(key: string) {
+    await this.db.prepare("DELETE FROM secrets WHERE key=?").run(key);
   }
   async logout(token: string) {
     await this.db

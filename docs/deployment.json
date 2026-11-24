@@ -1,22 +1,8 @@
 {
   "provider": "vercel",
-  "projectId": "VERCEL_PROJECT_ID",
-  "teamId": "VERCEL_TEAM_ID",
-  "teamSlug": "VERCEL_TEAM_SLUG",
-  "productionUrl": "https://buna.snirsh.codes",
-  "productionAliases": ["https://buna-chi.vercel.app"],
-  "sourceRepository": "https://github.com/snirsh/buna",
-  "verifiedApplicationCommit": "520e49f6b39a024ba82b1ec360f122c94ce90e88",
-  "verifiedDeploymentId": "VERCEL_DEPLOYMENT_ID",
-  "runtime": "nodejs24.x",
   "functionRegion": "fra1",
   "database": {
     "provider": "neon",
-    "resource": "buna-db",
-    "plan": "free_v3",
-    "region": "fra1",
-    "environment": "production"
-  },
-  "access": "Buna account required for data; canonical login page available without a Vercel account",
-  "googleOAuth": "In production, unverified personal-use app; owner reconnected after publishing; live Calendar sync and availability verified"
+    "region": "fra1"
+  }
 }

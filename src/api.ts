@@ -5,6 +5,7 @@ export const sessionSchema = z.object({
   role: z.enum(["student", "teacher"]),
   name: z.string(),
   email: z.email(),
+  teacherName: z.string().min(1),
 });
 export type Session = z.infer<typeof sessionSchema>;
 export const workspaceSchema = z.object({
@@ -22,9 +23,12 @@ export const calendarStatusSchema = z.object({
 });
 export class ApiError extends Error {
   readonly status: number;
-  constructor(message: string, status: number) {
+  /** The parsed JSON error response. */
+  readonly body: unknown;
+  constructor(message: string, status: number, body?: unknown) {
     super(message);
     this.status = status;
+    this.body = body;
   }
 }
 export async function request<T>(
@@ -49,6 +53,7 @@ export async function request<T>(
         ? error.data.error
         : "The server could not complete this request.",
       response.status,
+      data,
     );
   }
   return schema.parse(data);

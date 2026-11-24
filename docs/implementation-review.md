@@ -12,7 +12,7 @@ Reviewed by the inherited GPT model. A different model family was unavailable, s
 
 ## Production status
 
-Deployment and actual two-person Google integration are still open. The documentation accurately says no hosting account, remote source, production URL or Google OAuth consent has been verified. Teacher's email is pending. No messages were sent. Render is a proposed paid service, not a completed deployment. Docker and authenticated browser verification remain unavailable here.
+Deployment and actual two-person Google integration are still open. The documentation accurately says no hosting account, remote source, production URL or Google OAuth consent has been verified. The teacher's email is pending. No messages were sent. Render is a proposed paid service, not a completed deployment. Docker and authenticated browser verification remain unavailable here.
 
 ## Positive checks
 

@@ -23,14 +23,18 @@ export const warningSchema = z.enum([
   "teacher-unknown",
 ]);
 export type SchedulingWarning = z.infer<typeof warningSchema>;
-export const warningLabels: Record<SchedulingWarning, string> = {
-  "snir-busy": "Snir is not available at this time.",
-  "teacher-busy": "Teacher is not available at this time.",
-  "outside-hours":
-    "Outside schedule hours (Sunday–Thursday, 08:00–15:30 Israel time).",
-  "snir-unknown": "Snir's availability could not be checked.",
-  "teacher-unknown": "Teacher's availability could not be checked.",
-};
+export function warningLabels(
+  teacherName: string,
+): Record<SchedulingWarning, string> {
+  return {
+    "snir-busy": "Snir is not available at this time.",
+    "teacher-busy": `${teacherName} is not available at this time.`,
+    "outside-hours":
+      "Outside schedule hours (Sunday–Thursday, 08:00–15:30 Israel time).",
+    "snir-unknown": "Snir's availability could not be checked.",
+    "teacher-unknown": `${teacherName}'s availability could not be checked.`,
+  };
+}
 const proposalBase = z.object({
   id: z.uuid(),
   title: z.string(),

@@ -2,6 +2,7 @@ import type { DayAvailability } from "../src/availability.ts";
 import {
   createCipheriv,
   createDecipheriv,
+  createHash,
   randomBytes,
   randomUUID,
 } from "node:crypto";
@@ -20,9 +21,23 @@ import {
   type Cancellation,
 } from "../src/cancellations.ts";
 import { gmailCancellationRaw, gmailRaw, passwordResetRaw } from "./mail.ts";
+/** Rows and clients from before the rename prefix these keys with the teacher's name, kept here only as its SHA-256; read them as teacher-*. */
+export const legacyWarningPrefixDigests = new Set([
+  "e5d503d4582229c4c9abe250e49654765c885eb49bb49df7f1861bb79fc7346e",
+]);
+const prefixedWarning = /^([a-z]+)-(busy|unknown)$/;
+export const incomingWarningSchema = z.preprocess((value) => {
+  const match = typeof value === "string" ? prefixedWarning.exec(value) : null;
+  return match &&
+    legacyWarningPrefixDigests.has(
+      createHash("sha256").update(match[1]).digest("hex"),
+    )
+    ? `teacher-${match[2]}`
+    : value;
+}, warningSchema);
 const proposalBodySchema = z.object({
   kind: z.literal("reschedule").default("reschedule"),
-  warnings: z.array(warningSchema).default([]),
+  warnings: z.array(incomingWarningSchema).default([]),
   request: z.string(),
   title: z.string(),
   original: scheduleSchema,
@@ -47,7 +62,7 @@ const bookingRequestBodySchema = z.object({
   kind: z.literal("booking"),
   request: z.string(),
   suggested: scheduleSchema,
-  warnings: z.array(warningSchema),
+  warnings: z.array(incomingWarningSchema),
 });
 const cancellationBodySchema = z.object({
   request: cancelRequestSchema,
@@ -86,8 +101,12 @@ import {
 } from "./store.ts";
 export type CalendarConfig = {
   origin: string;
-  ownerEmail: string;
+  ownerEmail: string | null;
   teacherEmail: string | null;
+  /** TEACHER_NAME, shown wherever the UI or a message names the teacher. */
+  teacherName: string;
+  /** VACATIONS_CALENDAR_TITLE. Null: no vacations calendar is discovered. */
+  vacationsCalendarTitle: string | null;
   googleClientId: string;
   googleClientSecret: string;
   encryptionKey: string;
@@ -387,6 +406,7 @@ function isLesson(event: GoogleEvent) {
     event.summary?.trim() ?? "",
   );
 }
+let vacationsTitleUnsetLogged = false;
 export class Calendar {
   store: Store;
   config: CalendarConfig;
@@ -403,21 +423,30 @@ export class Calendar {
   configured() {
     return !!(this.config.googleClientId && this.config.googleClientSecret);
   }
+  /** OWNER_EMAIL. Without it every owner path fails closed. */
+  private get ownerEmail() {
+    if (!this.config.ownerEmail)
+      throw new ApiError(503, "OWNER_EMAIL is not configured on the server.");
+    return this.config.ownerEmail;
+  }
   private accountFor(actor: Actor, purpose: "calendar" | "email" = "calendar") {
     if (purpose === "email") {
-      if (actor.role !== "student" || actor.email !== this.config.ownerEmail)
+      if (actor.role !== "student" || actor.email !== this.ownerEmail)
         throw new ApiError(403, "Only Snir can connect the email sender.");
       return {
         target: "mail" satisfies CalendarAccount,
-        email: this.config.ownerEmail,
+        email: this.ownerEmail,
       };
     }
     const target: CalendarAccount =
       actor.role === "student" ? "owner" : "teacher";
     const email =
-      target === "owner" ? this.config.ownerEmail : this.config.teacherEmail;
+      target === "owner" ? this.ownerEmail : this.config.teacherEmail;
     if (!email)
-      throw new ApiError(503, "Teacher’s calendar account is not configured.");
+      throw new ApiError(
+        503,
+        `${this.config.teacherName}’s calendar account is not configured.`,
+      );
     if (actor.email.toLowerCase() !== email)
       throw new ApiError(
         403,
@@ -427,10 +456,12 @@ export class Calendar {
   }
   private tokenKey(target: CalendarAccount) {
     if (target === "owner") return "google-refresh";
-    if (target === "mail")
-      return `google-mail-refresh:${this.config.ownerEmail}`;
+    if (target === "mail") return `google-mail-refresh:${this.ownerEmail}`;
     if (!this.config.teacherEmail)
-      throw new ApiError(503, "Teacher’s calendar account is not configured.");
+      throw new ApiError(
+        503,
+        `${this.config.teacherName}’s calendar account is not configured.`,
+      );
     return `google-teacher-refresh:${this.config.teacherEmail}`;
   }
   private async storedRefresh(target: CalendarAccount) {
@@ -445,8 +476,12 @@ export class Calendar {
   async status() {
     return {
       configured: this.configured(),
-      ownerConnected: !!(await this.storedRefresh("owner")),
-      emailConnected: !!(await this.storedRefresh("mail")),
+      ownerConnected: this.config.ownerEmail
+        ? !!(await this.storedRefresh("owner"))
+        : false,
+      emailConnected: this.config.ownerEmail
+        ? !!(await this.storedRefresh("mail"))
+        : false,
       teacherConfigured: !!this.config.teacherEmail,
       teacherConnected: this.config.teacherEmail
         ? !!(await this.storedRefresh("teacher"))
@@ -507,7 +542,7 @@ export class Calendar {
     if (!response.ok)
       throw new GoogleError(
         503,
-        `${target === "teacher" ? "Teacher" : "Snir"} needs to reconnect Google Calendar.`,
+        `${target === "teacher" ? this.config.teacherName : "Snir"} needs to reconnect Google Calendar.`,
         async (deadline) => ({
           reason: "token_refresh_failed",
           status: response.status,
@@ -526,7 +561,7 @@ export class Calendar {
     if (!refreshToken || !this.configured())
       throw new ApiError(
         503,
-        `${target === "teacher" ? "Teacher" : "Snir"} needs to connect Google Calendar before lessons can be booked.`,
+        `${target === "teacher" ? this.config.teacherName : "Snir"} needs to connect Google Calendar before lessons can be booked.`,
       );
     return (
       await this.tokenRequest(
@@ -705,6 +740,15 @@ export class Calendar {
       this.tokenKey("owner"),
       this.encrypt(tokens.refresh_token),
     );
+    const title = this.config.vacationsCalendarTitle?.toLowerCase();
+    if (!title) {
+      await this.store.deleteSecret("vacations-calendar");
+      if (!vacationsTitleUnsetLogged) {
+        vacationsTitleUnsetLogged = true;
+        console.warn("vacations_calendar title_unset");
+      }
+      return;
+    }
     let page = "";
     do {
       const response = await this.fetch(
@@ -729,7 +773,7 @@ export class Calendar {
         })
         .parse(await response.json());
       const vacations = data.items.find(
-        (x) => x.summary?.toLowerCase() === "VACATIONS_CALENDAR_TITLE",
+        (x) => x.summary?.toLowerCase() === title,
       );
       if (vacations)
         await this.store.setSecret("vacations-calendar", vacations.id);
@@ -750,7 +794,7 @@ export class Calendar {
         ...(page ? { pageToken: page } : {}),
       });
       const response = await this.fetch(
-        `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(this.config.ownerEmail)}/events?${query}`,
+        `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(this.ownerEmail)}/events?${query}`,
         { headers: { Authorization: `Bearer ${token}` } },
       );
       if (!response.ok)
@@ -775,7 +819,10 @@ export class Calendar {
     end: string,
   ) {
     if (!this.config.teacherEmail)
-      throw new ApiError(503, "Teacher’s calendar account is not configured.");
+      throw new ApiError(
+        503,
+        `${this.config.teacherName}’s calendar account is not configured.`,
+      );
     const response = await this.fetch(
       "https://www.googleapis.com/calendar/v3/freeBusy",
       {
@@ -798,7 +845,7 @@ export class Calendar {
     if (!parsed.success)
       throw new ApiError(
         503,
-        "Teacher’s availability could not be checked. Reconnect her calendar or try again.",
+        `${this.config.teacherName}’s availability could not be checked. Reconnect her calendar or try again.`,
       );
     const calendar = parsed.data.calendars[this.config.teacherEmail];
     if (
@@ -809,7 +856,7 @@ export class Calendar {
     )
       throw new ApiError(
         503,
-        "Teacher’s calendar did not return complete availability. Try again or reconnect her calendar.",
+        `${this.config.teacherName}’s calendar did not return complete availability. Try again or reconnect her calendar.`,
       );
     return calendar.busy.map((interval) => ({
       start: Date.parse(interval.start),
@@ -885,7 +932,7 @@ export class Calendar {
         e.eventType !== "workingLocation" &&
         !(
           (e.organizer?.self ||
-            e.organizer?.email?.toLowerCase() === this.config.ownerEmail) &&
+            e.organizer?.email?.toLowerCase() === this.ownerEmail) &&
           /^(ooo|out of office)$/i.test(e.summary?.trim() ?? "")
         ) &&
         !e.attendees?.some((a) => a.self && a.responseStatus === "declined"),
@@ -1026,7 +1073,7 @@ export class Calendar {
           e.eventType !== "workingLocation" &&
           !(
             (e.organizer?.self ||
-              e.organizer?.email?.toLowerCase() === this.config.ownerEmail) &&
+              e.organizer?.email?.toLowerCase() === this.ownerEmail) &&
             /^(ooo|out of office)$/i.test(e.summary?.trim() ?? "")
           ) &&
           !e.attendees?.some(
@@ -1095,7 +1142,7 @@ export class Calendar {
         ? event.htmlLink
         : "https://calendar.google.com/calendar/u/0/r";
     return stateSchema.shape.lessons.element.parse({
-      id: `google:${this.config.ownerEmail}:${event.id}`,
+      id: `google:${this.ownerEmail}:${event.id}`,
       title: event.summary ?? "Romanian Lesson",
       date: jerusalemDate(start),
       start: p.hour * 60 + p.minute,
@@ -1146,20 +1193,20 @@ export class Calendar {
   private meetRequest(eventId: string) {
     return {
       createRequest: {
-        requestId: digest(`buna-meet-v1:${this.config.ownerEmail}:${eventId}`),
+        requestId: digest(`buna-meet-v1:${this.ownerEmail}:${eventId}`),
         conferenceSolutionKey: { type: "hangoutsMeet" },
       },
     };
   }
   private lessonRoomKey() {
-    return `google-lesson-room:${this.config.ownerEmail}:${this.config.teacherEmail}`;
+    return `google-lesson-room:${this.ownerEmail}:${this.config.teacherEmail}`;
   }
   private async sharedLessonConference() {
     const saved = await this.store.getSecret(this.lessonRoomKey());
     if (!saved) return null;
     const room = lessonRoomSchema.parse(JSON.parse(this.decrypt(saved)));
     if (
-      room.ownerEmail !== this.config.ownerEmail ||
+      room.ownerEmail !== this.ownerEmail ||
       room.teacherEmail !== this.config.teacherEmail
     )
       throw new ApiError(503, "Configure the Meet room for this lesson pair.");
@@ -1177,12 +1224,12 @@ export class Calendar {
       )
         throw new ApiError(
           409,
-          "Choose a lesson with Teacher invited as the shared Meet room.",
+          `Choose a lesson with ${this.config.teacherName} invited as the shared Meet room.`,
         );
       const { createRequest: _request, ...conferenceData } =
         event.conferenceData ?? {};
       const room = lessonRoomSchema.parse({
-        ownerEmail: this.config.ownerEmail,
+        ownerEmail: this.ownerEmail,
         teacherEmail: this.config.teacherEmail,
         conferenceData,
       });
@@ -1220,7 +1267,7 @@ export class Calendar {
         if (
           !(
             event.organizer?.self ||
-            event.organizer?.email?.toLowerCase() === this.config.ownerEmail
+            event.organizer?.email?.toLowerCase() === this.ownerEmail
           ) ||
           event.recurrence?.length
         ) {
@@ -1344,7 +1391,7 @@ export class Calendar {
     if (row.success && row.data.result) return this.store.workspace();
     const eventId = digest(input.requestId);
     const token = await this.token("owner");
-    const endpoint = `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(this.config.ownerEmail)}/events`;
+    const endpoint = `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(this.ownerEmail)}/events`;
     if (row.success) {
       const check = await this.fetch(`${endpoint}/${eventId}`, {
         headers: { Authorization: `Bearer ${token}` },
@@ -1464,7 +1511,7 @@ export class Calendar {
   }
   private async sourceEvent(eventId: string) {
     const token = await this.token("owner");
-    const endpoint = `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(this.config.ownerEmail)}/events/${encodeURIComponent(eventId)}`;
+    const endpoint = `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(this.ownerEmail)}/events/${encodeURIComponent(eventId)}`;
     const response = await this.fetch(endpoint, {
       headers: { Authorization: `Bearer ${token}` },
     });
@@ -1487,7 +1534,7 @@ export class Calendar {
       event.recurrence?.length ||
       !(
         event.organizer?.self ||
-        event.organizer?.email?.toLowerCase() === this.config.ownerEmail
+        event.organizer?.email?.toLowerCase() === this.ownerEmail
       )
     )
       throw new ApiError(
@@ -1626,9 +1673,7 @@ export class Calendar {
   ) {
     this.accountFor(actor);
     const recipient =
-      actor.role === "student"
-        ? this.config.teacherEmail
-        : this.config.ownerEmail;
+      actor.role === "student" ? this.config.teacherEmail : this.ownerEmail;
     if (!recipient)
       throw new ApiError(
         503,
@@ -1762,9 +1807,7 @@ export class Calendar {
   ) {
     this.accountFor(actor);
     const recipient =
-      actor.role === "student"
-        ? this.config.teacherEmail
-        : this.config.ownerEmail;
+      actor.role === "student" ? this.config.teacherEmail : this.ownerEmail;
     if (!recipient)
       throw new ApiError(
         503,
@@ -2105,7 +2148,7 @@ export class Calendar {
     });
     if (claim) {
       try {
-        await this.sendEmail(gmailRaw(claim, this.config.ownerEmail, id));
+        await this.sendEmail(gmailRaw(claim, this.ownerEmail, id));
         await this.store.db
           .prepare(`UPDATE ${claim.table} SET email_state='sent' WHERE id=?`)
           .run(id);
@@ -2189,9 +2232,7 @@ export class Calendar {
   async cancelLesson(actor: Actor, input: CancelRequest) {
     this.accountFor(actor);
     const recipient =
-      actor.role === "student"
-        ? this.config.teacherEmail
-        : this.config.ownerEmail;
+      actor.role === "student" ? this.config.teacherEmail : this.ownerEmail;
     if (!recipient)
       throw new ApiError(
         503,
@@ -2313,7 +2354,7 @@ export class Calendar {
         );
       const body = cancellationBodySchema.parse(JSON.parse(row.body)),
         token = await this.token("owner");
-      const endpoint = `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(this.config.ownerEmail)}/events/${encodeURIComponent(row.event_id)}`;
+      const endpoint = `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(this.ownerEmail)}/events/${encodeURIComponent(row.event_id)}`;
       const check = await this.fetch(endpoint, {
         headers: { Authorization: `Bearer ${token}` },
       });
@@ -2411,14 +2452,14 @@ export class Calendar {
     link: string,
     deadline: AbortSignal | undefined,
   ): Promise<MailOutcome> {
-    if (!this.configured())
+    if (!this.configured() || !this.config.ownerEmail)
       return { outcome: "send_failed", reason: "not_configured" };
     if (!(await this.storedRefresh("mail")))
       return { outcome: "send_failed", reason: "no_mail_token" };
     const raw = passwordResetRaw(
       recipient,
       link,
-      this.config.ownerEmail,
+      this.ownerEmail,
       `reset-${randomUUID()}`,
     );
     let stage: "token" | "send" = "token";
@@ -2475,9 +2516,7 @@ export class Calendar {
     });
     if (claim) {
       try {
-        await this.sendEmail(
-          gmailCancellationRaw(claim, this.config.ownerEmail, id),
-        );
+        await this.sendEmail(gmailCancellationRaw(claim, this.ownerEmail, id));
         await this.store.db
           .prepare(
             "UPDATE lesson_cancellations SET email_state='sent' WHERE id=?",

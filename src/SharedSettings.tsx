@@ -7,6 +7,7 @@ import {
   type Workspace,
 } from "./api";
 import { stateSchema, type AppState } from "./model";
+import { useTeacherName } from "./teacher-name";
 
 export function SharedSettings({
   role,
@@ -20,6 +21,7 @@ export function SharedSettings({
   onWorkspace: (workspace: Workspace) => void;
   canChange: () => boolean;
 }) {
+  const teacherName = useTeacherName();
   const [status, setStatus] = useState<z.infer<
     typeof calendarStatusSchema
   > | null>(null);
@@ -64,7 +66,7 @@ export function SharedSettings({
       });
       setInvite(result.url);
       setMessage(
-        "Invitation created. Copy the private link and share it with Teacher. Bună has not sent an email.",
+        `Invitation created. Copy the private link and share it with ${teacherName}. Bună has not sent an email.`,
       );
     } catch (error) {
       setMessage(
@@ -106,9 +108,9 @@ export function SharedSettings({
       <h2>Your shared connection</h2>
       <p>
         Calendar access imports lessons, checks meetings, and creates requested
-        lesson bookings. Teacher sees lessons and available times. Read our{" "}
-        <a href="/privacy.html">privacy notice</a> for data access and deletion
-        choices.
+        lesson bookings. {teacherName} sees lessons and available times. Read
+        our <a href="/privacy.html">privacy notice</a> for data access and
+        deletion choices.
       </p>
       <p>
         {status
@@ -166,10 +168,10 @@ export function SharedSettings({
               ? "Email sending is connected. Each proposal has an explicit Email review link action. Password reset emails use it too."
               : "Email sending is not connected, so password reset emails can’t be sent. Review links can still be copied and shared."}
           </p>
-          <h3>Invite Teacher</h3>
+          <h3>Invite {teacherName}</h3>
           <p>
-            The invitation creates Teacher’s account using this email. She will
-            set her own password and can use Bună without a work account.
+            The invitation creates {teacherName}’s account using this email. She
+            will set her own password and use her own Bună account.
           </p>
           <form
             className="invite-form"
@@ -179,7 +181,7 @@ export function SharedSettings({
             }}
           >
             <label>
-              Teacher’s email
+              {teacherName}’s email
               <input
                 type="email"
                 value={email}
@@ -200,8 +202,8 @@ export function SharedSettings({
                 onFocus={(event) => event.target.select()}
               />
               <small>
-                Treat this link as a password until Teacher claims it. Share it
-                privately.
+                Treat this link as a password until {teacherName} claims it.
+                Share it privately.
               </small>
             </label>
           )}

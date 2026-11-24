@@ -14,6 +14,7 @@ import {
   type SchedulingWarning,
   type Proposal,
 } from "./proposals";
+import { useTeacherName } from "./teacher-name";
 
 const statusCopy: Record<Proposal["status"], string> = {
   pending:
@@ -781,12 +782,13 @@ export function ProposalReview({
 }
 
 function SchedulingWarnings({ warnings }: { warnings: SchedulingWarning[] }) {
+  const labels = warningLabels(useTeacherName());
   if (!warnings.length) return null;
   return (
     <ul className="scheduling-warnings" aria-label="Availability warnings">
       {warnings.map((warning) => (
         <li key={warning}>
-          <strong>{warningLabels[warning]}</strong>
+          <strong>{labels[warning]}</strong>
         </li>
       ))}
     </ul>

@@ -40,7 +40,12 @@ test("legacy SQLite migration preserves accounts and learning and refuses to ove
   };
   sqlite
     .prepare("INSERT INTO users VALUES(?,?,?,?)")
-    .run("owner@example.com", "student", "Snir", "original-salted-password-hash");
+    .run(
+      "owner@example.com",
+      "student",
+      "Snir",
+      "original-salted-password-hash",
+    );
   sqlite
     .prepare("INSERT INTO workspace VALUES(1,?,12)")
     .run(JSON.stringify(state));

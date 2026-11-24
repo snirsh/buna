@@ -1,12 +1,12 @@
 # Refresh vocabulary from meeting notes
 
-The source is [Teacher's lesson document](https://docs.google.com/document/d/BUNA_LESSON_DOC_ID/edit). Snir requested a sync on 4 November 2026 and chose to refresh again when asked. There is no daily job or additional Google authorization for Bună.
+The source is the teacher's lesson document. Its id comes from the `BUNA_LESSON_DOC_ID` env var or the operator's private note, and is never committed. Snir requested a sync on 4 November 2026 and chose to refresh again when asked. There is no daily job or additional Google authorization for Bună.
 
 Read the document through the connected Google Drive tools when Snir asks for a refresh. Inspect the tab tree first. Use dated `מפגש` meeting tabs through the current date in Israel. The syllabus and `שיעור` lesson plans include future material and do not establish that a topic was covered.
 
 If the connector times out, the supported signed-in browser export can read each meeting tab as Markdown. Capture tab IDs from the visible navigation. If a native revision is unavailable, use `browser-export-sha256:<digest>` as an explicitly labelled content fingerprint in `revisionId`.
 
-Save a private input under `data/imports/` with the document ID, revision, retrieval time, meeting titles, dates, paragraphs, and curated words. Each word must name a meeting tab and paragraph. Add useful words, conjugated forms, and phrases from the actual notes. Normalize Romanian diacritics and obvious spelling errors. Every word needs an `english` value: a short English gloss with at least one English letter and no Hebrew, in the format of the existing English meanings. `meaning` may stay Hebrew when that is how the notes give it. The preview refuses an input with a word that has no usable `english`. Examples may normalize the source sentence. Imported vocabulary is not marked as reviewed by Teacher.
+Save a private input under `data/imports/` with the document ID, revision, retrieval time, meeting titles, dates, paragraphs, and curated words. Each word must name a meeting tab and paragraph. Add useful words, conjugated forms, and phrases from the actual notes. Normalize Romanian diacritics and obvious spelling errors. Every word needs an `english` value: a short English gloss with at least one English letter and no Hebrew, in the format of the existing English meanings. `meaning` may stay Hebrew when that is how the notes give it. The preview refuses an input with a word that has no usable `english`. Examples may normalize the source sentence. Imported vocabulary is not marked as reviewed by the teacher.
 
 Preview the import before applying it:
 
@@ -27,7 +27,7 @@ The workspace save and source record commit in one database transaction. The pri
 
 ## Sections
 
-Sections are the 15 subject headings of the last tab of the lesson document, "חוברת מתכללת" (the booklet Snir studies by). A word's stored `section` is the Hebrew heading (at most 40 characters); the English label below is display only, shown as a quiet secondary line under the heading. Words that are not in the booklet stay under Unsorted. The picker lists booklet sections in booklet order (only those holding words), then any other section in first-appearance order, then Unsorted. Snir and Teacher can still change a word's section by hand in the word form, which suggests the 15 headings plus existing sections. A hand-picked section is never replaced by a sync or backfill.
+Sections are the 15 subject headings of the last tab of the lesson document, "חוברת מתכללת" (the booklet Snir studies by). A word's stored `section` is the Hebrew heading (at most 40 characters); the English label below is display only, shown as a quiet secondary line under the heading. Words that are not in the booklet stay under Unsorted. The picker lists booklet sections in booklet order (only those holding words), then any other section in first-appearance order, then Unsorted. Snir and the teacher can still change a word's section by hand in the word form, which suggests the 15 headings plus existing sections. A hand-picked section is never replaced by a sync or backfill.
 
 | # | Hebrew heading (stored) | English label |
 | --- | --- | --- |
@@ -75,7 +75,7 @@ The report lists `assigned`, `alreadySet`, `unsorted`, and `bySection` (the word
 
 ## English meanings
 
-Every word has an English meaning in `english`, next to its `meaning` (which stays Hebrew for most booklet words). A usable gloss has at least one English letter and no Hebrew letters. The server refuses a save that adds a word, or changes a word's Romanian, meaning or English, without one, and an import whose new words lack one. Words nobody touches are not judged, so words stored before the field existed never block a rating, a teacher's check or a lesson note. A browser tab still running an older version keeps stored English meanings, as it keeps sections, but cannot add or re-word a word until it reloads: a re-worded word loses its stored gloss and the save is refused. Changing a word's English meaning clears "Meaning checked by Teacher", as a Romanian or meaning change does.
+Every word has an English meaning in `english`, next to its `meaning` (which stays Hebrew for most booklet words). A usable gloss has at least one English letter and no Hebrew letters. The server refuses a save that adds a word, or changes a word's Romanian, meaning or English, without one, and an import whose new words lack one. Words nobody touches are not judged, so words stored before the field existed never block a rating, a teacher's check or a lesson note. A browser tab still running an older version keeps stored English meanings, as it keeps sections, but cannot add or re-word a word until it reloads: a re-worded word loses its stored gloss and the save is refused. Changing a word's English meaning clears "Meaning checked by the teacher", as a Romanian or meaning change does.
 
 Words stored before 22 November 2026 get their English from the checked-in plan `vocabulary/english-glosses-2026-11-22.json`: one entry per word with `id`, `romanian`, `meaning` (byte for byte as exported at revision 630), `english` and `origin`. `app-meaning` copies an English meaning verbatim, `doc` is English the booklet gives itself, and `inferred` is translated from the booklet's Hebrew and needs Snir's review. This file is the one exception to keeping word lists out of the repository: the repository is private, and `npm test` checks the file on every build.
 
