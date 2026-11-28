@@ -427,6 +427,7 @@ export default function App({
   const revision = useRef(workspace.revision);
   const saving = useRef(false);
   const writingSave = useRef(false);
+  const writingGeneration = useRef(0);
   const saveFailed = useRef(false);
   const dirty = useRef(false);
   const draft = useRef(workspace.state);
@@ -549,6 +550,7 @@ export default function App({
   }
   async function submitWriting(task: Homework): Promise<boolean> {
     if (writingSave.current) return false;
+    writingGeneration.current += 1;
     writingSave.current = true;
     setSaveError(false);
     saveFailed.current = false;
@@ -636,10 +638,15 @@ export default function App({
       setToast("The letter is still being saved.");
       return;
     }
+    const generation = writingGeneration.current;
     try {
       const next = await request("/api/state", workspaceSchema);
-      if (writingSave.current) {
-        setToast("The letter is still being saved.");
+      if (writingGeneration.current !== generation) {
+        setToast(
+          writingSave.current
+            ? "The letter is still being saved."
+            : "The letter was saved while this reload was in flight, so the reload was not applied.",
+        );
         return;
       }
       revision.current = next.revision;
