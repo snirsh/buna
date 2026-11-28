@@ -2,8 +2,9 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { configuration } from "../server/index.ts";
 import { Store } from "../server/store.ts";
+// Read-only: connect, not open, so a role without DDL rights can back up.
 const config = configuration(),
-  store = await Store.open(config.databasePath, config.databaseUrl);
+  store = await Store.connect(config.databasePath, config.databaseUrl);
 try {
   const directory = process.env.BACKUP_DIRECTORY ?? "./data/backups";
   await mkdir(directory, { recursive: true, mode: 0o700 });
@@ -23,6 +24,7 @@ try {
     "reschedule_proposals",
     "booking_requests",
     "lesson_cancellations",
+    "practice_sentences",
   ];
   const snapshot: Record<string, unknown[]> = {};
   await store.db.transaction(async () => {

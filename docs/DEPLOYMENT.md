@@ -78,7 +78,7 @@ PGlite tests prove SQL behavior locally. They do not prove the real Neon network
 
 For local PGlite, stop the app server before running bootstrap, backup or migration commands; do not open the same local database from two processes. Production PostgreSQL supports concurrent connections.
 
-Run `npm run backup` with the intended database environment. It writes a private JSON snapshot under `data/backups` in one repeatable-read transaction. The backup contains personal data, password hashes, hashed sessions and encrypted Google credentials. Retain the encryption key separately. Use the database provider's managed backup and restore tools for production point-in-time recovery; do not describe the JSON export as a tested full restore procedure.
+Run `npm run backup` with the intended database environment. It only reads, so a role without DDL rights can run it. It writes a private JSON snapshot under `data/backups` in one repeatable-read transaction. The backup contains personal data, password hashes, hashed sessions and encrypted Google credentials. Retain the encryption key separately. Use the database provider's managed backup and restore tools for production point-in-time recovery; do not describe the JSON export as a tested full restore procedure.
 
 Run the owner bootstrap against the production database to recover Snir's account. A fresh invitation to the teacher's configured email can reset her password. Claiming a replacement link revokes the account's sessions. Links expire after seven days and are one-use bearer secrets, not independent proof of email ownership.
 

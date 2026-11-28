@@ -191,6 +191,13 @@ test("legacy SQLite migration preserves accounts and learning and refuses to ove
         Date.now() + 600000,
         "unsent",
       );
+    await store.upsertPracticeSentences([
+      {
+        key: "masă",
+        ro: "Cartea este pe {masă}.",
+        en: "The book is on the table.",
+      },
+    ]);
     await store.close();
     await assert.rejects(
       execute(process.execPath, [migrate], { env: environment }),
@@ -215,6 +222,8 @@ test("legacy SQLite migration preserves accounts and learning and refuses to ove
     assert.match(text, /unknown/);
     assert.match(text, /lesson_cancellations/);
     assert.match(text, /Saved cancellation reason/);
+    assert.match(text, /practice_sentences/);
+    assert.match(text, /Cartea este pe \{masă\}/);
     assert.doesNotMatch(text, /password_resets|reset-hash/);
   } finally {
     await rm(directory, { recursive: true, force: true });
