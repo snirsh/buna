@@ -73,7 +73,7 @@ Access is limited to Snir's signed-in session or `Authorization: Bearer <token>`
 
 Snir opens **Writing**, chooses a task A letter (70 to 80 words) or a task B presentation, narration or essay (90 to 100 words) by sphere and register, ticks every support point, and submits. The text becomes homework for the teacher, with the four B1 criteria (communicative effectiveness, language complexity, organisation, accuracy) at 2.5 points each. The screen stays usable when no prompts have been imported. Official papers are linked, not copied.
 
-Prompts and phrases are not in Git. Put them in `data/exam/writing.json` (or set `WRITING_CONTENT_PATH`). `data/` is already ignored. Start the app once so it creates `writing_prompts` and `phrase_bank`, stop it (local PGlite allows one process), back up, then import. The import is a dry run until `--apply`. It only inserts missing ids. An id that already exists is skipped, even if the text changed, and a correction is a new id. Nothing is deleted.
+Prompts and phrases are not in Git. Put them in `data/writing/writing.json` (or set `WRITING_CONTENT_PATH`). `data/` is already ignored, so this file stays out of Git. The default is not under `data/exam/`, because the exam importer reads every JSON file in that directory and expects an array. Start the app once so it creates `writing_prompts` and `phrase_bank`, stop it (local PGlite allows one process), back up, then import. The import is a dry run until `--apply`. It only inserts missing ids. An id that already exists is skipped, even if the text changed, and a correction is a new id. Nothing is deleted.
 
 ```sh
 npm run backup

@@ -6,6 +6,7 @@ dist/
 !.env.example
 *.local
 .DS_Store
+# Local databases, and imported exam and writing content (data/writing/writing.json).
 data/
 *.sqlite*
 .env*

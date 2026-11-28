@@ -361,6 +361,35 @@ function sorted(value: WritingContent): WritingContent {
   };
 }
 
+test("the writing import defaults to data/writing, outside the exam directory", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "buna-writing-default-"));
+  const script = fileURLToPath(
+    new URL("../scripts/import-writing-content.ts", import.meta.url),
+  );
+  const env = { ...process.env };
+  delete env.WRITING_CONTENT_PATH;
+  env.BUNA_KEEPER_DATABASE_URL = "";
+  env.DATABASE_URL = "";
+  env.DATABASE_PATH = join(directory, "database");
+  const done: { stdout: string; stderr: string; code?: number } =
+    await promisify(execFile)(process.execPath, [script], {
+      cwd: directory,
+      env,
+    }).catch(
+      (failed: { stdout: string; stderr: string; code: number }) => failed,
+    );
+  try {
+    assert.equal(done.code ?? 0, 1);
+    assert.match(
+      done.stderr,
+      /No writing content at data\/writing\/writing\.json/,
+    );
+    assert.doesNotMatch(done.stderr, /data\/exam/);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 test("the import is add-only: preview writes nothing, edits are reported, rows stay", async () => {
   const directory = await mkdtemp(join(tmpdir(), "buna-writing-"));
   const databasePath = join(directory, "database");

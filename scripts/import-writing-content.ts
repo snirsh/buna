@@ -11,7 +11,8 @@ import {
 // table. Deploy the app first so Store.open creates writing_prompts and
 // phrase_bank. Take a backup with `npm run backup` before --apply.
 //
-// File: WRITING_CONTENT_PATH, or data/exam/writing.json. `data/` is gitignored.
+// File: WRITING_CONTENT_PATH, or data/writing/writing.json. `data/` is gitignored.
+// The default stays out of data/exam/: the exam importer reads every JSON file there.
 // Do not commit prompts, phrases, lesson-derived text, or official paper text.
 //
 // {
@@ -53,7 +54,7 @@ const args = process.argv.slice(2);
 if (args.some((arg) => arg !== "--apply"))
   throw new Error("Usage: node scripts/import-writing-content.ts [--apply]");
 const apply = args.includes("--apply");
-const file = process.env.WRITING_CONTENT_PATH ?? "data/exam/writing.json";
+const file = process.env.WRITING_CONTENT_PATH ?? "data/writing/writing.json";
 const url =
   process.env.BUNA_KEEPER_DATABASE_URL || process.env.DATABASE_URL || null;
 const path = process.env.DATABASE_PATH;
