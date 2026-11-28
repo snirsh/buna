@@ -13,7 +13,11 @@
     "allowImportingTsExtensions": true,
     "resolveJsonModule": true,
     "noEmit": true,
-    "types": ["vite/client", "node"]
+    "types": ["vite/client", "node"],
+    // Relative to this file. @vercel/node's TypeScript 7 compiler extends this
+    // config from a temp directory, where the default typeRoots lookup misses
+    // both @types/node and vite/client.d.ts (which is not under @types).
+    "typeRoots": ["./node_modules/@types", "./node_modules"]
   },
   "include": ["src", "server", "scripts/*.ts", "vite.config.ts", "api"]
 }
