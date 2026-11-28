@@ -638,6 +638,10 @@ export default function App({
     }
     try {
       const next = await request("/api/state", workspaceSchema);
+      if (writingSave.current) {
+        setToast("The letter is still being saved.");
+        return;
+      }
       revision.current = next.revision;
       draft.current = next.state;
       setState(next.state);
