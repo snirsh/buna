@@ -157,6 +157,12 @@ function requirePolicy(ok: boolean) {
   if (!ok)
     throw new ApiError(403, "This change is not permitted for your account.");
 }
+function requireStableWritingLabels(old: Homework, task: Homework) {
+  requirePolicy(task.instructions === old.instructions);
+  requirePolicy(task.title === old.title);
+  requirePolicy(task.minutes === old.minutes);
+  requirePolicy(task.lessonTitle === old.lessonTitle);
+}
 export function authorizeSave(
   actor: Actor,
   previous: AppState,
@@ -225,7 +231,7 @@ export function authorizeSave(
         if (old.work.kind !== "todo")
           requirePolicy(task.work.text === old.work.text);
         requirePolicy(sameWritingMeta(old.writing, task.writing));
-        if (old.writing) requirePolicy(task.instructions === old.instructions);
+        if (old.writing) requireStableWritingLabels(old, task);
         if (task.writing) {
           requirePolicy(rubricComplete(task.writing.scores));
           requirePolicy(task.work.feedback.trim().length > 0);
@@ -233,7 +239,7 @@ export function authorizeSave(
       } else {
         requirePolicy(same(task.work, old.work));
         requirePolicy(same(old.writing, task.writing));
-        if (old.writing) requirePolicy(task.instructions === old.instructions);
+        if (old.writing) requireStableWritingLabels(old, task);
       }
     }
   }

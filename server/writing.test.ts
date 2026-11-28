@@ -282,6 +282,26 @@ test("the teacher marks all four criteria and cannot change the prompt", () => {
       ...before.homework,
     ]),
   );
+  authorizeSave(
+    teacher,
+    withHomework([plain, ...before.homework]),
+    withHomework([{ ...plain, title: "Renamed drill" }, ...before.homework]),
+  );
+  for (const stored of [task, reviewed]) {
+    for (const change of [
+      { title: "Renamed writing" },
+      { minutes: stored.minutes + 5 },
+      { lessonTitle: "A different lesson" },
+    ]) {
+      denied(() =>
+        authorizeSave(
+          teacher,
+          before,
+          withHomework([...initialState.homework, { ...stored, ...change }]),
+        ),
+      );
+    }
+  }
   denied(() =>
     authorizeSave(
       student,
