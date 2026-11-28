@@ -12,7 +12,7 @@ import type { PracticeMode } from "./practice-input.ts";
 
 const oneBlank = /^([^{}]*)\{([^{}]+)\}([^{}]*)$/u;
 
-/** One checked-in practice sentence; `{…}` marks the blank in `ro`. */
+/** One practice sentence; `{…}` marks the blank in `ro`. */
 export const sentenceEntrySchema = z.strictObject({
   /** `wordKey(word.romanian)` of the practised word. */
   key: z.string().min(1).max(120),

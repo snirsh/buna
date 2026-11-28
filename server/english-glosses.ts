@@ -6,7 +6,7 @@ export const glossOrigins = ["app-meaning", "doc", "inferred"] as const;
 export type GlossOrigin = (typeof glossOrigins)[number];
 
 /**
- * The checked-in input of `scripts/backfill-english-glosses.ts`. `romanian`
+ * The input of `scripts/backfill-english-glosses.ts`. `romanian`
  * and `meaning` are the stored text the gloss was written for, byte for byte.
  * `app-meaning` copies an English meaning verbatim; `doc` is English the
  * booklet itself gives; `inferred` is translated and awaits Snir's review.

@@ -6,7 +6,7 @@ import {
   glossPlanSchema,
 } from "../server/english-glosses.ts";
 
-// Adds English meanings from a checked-in plan. Preview by default; only
+// Adds English meanings from a local plan file. Preview by default; only
 // words whose English is empty and whose text still matches the plan change.
 const [planPath, mode] = process.argv.slice(2);
 if (!planPath || (mode !== undefined && mode !== "--apply"))
