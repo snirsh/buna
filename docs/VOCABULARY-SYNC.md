@@ -96,6 +96,24 @@ A word gets its planned gloss only when its id, Romanian and meaning still match
 
 After a rollback to code from before English meanings, the first save strips `english` from every word. Restoring a backup taken before the apply also removes every gloss. In both cases, run the preview and the apply again once the current code is back; the apply is idempotent. It restores only the plan's text: a gloss corrected in the form goes back to the plan's version, and a word added after 22 November 2026 comes back in `stillMissing`. To keep those, take a backup with `scripts/backup.ts` as above before the rollback, and restore that backup once the current code is back.
 
+## Practice sentences
+
+Sentence mode reads its sentences from the `practice_sentences` table: `key`, `ro`, `en`, `also` (a JSON array, `[]` when none), `meaning` (null unless the key is a homonym) and `position` (the entry's index in the seeded file, because practice rotates a word's sentences in file order), with primary key `(key, ro)`. The app creates the table on startup. The sentences are lesson material, so they stay out of Git: `server/practice-sentences.json` is gitignored. Until the table has rows, `GET /api/practice/sentences` answers 503 and Sentence mode shows its load error. A running instance keeps the sentences it first loaded, so a reseed reaches it on the next deploy or cold start.
+
+`scripts/seed-practice-sentences.ts` reads `server/practice-sentences.json`, or the file named in `PRACTICE_SENTENCES_PATH`. It checks every entry against the sentence authoring rules and stops before connecting if any entry breaks one. It connects with `BUNA_KEEPER_DATABASE_URL`, falling back to `DATABASE_URL`, and reads no env file itself. The buna-keeper role may read and write rows but has no DDL rights. The seed only inserts and updates: it never creates, alters, drops or deletes. Deploy this version first so the app creates the table; before that, the seed stops with "practice_sentences does not exist yet".
+
+`~/.config/buna-keeper/db.env` (mode 600) sets `BUNA_KEEPER_DATABASE_URL`. Back up, preview, apply, and preview again:
+
+```sh
+set -a; . ~/.config/buna-keeper/db.env; set +a
+DATABASE_URL="$BUNA_KEEPER_DATABASE_URL" npm run backup
+node scripts/seed-practice-sentences.ts
+node scripts/seed-practice-sentences.ts --apply
+node scripts/seed-practice-sentences.ts
+```
+
+The backup connects without DDL and includes `practice_sentences`. If the role cannot read a table, it stops with a permission error and writes no file. The preview reports `target` (the database host), `entries`, `wouldInsert`, `wouldUpdate` and `unchanged`; the apply reports `inserted`, `updated` and `unchanged` in one transaction. A sentence whose text, also, meaning or position changed is updated in place. A sentence removed from the file stays in the table. The second preview must report `wouldInsert: 0` and `wouldUpdate: 0`.
+
 ## Accepted practice answers
 
 A curated word may include an `acceptedAnswers` array with Hebrew translations or English synonyms. The sync stores these alternatives privately with the word's current spelling and meaning. Edits to either value disable the old alternatives. Existing edited meanings are not overwritten during sync.
