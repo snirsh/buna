@@ -7,6 +7,7 @@ import {
 } from "node:crypto";
 import { z } from "zod";
 import { stateSchema, type AppState } from "../src/model.ts";
+import { sentenceFileSchema, type SentenceEntry } from "../src/sentences.ts";
 
 export const actorSchema = z.object({
   email: z.email(),
@@ -47,9 +48,13 @@ export class Store {
   private constructor(db: Database) {
     this.db = db;
   }
+  /** Opens the database without creating or altering any table. */
+  static async connect(path: string, url: string | null = null) {
+    return new Store(await Database.open(url, path));
+  }
   static async open(path: string, url: string | null = null) {
-    const db = await Database.open(url, path);
-    const store = new Store(db);
+    const store = await Store.connect(path, url);
+    const db = store.db;
     try {
       await db.bookingLock(async () => {
         await db.exec(`
@@ -72,6 +77,7 @@ export class Store {
       CREATE TABLE IF NOT EXISTS auth_attempts(address TEXT PRIMARY KEY,count INTEGER NOT NULL,expires BIGINT NOT NULL);
       CREATE TABLE IF NOT EXISTS password_resets(hash TEXT PRIMARY KEY,email TEXT NOT NULL REFERENCES users(email) ON DELETE CASCADE,expires BIGINT NOT NULL);
       CREATE UNIQUE INDEX IF NOT EXISTS one_reset_per_email ON password_resets(email);
+      CREATE TABLE IF NOT EXISTS practice_sentences(key TEXT NOT NULL,ro TEXT NOT NULL,en TEXT NOT NULL,also TEXT NOT NULL DEFAULT '[]',meaning TEXT,position INTEGER NOT NULL,PRIMARY KEY(key,ro));
     `);
         await db
           .prepare("INSERT INTO workspace VALUES(1,?,0) ON CONFLICT DO NOTHING")
@@ -323,7 +329,90 @@ export class Store {
     await this.db.prepare("DELETE FROM auth_attempts WHERE expires<?").run(now);
     return row.count <= limit;
   }
+  /** Every stored practice sentence, in the order it was seeded. */
+  async practiceSentences(): Promise<SentenceEntry[]> {
+    const rows = z
+      .array(
+        z.object({
+          key: z.string(),
+          ro: z.string(),
+          en: z.string(),
+          also: z.string(),
+          meaning: z.string().nullable(),
+        }),
+      )
+      .parse(
+        await this.db
+          .prepare(
+            "SELECT key,ro,en,also,meaning FROM practice_sentences ORDER BY position,key,ro",
+          )
+          .all(),
+      );
+    return sentenceFileSchema.parse(
+      rows.map(({ also, meaning, ...entry }) => {
+        const forms = z.array(z.string()).parse(JSON.parse(also));
+        return {
+          ...entry,
+          ...(forms.length ? { also: forms } : {}),
+          ...(meaning === null ? {} : { meaning }),
+        };
+      }),
+    );
+  }
+  /** How an upsert of `entries`, positioned by their order, would change the table. */
+  async comparePracticeSentences(
+    entries: readonly SentenceEntry[],
+  ): Promise<SentenceSeed> {
+    const { rows } = await this.db.query(
+      `WITH incoming AS (${incomingSentences})
+      SELECT count(*) FILTER (WHERE s.key IS NULL) AS inserted,
+        count(*) FILTER (WHERE s.key IS NOT NULL AND (s.en,s.also,s.meaning,s.position) IS DISTINCT FROM (i.en,i.also,i.meaning,i.position)) AS updated,
+        count(*) FILTER (WHERE s.key IS NOT NULL AND (s.en,s.also,s.meaning,s.position) IS NOT DISTINCT FROM (i.en,i.also,i.meaning,i.position)) AS unchanged
+      FROM incoming i LEFT JOIN practice_sentences s ON s.key=i.key AND s.ro=i.ro`,
+      [sentenceRows(entries)],
+    );
+    return sentenceSeedSchema.parse(rows[0]);
+  }
+  /** Inserts new sentences and updates changed ones in place. Never deletes a row. */
+  async upsertPracticeSentences(
+    entries: readonly SentenceEntry[],
+  ): Promise<SentenceSeed> {
+    return this.db.transaction(async () => {
+      const seed = await this.comparePracticeSentences(entries);
+      const written = await this.db.query(
+        `INSERT INTO practice_sentences(key,ro,en,also,meaning,position) ${incomingSentences}
+        ON CONFLICT(key,ro) DO UPDATE SET en=excluded.en,also=excluded.also,meaning=excluded.meaning,position=excluded.position
+        WHERE (practice_sentences.en,practice_sentences.also,practice_sentences.meaning,practice_sentences.position) IS DISTINCT FROM (excluded.en,excluded.also,excluded.meaning,excluded.position)`,
+        [sentenceRows(entries)],
+      );
+      if (written.changes !== seed.inserted + seed.updated)
+        throw new Error(
+          `The upsert wrote ${written.changes} rows, not the ${seed.inserted + seed.updated} compared. Nothing was saved.`,
+        );
+      return seed;
+    });
+  }
   async close() {
     await this.db.close();
   }
 }
+const sentenceSeedSchema = z.object({
+  inserted: z.coerce.number(),
+  updated: z.coerce.number(),
+  unchanged: z.coerce.number(),
+});
+export type SentenceSeed = z.infer<typeof sentenceSeedSchema>;
+/** The entries as one JSON parameter, each with its index as `position`. */
+const sentenceRows = (entries: readonly SentenceEntry[]) =>
+  JSON.stringify(
+    entries.map(({ key, ro, en, also = [], meaning }, position) => ({
+      key,
+      ro,
+      en,
+      also: JSON.stringify(also),
+      meaning: meaning ?? null,
+      position,
+    })),
+  );
+const incomingSentences =
+  "SELECT key,ro,en,also,meaning,position FROM json_to_recordset($1::json) AS x(key TEXT,ro TEXT,en TEXT,also TEXT,meaning TEXT,position INTEGER)";

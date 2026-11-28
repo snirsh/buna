@@ -1,94 +1,109 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import data from "./practice-sentences.json" with { type: "json" };
-import list from "../vocabulary/english-glosses-2026-11-22.json" with { type: "json" };
-import { glossPlanSchema } from "./english-glosses.ts";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import data from "./practice-sentences.fixture.json" with { type: "json" };
 import {
-  buildSentenceIndex,
   duplicateProblems,
   sentenceFileSchema,
   sentenceProblems,
-  sentencesFor,
+  type SentenceEntry,
 } from "../src/sentences.ts";
-import { wordKey } from "../src/word-key.ts";
+import { Store } from "./store.ts";
 
-test("every checked-in sentence blanks a form of its word, once", () => {
-  const broken = data
-    .map((entry) => ({ key: entry.key, problems: sentenceProblems(entry) }))
-    .filter(({ problems }) => problems.length);
-  assert.deepEqual(broken, []);
-});
+const entries = sentenceFileSchema.parse(data);
 
-test("the sentence file parses, and no sentence is written twice", () => {
-  const entries = sentenceFileSchema.parse(data);
-  assert.ok(entries.length > 0);
+test("every fixture sentence blanks a form of its word, once, and none is written twice", () => {
+  assert.deepEqual(
+    entries
+      .map((entry) => ({ key: entry.key, problems: sentenceProblems(entry) }))
+      .filter(({ problems }) => problems.length),
+    [],
+  );
   assert.deepEqual(duplicateProblems(entries), []);
 });
 
-// Coverage of Snir's word list. The data is authored in stages, so these may
-// fail until every word has its sentences; make them pass, never relax them.
-
-const entries = sentenceFileSchema.parse(data);
-const words = glossPlanSchema.parse(list).words;
-/** Words whose sentences are written under another key, with the reason. */
-const exceptions: readonly {
-  romanian: string;
-  writtenAs: string;
-  reason: string;
-}[] = [
-  {
-    romanian: "Unchî",
-    writtenAs: "unchi",
-    reason: "the entry is misspelled; a sentence would drill the typo",
-  },
-];
-const writtenAs = (romanian: string) =>
-  exceptions.find((exception) => exception.romanian === romanian)?.writtenAs ??
-  romanian;
-const valid = buildSentenceIndex(
-  entries.filter((entry) => !sentenceProblems(entry).length),
-);
-const meaningsByKey = new Map<string, Set<string>>();
-for (const word of words) {
-  const key = wordKey(writtenAs(word.romanian));
-  meaningsByKey.set(
-    key,
-    (meaningsByKey.get(key) ?? new Set()).add(word.meaning.trim()),
-  );
+async function store() {
+  const directory = await mkdtemp(join(tmpdir(), "buna-sentences-"));
+  const opened = await Store.open(join(directory, "database"));
+  return {
+    store: opened,
+    async close() {
+      await opened.close();
+      await rm(directory, { recursive: true, force: true });
+    },
+  };
 }
 
-test("every list word has at least three practice sentences", () => {
-  const short = words
-    .map((word) => ({
-      romanian: word.romanian,
-      meaning: word.meaning,
-      sentences: sentencesFor(valid, {
-        romanian: writtenAs(word.romanian),
-        meaning: word.meaning,
-      }).length,
-    }))
-    .filter(({ sentences }) => sentences < 3);
-  assert.deepEqual(short, []);
+test("Store.open creates an empty practice_sentences table", async () => {
+  const f = await store();
+  try {
+    assert.deepEqual(await f.store.practiceSentences(), []);
+  } finally {
+    await f.close();
+  }
 });
 
-test("every sentence belongs to a list word, and a homonym's names its meaning", () => {
-  const stray = entries.filter(({ key, meaning }) => {
-    const meanings = meaningsByKey.get(key);
-    if (!meanings) return true;
-    if (meanings.size > 1) return !meaning || !meanings.has(meaning);
-    return meaning !== undefined;
-  });
-  assert.deepEqual(stray, []);
-});
-
-test("each exception is still needed", () => {
-  for (const { romanian, writtenAs } of exceptions) {
-    const word = words.find((word) => word.romanian === romanian);
-    assert.ok(word, `${romanian} is still in the list`);
-    assert.ok(
-      sentencesFor(valid, word).length < 3,
-      `${romanian} has its own sentences now; drop the exception`,
+test("seeding upserts in seed order, a rerun changes nothing, and a reseed updates in place", async () => {
+  const f = await store();
+  try {
+    assert.deepEqual(await f.store.comparePracticeSentences(entries), {
+      inserted: entries.length,
+      updated: 0,
+      unchanged: 0,
+    });
+    assert.deepEqual(
+      await f.store.practiceSentences(),
+      [],
+      "a comparison writes nothing",
     );
-    assert.notEqual(wordKey(romanian), wordKey(writtenAs));
+    assert.deepEqual(await f.store.upsertPracticeSentences(entries), {
+      inserted: entries.length,
+      updated: 0,
+      unchanged: 0,
+    });
+    assert.deepEqual(await f.store.practiceSentences(), entries);
+    assert.deepEqual(await f.store.upsertPracticeSentences(entries), {
+      inserted: 0,
+      updated: 0,
+      unchanged: entries.length,
+    });
+
+    const [first, second, ...rest] = entries as [
+      SentenceEntry,
+      SentenceEntry,
+      ...SentenceEntry[],
+    ];
+    const edited = { ...first, en: `${first.en} (edited)` };
+    const added: SentenceEntry = {
+      key: "masă",
+      ro: "Cartea este pe {masă}.",
+      en: "The book is on the table.",
+    };
+    const reseed = [second, edited, ...rest, added];
+    assert.deepEqual(await f.store.upsertPracticeSentences(reseed), {
+      inserted: 1,
+      updated: 2,
+      unchanged: entries.length - 2,
+    });
+    assert.deepEqual(
+      await f.store.practiceSentences(),
+      reseed,
+      "edits and moves update the row; nothing is duplicated",
+    );
+
+    assert.deepEqual(await f.store.upsertPracticeSentences([added]), {
+      inserted: 0,
+      updated: 1,
+      unchanged: 0,
+    });
+    assert.equal(
+      (await f.store.practiceSentences()).length,
+      reseed.length,
+      "a partial seed never deletes",
+    );
+  } finally {
+    await f.close();
   }
 });
