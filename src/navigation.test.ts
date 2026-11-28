@@ -10,6 +10,7 @@ test("Teacher can open only Today, Lessons, and Homework", () => {
   for (const hash of [
     "#/practice",
     "#/vocabulary",
+    "#/writing",
     "#/settings",
     "#/unknown",
   ]) {
@@ -20,6 +21,7 @@ test("Teacher can open only Today, Lessons, and Homework", () => {
 test("Snir retains vocabulary, practice, and account settings", () => {
   assert.equal(resolveView("student", "#/vocabulary"), "vocabulary");
   assert.equal(resolveView("student", "#/practice"), "practice");
+  assert.equal(resolveView("student", "#/writing"), "writing");
   assert.equal(resolveView("student", "#/settings"), "settings");
   assert.equal(resolveView("student", "#/unknown"), "today");
 });

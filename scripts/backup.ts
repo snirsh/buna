@@ -25,6 +25,8 @@ try {
     "booking_requests",
     "lesson_cancellations",
     "practice_sentences",
+    "writing_prompts",
+    "phrase_bank",
   ];
   const snapshot: Record<string, unknown[]> = {};
   await store.db.transaction(async () => {

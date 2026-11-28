@@ -76,6 +76,7 @@ import {
   Menu,
   MessageCircle,
   Pencil,
+  PenLine,
   Plus,
   Search,
   Settings2,
@@ -102,6 +103,8 @@ import {
   type Word,
 } from "./model";
 import { useTeacherName } from "./teacher-name";
+import { WritingMarks, WritingPractice } from "./WritingPractice";
+import { countWords, rubricComplete, type WritingScores } from "./writing";
 
 import {
   ApiError,
@@ -135,6 +138,7 @@ const navigation: NavigationItem[] = [
   { id: "homework", label: "Homework", icon: ListTodo },
   { id: "vocabulary", label: "Vocabulary", icon: BookOpen },
   { id: "practice", label: "Practice", icon: Headphones },
+  { id: "writing", label: "Writing", icon: PenLine },
 ];
 const weekDates = studyWeekDates(TODAY);
 
@@ -1117,6 +1121,15 @@ export default function App({
             onVocabulary={() => go("vocabulary")}
             onAdd={addWord}
             formOpen={capture.kind !== "closed"}
+          />
+        )}
+        {view === "writing" && (
+          <WritingPractice
+            onSubmit={(task) => {
+              commit({ ...state, homework: [task, ...state.homework] });
+              openHomework(task);
+              setToast(`Submitted. ${teacherName} can mark the four criteria.`);
+            }}
           />
         )}
         {view === "homework" && (
@@ -2419,6 +2432,241 @@ function Practice({
   );
 }
 
+function WritingBrief({ task }: { task: Homework }) {
+  if (!task.writing) return null;
+  return (
+    <div className="writing-brief">
+      <p className="quiet">
+        Cover every point · {task.writing.minWords}–{task.writing.maxWords}{" "}
+        words · 10 points
+      </p>
+      <ul>
+        {task.writing.supportPoints.map((point, index) => (
+          <li key={`${task.id}-${index}`}>{point}</li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function StudentDraft({
+  task,
+  teacherName,
+  onPatch,
+  onAddWord,
+  onFilter,
+  notify,
+}: {
+  task: Homework;
+  teacherName: string;
+  onPatch: (task: Homework) => void;
+  onAddWord: () => void;
+  onFilter: (filter: Homework["work"]["kind"]) => void;
+  notify: (message: string) => void;
+}) {
+  if (task.work.kind !== "todo") return null;
+  const draft = task.work.draft;
+  return (
+    <>
+      <label>
+        Your draft
+        <textarea
+          rows={6}
+          value={draft}
+          onChange={(event) =>
+            onPatch({
+              ...task,
+              work: { kind: "todo", draft: event.target.value },
+            })
+          }
+          placeholder="Write your answer here. Your draft saves as you type."
+        />
+      </label>
+      <div className="form-actions">
+        <button className="text-link" onClick={onAddWord}>
+          <Icon icon={Plus} size={15} />
+          Keep an unfamiliar word
+        </button>
+        <Button
+          disabled={!draft.trim()}
+          onClick={() => {
+            const text = draft.trim();
+            if (!text) return;
+            onPatch({ ...task, work: { kind: "submitted", text } });
+            onFilter("submitted");
+            notify(`Submitted. ${teacherName} can now review your homework.`);
+          }}
+          icon={ArrowRight}
+        >
+          Submit for review
+        </Button>
+      </div>
+    </>
+  );
+}
+
+function ReviewFeedback({
+  task,
+  role,
+  teacherName,
+  feedback,
+  scores,
+  onFeedback,
+  onPatch,
+  onFilter,
+  notify,
+}: {
+  task: Homework;
+  role: Role;
+  teacherName: string;
+  feedback: string;
+  scores: WritingScores | null;
+  onFeedback: (feedback: string) => void;
+  onPatch: (task: Homework) => void;
+  onFilter: (filter: Homework["work"]["kind"]) => void;
+  notify: (message: string) => void;
+}) {
+  if (task.work.kind === "reviewed") {
+    return (
+      <div className="teacher-feedback">
+        <span>
+          <Icon icon={MessageCircle} size={17} />
+          {role === "teacher" ? "Your feedback" : `${teacherName}’s feedback`}
+        </span>
+        <p>{task.work.feedback}</p>
+      </div>
+    );
+  }
+  if (role !== "teacher" || task.work.kind !== "submitted") {
+    return (
+      <p className="quiet">
+        Ready for {teacherName}’s review. No email is sent by this shared space.
+      </p>
+    );
+  }
+  const text = task.work.text;
+  const marked = !task.writing || rubricComplete(scores);
+  const canSave = feedback.trim().length > 0 && marked;
+  return (
+    <>
+      <label>
+        Your feedback
+        <textarea
+          rows={3}
+          value={feedback}
+          onChange={(event) => onFeedback(event.target.value)}
+          placeholder="What went well? What should Snir practice next?"
+        />
+      </label>
+      <div className="form-actions">
+        <Button
+          disabled={!canSave}
+          onClick={() => {
+            if (!canSave) return;
+            onPatch({
+              ...task,
+              ...(task.writing && scores
+                ? { writing: { ...task.writing, scores } }
+                : {}),
+              work: { kind: "reviewed", text, feedback: feedback.trim() },
+            });
+            onFilter("reviewed");
+            notify(
+              task.writing
+                ? "Marks and feedback saved for Snir."
+                : "Feedback saved for Snir.",
+            );
+          }}
+          icon={Check}
+        >
+          Save feedback
+        </Button>
+      </div>
+    </>
+  );
+}
+
+function AssignmentBody({
+  task,
+  role,
+  teacherName,
+  feedback,
+  scores,
+  onFeedback,
+  onScores,
+  onPatch,
+  onAddWord,
+  onFilter,
+  notify,
+}: {
+  task: Homework;
+  role: Role;
+  teacherName: string;
+  feedback: string;
+  scores: WritingScores | null;
+  onFeedback: (feedback: string) => void;
+  onScores: (scores: WritingScores | null) => void;
+  onPatch: (task: Homework) => void;
+  onAddWord: () => void;
+  onFilter: (filter: Homework["work"]["kind"]) => void;
+  notify: (message: string) => void;
+}) {
+  const marking = task.work.kind === "submitted" && role === "teacher";
+  const shownScores =
+    marking && scores && task.writing ? scores : task.writing?.scores;
+  return (
+    <div className="assignment-body">
+      <p>{task.instructions}</p>
+      <WritingBrief task={task} />
+      {task.work.kind === "todo" && role === "teacher" && (
+        <p className="quiet">
+          Waiting for Snir to submit this assignment. His draft controls are in
+          his learning space.
+        </p>
+      )}
+      {task.work.kind === "todo" && role === "student" && (
+        <StudentDraft
+          task={task}
+          teacherName={teacherName}
+          onPatch={onPatch}
+          onAddWord={onAddWord}
+          onFilter={onFilter}
+          notify={notify}
+        />
+      )}
+      {task.work.kind !== "todo" && (
+        <>
+          <div className="submitted-answer">
+            <span className="quiet">
+              {role === "teacher" ? "Snir’s submission" : "Your submission"}
+              {task.writing ? ` · ${countWords(task.work.text)} words` : ""}
+            </span>
+            <p>{task.work.text}</p>
+          </div>
+          {task.writing && shownScores && (
+            <WritingMarks
+              scores={shownScores}
+              editable={marking}
+              onScores={onScores}
+            />
+          )}
+          <ReviewFeedback
+            task={task}
+            role={role}
+            teacherName={teacherName}
+            feedback={feedback}
+            scores={scores}
+            onFeedback={onFeedback}
+            onPatch={onPatch}
+            onFilter={onFilter}
+            notify={notify}
+          />
+        </>
+      )}
+    </div>
+  );
+}
+
 function HomeworkView({
   initialTaskId,
   tasks,
@@ -2448,6 +2696,9 @@ function HomeworkView({
       null,
   );
   const [feedback, setFeedback] = useState("");
+  const [scores, setScores] = useState<WritingScores | null>(
+    focusedTask?.writing?.scores ?? null,
+  );
   const [adding, setAdding] = useState(false);
   function patch(task: Homework) {
     onChange(tasks.map((item) => (item.id === task.id ? task : item)));
@@ -2529,6 +2780,7 @@ function HomeworkView({
             onClick={() => {
               setFilter(tab.id);
               setOpened(null);
+              setScores(null);
             }}
           >
             {tab.label}
@@ -2547,8 +2799,10 @@ function HomeworkView({
             <button
               className="assignment-heading"
               onClick={() => {
-                setOpened(opened === task.id ? null : task.id);
+                const next = opened === task.id ? null : task.id;
+                setOpened(next);
                 setFeedback("");
+                setScores(task.writing ? { ...task.writing.scores } : null);
               }}
               aria-expanded={opened === task.id}
             >
@@ -2568,124 +2822,19 @@ function HomeworkView({
               <Icon icon={ChevronDown} size={20} />
             </button>
             {opened === task.id && (
-              <div className="assignment-body">
-                <p>{task.instructions}</p>
-                {task.work.kind === "todo" && role === "teacher" ? (
-                  <p className="quiet">
-                    Waiting for Snir to submit this assignment. His draft
-                    controls are in his learning space.
-                  </p>
-                ) : task.work.kind === "todo" ? (
-                  <>
-                    <label>
-                      Your draft
-                      <textarea
-                        rows={6}
-                        value={task.work.draft}
-                        onChange={(event) =>
-                          patch({
-                            ...task,
-                            work: { kind: "todo", draft: event.target.value },
-                          })
-                        }
-                        placeholder="Write your answer here. Your draft saves as you type."
-                      />
-                    </label>
-                    <div className="form-actions">
-                      <button className="text-link" onClick={onAddWord}>
-                        <Icon icon={Plus} size={15} />
-                        Keep an unfamiliar word
-                      </button>
-                      <Button
-                        disabled={!task.work.draft.trim()}
-                        onClick={() => {
-                          if (
-                            task.work.kind !== "todo" ||
-                            !task.work.draft.trim()
-                          )
-                            return;
-                          patch({
-                            ...task,
-                            work: {
-                              kind: "submitted",
-                              text: task.work.draft.trim(),
-                            },
-                          });
-                          setFilter("submitted");
-                          notify(
-                            `Submitted. ${teacherName} can now review your homework.`,
-                          );
-                        }}
-                        icon={ArrowRight}
-                      >
-                        Submit for review
-                      </Button>
-                    </div>
-                  </>
-                ) : (
-                  <>
-                    <div className="submitted-answer">
-                      <span className="quiet">
-                        {role === "teacher"
-                          ? "Snir’s submission"
-                          : "Your submission"}
-                      </span>
-                      <p>{task.work.text}</p>
-                    </div>
-                    {task.work.kind === "reviewed" ? (
-                      <div className="teacher-feedback">
-                        <span>
-                          <Icon icon={MessageCircle} size={17} />
-                          {role === "teacher"
-                            ? "Your feedback"
-                            : `${teacherName}’s feedback`}
-                        </span>
-                        <p>{task.work.feedback}</p>
-                      </div>
-                    ) : role === "teacher" ? (
-                      <>
-                        <label>
-                          Your feedback
-                          <textarea
-                            rows={3}
-                            value={feedback}
-                            onChange={(event) =>
-                              setFeedback(event.target.value)
-                            }
-                            placeholder="What went well? What should Snir practice next?"
-                          />
-                        </label>
-                        <div className="form-actions">
-                          <Button
-                            disabled={!feedback.trim()}
-                            onClick={() => {
-                              if (task.work.kind !== "submitted") return;
-                              patch({
-                                ...task,
-                                work: {
-                                  kind: "reviewed",
-                                  text: task.work.text,
-                                  feedback: feedback.trim(),
-                                },
-                              });
-                              setFilter("reviewed");
-                              notify("Feedback saved for Snir.");
-                            }}
-                            icon={Check}
-                          >
-                            Save feedback
-                          </Button>
-                        </div>
-                      </>
-                    ) : (
-                      <p className="quiet">
-                        Ready for {teacherName}’s review. No email is sent by
-                        this shared space.
-                      </p>
-                    )}
-                  </>
-                )}
-              </div>
+              <AssignmentBody
+                task={task}
+                role={role}
+                teacherName={teacherName}
+                feedback={feedback}
+                scores={scores}
+                onFeedback={setFeedback}
+                onScores={setScores}
+                onPatch={patch}
+                onAddWord={onAddWord}
+                onFilter={setFilter}
+                notify={notify}
+              />
             )}
           </section>
         ))}

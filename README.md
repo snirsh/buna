@@ -22,11 +22,11 @@ The bootstrap command prints a private, one-use account link. Open it to choose 
 
 The people in the shared space and the owner's vacations calendar come from the server environment (see `.env.example`; [the deployment guide](docs/DEPLOYMENT.md) lists the rest):
 
-| Variable | Meaning |
-| --- | --- |
-| `OWNER_EMAIL` | Snir's sign-in and Google account. Unset or empty, the server still runs but refuses every owner sign-in and owner session. |
-| `TEACHER_EMAIL` | The only address a teacher invitation may use. Unset, invitations and the teacher's calendar stay off. |
-| `TEACHER_NAME` | The teacher's name in the app and in server messages, at most 40 characters. Unset, the app says "Teacher". The browser reads it from `GET /api/session`, never from the static bundle. |
+| Variable                   | Meaning                                                                                                                                                                                                                |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `OWNER_EMAIL`              | Snir's sign-in and Google account. Unset or empty, the server still runs but refuses every owner sign-in and owner session.                                                                                            |
+| `TEACHER_EMAIL`            | The only address a teacher invitation may use. Unset, invitations and the teacher's calendar stay off.                                                                                                                 |
+| `TEACHER_NAME`             | The teacher's name in the app and in server messages, at most 40 characters. Unset, the app says "Teacher". The browser reads it from `GET /api/session`, never from the static bundle.                                |
 | `VACATIONS_CALENDAR_TITLE` | The exact title of the owner's vacations calendar, matched case-insensitively when Snir connects Google Calendar. Unset, no vacations calendar is connected and the server logs `vacations_calendar title_unset` once. |
 
 Local PGlite must be opened by one process at a time. Stop `npm start` before running a local bootstrap, backup, or migration command. Production PostgreSQL supports concurrent serverless connections.
@@ -69,6 +69,22 @@ Booking requests have stable IDs and retry recovery. Google does not provide an 
 
 Access is limited to Snir's signed-in session or `Authorization: Bearer <token>`, where the token matches the server env var `BUNA_EXPORT_TOKEN`. If that variable is unset, token access is disabled. Teacher sessions get 403; anonymous requests and wrong tokens get 401. Generate a token with `openssl rand -hex 32`, set it only in the server environment, and never commit it.
 
+## Writing practice
+
+Snir opens **Writing**, chooses a task A letter (70 to 80 words) or a task B presentation, narration or essay (90 to 100 words) by sphere and register, ticks every support point, and submits. The text becomes homework for the teacher, with the four B1 criteria (communicative effectiveness, language complexity, organisation, accuracy) at 2.5 points each. The screen stays usable when no prompts have been imported. Official papers are linked, not copied.
+
+Prompts and phrases are not in Git. Put them in `data/exam/writing.json` (or set `WRITING_CONTENT_PATH`). `data/` is already ignored. Start the app once so it creates `writing_prompts` and `phrase_bank`, stop it (local PGlite allows one process), back up, then import. The import is a dry run until `--apply`. It only inserts missing ids. An id that already exists is skipped, even if the text changed, and a correction is a new id. Nothing is deleted.
+
+```sh
+npm run backup
+node --env-file-if-exists=.env scripts/import-writing-content.ts
+node --env-file-if-exists=.env scripts/import-writing-content.ts --apply
+```
+
+`server/writing.fixture.json` is a tiny fake example of the file shape (a shop that sells only blue hats). It is not study material. The script comment lists every field. Task A uses register `informal` or `semi-formal` and 70/80 words. Task B uses `presentation`, `narration` or `essay` and 90/100 words. Phrase `register` is `informal`, `semi-formal` or `neutral` (`neutral` is shown for every task). `gloss` is the English meaning; `hebrew` is optional. `source` is `generated`, `public-domain` or `teacher`.
+
+Deploy this version before importing into Neon. The app creates the tables on startup. The import connects with `BUNA_KEEPER_DATABASE_URL`, falling back to `DATABASE_URL`, or `DATABASE_PATH` locally, and it has no permission to create tables.
+
 ## Verify
 
 ```sh
@@ -79,16 +95,16 @@ This runs model tests, real HTTP tests with temporary PostgreSQL databases, cale
 
 ## Repository map
 
-| Path | Contents |
-| --- | --- |
-| `src/` | React UI, API client, shared Zod learning schemas and rules |
-| `server/` | Sessions, permissions, PostgreSQL storage, Google adapter and HTTP tests |
-| `scripts/` | Local setup, owner bootstrap, backup and package verification |
-| `docs/DEPLOYMENT.md` | Hosting, Google consent, deployment gates and operations |
-| `docs/ARCHITECTURE.md` | Chosen design and tradeoffs |
-| `docs/decisions.tsv` | Decision and verification trail |
-| `DESIGN.md`, `.impeccable/` | Full design system, references, decisions and review notes |
-| `api/index.ts`, `vercel.json` | Vercel function entry point and deployment routing |
+| Path                          | Contents                                                                 |
+| ----------------------------- | ------------------------------------------------------------------------ |
+| `src/`                        | React UI, API client, shared Zod learning schemas and rules              |
+| `server/`                     | Sessions, permissions, PostgreSQL storage, Google adapter and HTTP tests |
+| `scripts/`                    | Local setup, owner bootstrap, backup and package verification            |
+| `docs/DEPLOYMENT.md`          | Hosting, Google consent, deployment gates and operations                 |
+| `docs/ARCHITECTURE.md`        | Chosen design and tradeoffs                                              |
+| `docs/decisions.tsv`          | Decision and verification trail                                          |
+| `DESIGN.md`, `.impeccable/`   | Full design system, references, decisions and review notes               |
+| `api/index.ts`, `vercel.json` | Vercel function entry point and deployment routing                       |
 
 Bună is released under the MIT License; see `LICENSE`.
 

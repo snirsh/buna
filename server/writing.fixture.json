@@ -1,0 +1,54 @@
+{
+  "prompts": [
+    {
+      "id": "fixture-task-a",
+      "task": "A",
+      "sphere": "shopping",
+      "register": "informal",
+      "prompt": "Fixture only. Write to your friend Zuzu about a shop that sells only blue hats.",
+      "supportPoints": [
+        "mention the blue hats",
+        "ask Zuzu one question"
+      ],
+      "minWords": 70,
+      "maxWords": 80,
+      "source": "generated",
+      "teacherChecked": false
+    },
+    {
+      "id": "fixture-task-b",
+      "task": "B",
+      "sphere": "travel",
+      "register": "narration",
+      "prompt": "Fixture only. Tell the story of a bus that only stops for people named Zuzu.",
+      "supportPoints": [
+        "say where the bus went",
+        "say what went wrong",
+        "say how it ended"
+      ],
+      "minWords": 90,
+      "maxWords": 100,
+      "source": "generated",
+      "teacherChecked": false
+    }
+  ],
+  "phrases": [
+    {
+      "id": "fixture-connector",
+      "kind": "connector",
+      "register": "neutral",
+      "romanian": "În plus, Zuzu așteaptă.",
+      "gloss": "In addition, Zuzu is waiting.",
+      "hebrew": "בנוסף, זוזו מחכה.",
+      "tags": ["fixture"]
+    },
+    {
+      "id": "fixture-opening",
+      "kind": "opening",
+      "register": "informal",
+      "romanian": "Dragă Zuzu,",
+      "gloss": "Dear Zuzu,",
+      "tags": ["fixture", "letter"]
+    }
+  ]
+}
