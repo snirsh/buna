@@ -247,6 +247,43 @@ test("the teacher marks all four criteria and cannot change the prompt", () => {
   );
   denied(() =>
     authorizeSave(
+      teacher,
+      before,
+      withHomework([
+        ...initialState.homework,
+        { ...reviewed, instructions: "A different prompt." },
+      ]),
+    ),
+  );
+  denied(() =>
+    authorizeSave(
+      teacher,
+      before,
+      withHomework([
+        ...initialState.homework,
+        { ...task, instructions: "A different prompt." },
+      ]),
+    ),
+  );
+  const plain = asHomework({
+    id: taskId.parse("plain-drill"),
+    title: "Extra drill",
+    instructions: "Write one sentence.",
+    minutes: 10,
+    due: "2026-11-29",
+    lessonTitle: "Romanian practice",
+    work: { kind: "todo", draft: "" },
+  });
+  authorizeSave(
+    teacher,
+    withHomework([plain, ...before.homework]),
+    withHomework([
+      { ...plain, instructions: "Write two sentences." },
+      ...before.homework,
+    ]),
+  );
+  denied(() =>
+    authorizeSave(
       student,
       before,
       withHomework([
@@ -740,6 +777,167 @@ test("submitting writing goes through homework and the teacher fills the rubric"
     const roundTrip = workspaceSchema.parse(await restored.json());
     assert.equal(roundTrip.state.homework[0]?.writing?.promptId, letter.id);
     assert.equal(roundTrip.state.homework[0]?.writing?.scores.accuracy, 1.5);
+
+    const head = workspaceSchema.parse(
+      await (await call("/api/state", "GET", undefined, owner)).json(),
+    );
+    const bumped = await call(
+      "/api/state",
+      "PUT",
+      {
+        revision: head.revision,
+        state: {
+          ...head.state,
+          homework: [
+            {
+              id: "teacher-drill",
+              title: "Extra drill",
+              instructions: "Write one sentence.",
+              minutes: 10,
+              due: "2026-11-28",
+              lessonTitle: "Romanian practice",
+              work: { kind: "todo", draft: "" },
+            },
+            ...head.state.homework,
+          ],
+        },
+      },
+      reviewer,
+    );
+    assert.equal(bumped.status, 200, await bumped.clone().text());
+    const stale = await call(
+      "/api/state",
+      "PUT",
+      {
+        revision: head.revision,
+        state: {
+          ...head.state,
+          homework: [
+            submission(letter, 72, "rebased-letter"),
+            ...head.state.homework,
+          ],
+        },
+      },
+      owner,
+    );
+    assert.equal(stale.status, 409);
+    const latest = workspaceSchema.parse(
+      await (await call("/api/state", "GET", undefined, owner)).json(),
+    );
+    assert.equal(
+      latest.state.homework.some((item) => item.id === "rebased-letter"),
+      false,
+    );
+    const retry = await call(
+      "/api/state",
+      "PUT",
+      {
+        revision: latest.revision,
+        state: {
+          ...latest.state,
+          homework: [
+            submission(letter, 72, "rebased-letter"),
+            ...latest.state.homework,
+          ],
+        },
+      },
+      owner,
+    );
+    assert.equal(retry.status, 200, await retry.clone().text());
+    const merged = workspaceSchema.parse(await retry.json());
+    assert.ok(
+      merged.state.homework.some((item) => item.id === "rebased-letter"),
+    );
+    assert.ok(
+      merged.state.homework.some((item) => item.id === "teacher-drill"),
+    );
+
+    const forgedImport = await call(
+      "/api/import",
+      "POST",
+      {
+        revision: merged.revision,
+        state: {
+          ...merged.state,
+          homework: [
+            submission(
+              { ...letter, id: "missing-prompt" },
+              72,
+              "missing-letter",
+            ),
+            ...merged.state.homework,
+          ],
+        },
+      },
+      owner,
+    );
+    assert.equal(forgedImport.status, 400);
+    assert.equal(
+      workspaceSchema.parse(
+        await (await call("/api/state", "GET", undefined, owner)).json(),
+      ).revision,
+      merged.revision,
+    );
+    const scored = submission(letter, 73, "imported-letter");
+    const acceptedImport = await call(
+      "/api/import",
+      "POST",
+      {
+        revision: merged.revision,
+        state: {
+          ...merged.state,
+          homework: [
+            {
+              ...scored,
+              writing: scored.writing && {
+                ...scored.writing,
+                scores: {
+                  communicative: 2,
+                  complexity: 2,
+                  organisation: 2,
+                  accuracy: 2,
+                },
+              },
+            },
+            {
+              id: "imported-drill",
+              title: "Imported drill",
+              instructions: "Write one sentence.",
+              minutes: 10,
+              due: "2026-11-28",
+              lessonTitle: "Romanian practice",
+              work: { kind: "todo", draft: "" },
+            },
+            ...merged.state.homework,
+          ],
+        },
+      },
+      owner,
+    );
+    assert.equal(
+      acceptedImport.status,
+      200,
+      await acceptedImport.clone().text(),
+    );
+    const imported = workspaceSchema.parse(await acceptedImport.json());
+    const row = imported.state.homework.find(
+      (item) => item.id === "imported-letter",
+    );
+    assert.equal(row?.work.kind, "submitted");
+    assert.equal(row?.writing?.scores.communicative, null);
+    assert.equal(
+      imported.state.homework.find((item) => item.id === "submitted-letter")
+        ?.writing?.scores.accuracy,
+      1.5,
+    );
+    assert.ok(
+      imported.state.homework.some((item) => item.id === "imported-drill"),
+    );
+    assert.equal(
+      imported.state.homework.find((item) => item.id === "rebased-letter")
+        ?.writing?.scores.communicative,
+      null,
+    );
   } finally {
     await new Promise<void>((resolve, reject) =>
       app.server.close((error) => (error ? reject(error) : resolve())),

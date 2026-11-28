@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { AppState, Homework } from "./model.ts";
 
 /**
  * B1 writing practice. Task A is a letter of 70 to 80 words. Task B is a
@@ -293,10 +294,7 @@ export function sameWritingMeta(
     previous.register === next.register &&
     previous.minWords === next.minWords &&
     previous.maxWords === next.maxWords &&
-    previous.supportPoints.length === next.supportPoints.length &&
-    previous.supportPoints.every(
-      (point, index) => point === next.supportPoints[index],
-    )
+    sameList(previous.supportPoints, next.supportPoints)
   );
 }
 
@@ -398,8 +396,83 @@ export function submissionMatchesPrompt(
     task.writing.register === prompt.register &&
     task.writing.minWords === prompt.minWords &&
     task.writing.maxWords === prompt.maxWords &&
-    task.writing.supportPoints.join("\n") === prompt.supportPoints.join("\n")
+    sameList(task.writing.supportPoints, prompt.supportPoints)
   );
+}
+
+function sameList(left: readonly string[], right: readonly string[]): boolean {
+  return (
+    left.length === right.length &&
+    left.every((item, index) => item === right[index])
+  );
+}
+
+/** Adds a writing submission once. A second call with the same id leaves the list as it is. */
+export function placeWritingSubmission(
+  state: AppState,
+  task: Homework,
+): AppState {
+  if (state.homework.some((item) => item.id === task.id)) return state;
+  return { ...state, homework: [task, ...state.homework] };
+}
+
+export class WritingSaveConflict extends Error {
+  readonly task: Homework;
+  constructor(task: Homework) {
+    super(
+      "The workspace changed before this letter was saved. Your text is still in the editor.",
+    );
+    this.name = "WritingSaveConflict";
+    this.task = task;
+  }
+}
+
+interface SavedWorkspace {
+  state: AppState;
+  revision: number;
+}
+
+function isConflict(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "status" in error &&
+    (error as { status: unknown }).status === 409
+  );
+}
+
+/**
+ * Saves a writing submission. A stale revision reloads the workspace and
+ * retries once with the letter added on top. The letter is not reported as
+ * saved until a response says so.
+ */
+export async function confirmWritingSave(input: {
+  task: Homework;
+  state: AppState;
+  revision: number;
+  put: (state: AppState, revision: number) => Promise<SavedWorkspace>;
+  load: () => Promise<SavedWorkspace>;
+}): Promise<SavedWorkspace> {
+  try {
+    return await input.put(
+      placeWritingSubmission(input.state, input.task),
+      input.revision,
+    );
+  } catch (error) {
+    if (!isConflict(error)) throw error;
+  }
+  const latest = await input.load();
+  if (latest.state.homework.some((item) => item.id === input.task.id))
+    return latest;
+  try {
+    return await input.put(
+      placeWritingSubmission(latest.state, input.task),
+      latest.revision,
+    );
+  } catch (error) {
+    if (isConflict(error)) throw new WritingSaveConflict(input.task);
+    throw error;
+  }
 }
 
 export function submitBlockers(

@@ -24,7 +24,7 @@ import {
   requireEnglishGlosses,
   requireEnglishOnImport,
 } from "./policy.ts";
-import { submissionMatchesPrompt } from "../src/writing.ts";
+import { blankScores, submissionMatchesPrompt } from "../src/writing.ts";
 import { bearerMatches, exportWords } from "./export.ts";
 import { checkPracticeAnswer, practiceAliasesSchema } from "../src/practice.ts";
 import { checkSentenceAnswer, sentencesFor } from "../src/sentences.ts";
@@ -620,6 +620,9 @@ export async function createApplication(config: Config) {
             if (!homework.has(task.id))
               homework.set(task.id, {
                 ...task,
+                ...(task.writing
+                  ? { writing: { ...task.writing, scores: blankScores() } }
+                  : {}),
                 work:
                   task.work.kind === "reviewed"
                     ? task.work.text.length
@@ -627,21 +630,20 @@ export async function createApplication(config: Config) {
                       : { kind: "todo", draft: "" }
                     : task.work,
               });
+          const imported = {
+            ...current.state,
+            words: [...words.values()],
+            homework: [...homework.values()],
+            reviewCount: Math.max(
+              current.state.reviewCount,
+              input.state.reviewCount,
+            ),
+          };
+          await requireWritingPrompts(store, current.state, imported);
           return json(
             response,
             200,
-            await store.save(
-              {
-                ...current.state,
-                words: [...words.values()],
-                homework: [...homework.values()],
-                reviewCount: Math.max(
-                  current.state.reviewCount,
-                  input.state.reviewCount,
-                ),
-              },
-              current.revision,
-            ),
+            await store.save(imported, current.revision),
           );
         }
         if (url.pathname === "/api/invite" && method === "POST") {

@@ -1,20 +1,28 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import fixture from "../server/writing.fixture.json" with { type: "json" };
-import { asHomework, initialState, stateSchema } from "./model.ts";
+import {
+  asHomework,
+  initialState,
+  stateSchema,
+  type Homework,
+} from "./model.ts";
 import {
   buildWritingHomework,
+  confirmWritingSave,
   countWords,
   diffById,
   formatPoints,
   isStudentWritingSubmission,
   phraseIdentity,
   phrasesForPrompt,
+  placeWritingSubmission,
   promptIdentity,
   rubricTotal,
   submissionMatchesPrompt,
   submitBlockers,
   wordCountStatus,
+  WritingSaveConflict,
   writingContentSchema,
   writingTaskRules,
   type WritingPrompt,
@@ -114,6 +122,14 @@ test("a built submission is unmarked homework and matches its prompt", () => {
     submissionMatchesPrompt({ ...task, title: "Other" }, letter),
     false,
   );
+  const mergedPoints = {
+    ...task,
+    writing: task.writing && {
+      ...task.writing,
+      supportPoints: [letter.supportPoints.join("\n")],
+    },
+  };
+  assert.equal(submissionMatchesPrompt(mergedPoints, letter), false);
   assert.equal(
     isStudentWritingSubmission(
       asHomework(
@@ -170,6 +186,82 @@ test("an import diff inserts missing ids, reports edits, and never counts a dele
   assert.equal(
     diffById(content.phrases, [content.phrases[0]], phraseIdentity).notInFile,
     1,
+  );
+});
+
+test("a conflicting save keeps the letter and retries on the latest workspace", async () => {
+  const task = asHomework(
+    buildWritingHomework({
+      id: "letter-1",
+      prompt: letter,
+      text: words(72),
+      due: "2026-11-28",
+    }),
+  );
+  const other: Homework = {
+    ...task,
+    id: task.id.replace("letter-1", "other-drill") as Homework["id"],
+    title: "Extra drill",
+    instructions: "Write one sentence.",
+    minutes: 10,
+    lessonTitle: "Romanian practice",
+    work: { kind: "todo", draft: "" },
+    writing: undefined,
+  };
+  const newer = { ...initialState, homework: [other] };
+  let puts = 0;
+  const saved = await confirmWritingSave({
+    task,
+    state: initialState,
+    revision: 1,
+    put: (state, revision) => {
+      puts += 1;
+      if (puts === 1) {
+        assert.equal(revision, 1);
+        throw Object.assign(new Error("stale"), { status: 409 });
+      }
+      assert.equal(revision, 2);
+      assert.equal(state.homework[0]?.id, task.id);
+      assert.ok(state.homework.some((item) => item.id === other.id));
+      return Promise.resolve({ state, revision: 3 });
+    },
+    load: () => Promise.resolve({ state: newer, revision: 2 }),
+  });
+  assert.equal(saved.revision, 3);
+  assert.equal(puts, 2);
+  assert.equal(
+    placeWritingSubmission(saved.state, task).homework.filter(
+      (item) => item.id === task.id,
+    ).length,
+    1,
+  );
+});
+
+test("a second conflict leaves the letter unsent", async () => {
+  const task = asHomework(
+    buildWritingHomework({
+      id: "letter-2",
+      prompt: letter,
+      text: words(72),
+      due: "2026-11-28",
+    }),
+  );
+  await assert.rejects(
+    () =>
+      confirmWritingSave({
+        task,
+        state: initialState,
+        revision: 1,
+        put: () =>
+          Promise.reject(Object.assign(new Error("stale"), { status: 409 })),
+        load: () => Promise.resolve({ state: initialState, revision: 4 }),
+      }),
+    (error: unknown) => {
+      assert.ok(error instanceof WritingSaveConflict);
+      assert.equal(error.task.id, task.id);
+      assert.match(error.message, /still in the editor/);
+      return true;
+    },
   );
 });
 

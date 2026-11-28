@@ -225,6 +225,7 @@ export function authorizeSave(
         if (old.work.kind !== "todo")
           requirePolicy(task.work.text === old.work.text);
         requirePolicy(sameWritingMeta(old.writing, task.writing));
+        if (old.writing) requirePolicy(task.instructions === old.instructions);
         if (task.writing) {
           requirePolicy(rubricComplete(task.writing.scores));
           requirePolicy(task.work.feedback.trim().length > 0);
@@ -232,6 +233,7 @@ export function authorizeSave(
       } else {
         requirePolicy(same(task.work, old.work));
         requirePolicy(same(old.writing, task.writing));
+        if (old.writing) requirePolicy(task.instructions === old.instructions);
       }
     }
   }

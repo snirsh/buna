@@ -104,7 +104,13 @@ import {
 } from "./model";
 import { useTeacherName } from "./teacher-name";
 import { WritingMarks, WritingPractice } from "./WritingPractice";
-import { countWords, rubricComplete, type WritingScores } from "./writing";
+import {
+  confirmWritingSave,
+  countWords,
+  rubricComplete,
+  WritingSaveConflict,
+  type WritingScores,
+} from "./writing";
 
 import {
   ApiError,
@@ -527,6 +533,50 @@ export default function App({
     setSaveStatus("Unsaved changes…");
     if (saveTimer.current) clearTimeout(saveTimer.current);
     saveTimer.current = setTimeout(() => void persist(draft.current), 600);
+  }
+  async function submitWriting(task: Homework): Promise<boolean> {
+    if (saveTimer.current) {
+      clearTimeout(saveTimer.current);
+      saveTimer.current = null;
+    }
+    while (saving.current)
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    saving.current = true;
+    setSaveStatus("Saving…");
+    setSaveError(false);
+    try {
+      const saved = await confirmWritingSave({
+        task,
+        state: draft.current,
+        revision: revision.current,
+        put: (next, nextRevision) =>
+          request(
+            "/api/state",
+            workspaceSchema,
+            { state: next, revision: nextRevision },
+            "PUT",
+          ),
+        load: () => request("/api/state", workspaceSchema),
+      });
+      revision.current = saved.revision;
+      draft.current = saved.state;
+      setState(saved.state);
+      dirty.current = false;
+      setSaveStatus("Shared space · Saved");
+      return true;
+    } catch (error) {
+      setSaveStatus(
+        error instanceof WritingSaveConflict
+          ? error.message
+          : error instanceof Error
+            ? error.message
+            : "Your letter has not been saved.",
+      );
+      setSaveError(true);
+      return false;
+    } finally {
+      saving.current = false;
+    }
   }
   function receiveWorkspace(next: Workspace) {
     if (dirty.current || saving.current) {
@@ -1125,10 +1175,17 @@ export default function App({
         )}
         {view === "writing" && (
           <WritingPractice
-            onSubmit={(task) => {
-              commit({ ...state, homework: [task, ...state.homework] });
+            onSubmit={async (task) => {
+              const accepted = await submitWriting(task);
+              if (!accepted) {
+                setToast(
+                  "This letter is still in the editor. It has not been submitted.",
+                );
+                return false;
+              }
               openHomework(task);
               setToast(`Submitted. ${teacherName} can mark the four criteria.`);
+              return true;
             }}
           />
         )}

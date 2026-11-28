@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { PenLine } from "lucide-react";
 import { request } from "./api";
 import { asHomework, TODAY, type Homework } from "./model";
@@ -120,7 +120,7 @@ export function WritingMarks({
 export function WritingPractice({
   onSubmit,
 }: {
-  onSubmit: (task: Homework) => void;
+  onSubmit: (task: Homework) => Promise<boolean>;
 }) {
   const teacherName = useTeacherName();
   const [catalog, setCatalog] = useState<WritingContent | null>(null);
@@ -132,9 +132,8 @@ export function WritingPractice({
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [text, setText] = useState("");
   const [covered, setCovered] = useState<boolean[]>([]);
-  const [bankOpen, setBankOpen] = useState(false);
-  const [kind, setKind] = useState("all");
   const [sent, setSent] = useState(false);
+  const [pending, setPending] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -206,11 +205,16 @@ export function WritingPractice({
       sameLength ? saved.covered : prompt.supportPoints.map(() => false),
     );
     setSent(false);
-    setKind("all");
   }
   function submit() {
-    if (!selected || sent || submitBlockers(text, selected, covered).length)
+    if (
+      !selected ||
+      sent ||
+      pending ||
+      submitBlockers(text, selected, covered).length
+    )
       return;
+    const promptId = selected.id;
     const homework = asHomework(
       buildWritingHomework({
         id: crypto.randomUUID(),
@@ -219,9 +223,13 @@ export function WritingPractice({
         due: TODAY,
       }),
     );
-    setSent(true);
-    drafts.delete(selected.id);
-    onSubmit(homework);
+    setPending(true);
+    void onSubmit(homework).then((accepted) => {
+      setPending(false);
+      if (!accepted) return;
+      setSent(true);
+      drafts.delete(promptId);
+    });
   }
 
   return (
@@ -258,14 +266,21 @@ export function WritingPractice({
           <p>The prompt list is on its way.</p>
         </div>
       ) : !prompts.length ? (
-        <div className="empty">
-          <PenLine size={28} aria-hidden="true" />
-          <h2>No prompts yet.</h2>
-          <p>
-            Writing prompts and the phrase bank are imported separately. Nothing
-            from the official papers is stored in the app.
-          </p>
-        </div>
+        <>
+          <div className="empty">
+            <PenLine size={28} aria-hidden="true" />
+            <h2>No prompts yet.</h2>
+            <p>
+              Writing prompts and the phrase bank are imported separately.
+              Nothing from the official papers is stored in the app.
+            </p>
+          </div>
+          {catalog.phrases.length > 0 && (
+            <div className="panel writing-editor">
+              <PhraseBank phrases={catalog.phrases} />
+            </div>
+          )}
+        </>
       ) : (
         <div className="writing-layout">
           <div
@@ -351,16 +366,94 @@ export function WritingPractice({
               phrases={phrasesForPrompt(catalog.phrases, selected)}
               text={text}
               covered={covered}
-              bankOpen={bankOpen}
-              kind={kind}
-              sent={sent}
+              sent={sent || pending}
               teacherName={teacherName}
               onText={setText}
               onCovered={setCovered}
-              onBank={() => setBankOpen((open) => !open)}
-              onKind={setKind}
               onSubmit={submit}
             />
+          )}
+        </div>
+      )}
+    </>
+  );
+}
+
+function PhraseBank({
+  phrases,
+  children,
+}: {
+  phrases: Phrase[];
+  children?: ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  const [kind, setKind] = useState("all");
+  const shown =
+    kind === "all" ? phrases : phrases.filter((phrase) => phrase.kind === kind);
+  const kinds = [...new Set(phrases.map((phrase) => phrase.kind))];
+  return (
+    <>
+      <div className="form-actions writing-actions">
+        <button
+          type="button"
+          className="button button-secondary"
+          aria-expanded={open}
+          aria-controls="phrase-bank"
+          onClick={() => setOpen((value) => !value)}
+        >
+          {open ? "Hide phrase bank" : "Phrase bank"}
+        </button>
+        {children}
+      </div>
+      {open && (
+        <div id="phrase-bank" className="writing-bank">
+          <h3>Letter formulas and connectors</h3>
+          {phrases.length ? (
+            <>
+              <label>
+                Kind
+                <select
+                  value={kind}
+                  onChange={(event) => setKind(event.target.value)}
+                >
+                  <option value="all">All kinds</option>
+                  {kinds.map((item) => (
+                    <option key={item} value={item}>
+                      {phraseKindLabels[item]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {shown.length ? (
+                <ul className="phrase-list">
+                  {shown.map((phrase) => (
+                    <li key={phrase.id}>
+                      <span className="quiet">
+                        {phraseKindLabels[phrase.kind]} ·{" "}
+                        {registerLabel(phrase.register)}
+                      </span>
+                      <p className="phrase-ro" lang="ro">
+                        {phrase.romanian}
+                      </p>
+                      <p className="phrase-gloss">{phrase.gloss}</p>
+                      {phrase.hebrew && (
+                        <p
+                          className="phrase-he"
+                          lang="he"
+                          dir={hebrewText.test(phrase.hebrew) ? "rtl" : "auto"}
+                        >
+                          {phrase.hebrew}
+                        </p>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="quiet">No phrases of this kind.</p>
+              )}
+            </>
+          ) : (
+            <p>No letter formulas or connectors have been imported yet.</p>
           )}
         </div>
       )}
@@ -373,28 +466,20 @@ function Editor({
   phrases,
   text,
   covered,
-  bankOpen,
-  kind,
   sent,
   teacherName,
   onText,
   onCovered,
-  onBank,
-  onKind,
   onSubmit,
 }: {
   prompt: WritingPrompt;
   phrases: Phrase[];
   text: string;
   covered: boolean[];
-  bankOpen: boolean;
-  kind: string;
   sent: boolean;
   teacherName: string;
   onText: (text: string) => void;
   onCovered: (covered: boolean[]) => void;
-  onBank: () => void;
-  onKind: (kind: string) => void;
   onSubmit: () => void;
 }) {
   const count = countWords(text);
@@ -403,9 +488,6 @@ function Editor({
   const ticked = prompt.supportPoints.filter(
     (_, index) => covered[index],
   ).length;
-  const shown =
-    kind === "all" ? phrases : phrases.filter((phrase) => phrase.kind === kind);
-  const kinds = [...new Set(phrases.map((phrase) => phrase.kind))];
   return (
     <section className="panel writing-editor" aria-label="Writing answer">
       <h2>
@@ -466,16 +548,7 @@ function Editor({
       <p className="quiet">
         {ticked} of {prompt.supportPoints.length} points ticked.
       </p>
-      <div className="form-actions writing-actions">
-        <button
-          type="button"
-          className="button button-secondary"
-          aria-expanded={bankOpen}
-          aria-controls="phrase-bank"
-          onClick={onBank}
-        >
-          {bankOpen ? "Hide phrase bank" : "Phrase bank"}
-        </button>
+      <PhraseBank key={prompt.id} phrases={phrases}>
         <button
           type="button"
           className="button button-primary"
@@ -484,59 +557,7 @@ function Editor({
         >
           Submit for review
         </button>
-      </div>
-      {bankOpen && (
-        <div id="phrase-bank" className="writing-bank">
-          <h3>Letter formulas and connectors</h3>
-          {phrases.length ? (
-            <>
-              <label>
-                Kind
-                <select
-                  value={kind}
-                  onChange={(event) => onKind(event.target.value)}
-                >
-                  <option value="all">All kinds</option>
-                  {kinds.map((item) => (
-                    <option key={item} value={item}>
-                      {phraseKindLabels[item]}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              {shown.length ? (
-                <ul className="phrase-list">
-                  {shown.map((phrase) => (
-                    <li key={phrase.id}>
-                      <span className="quiet">
-                        {phraseKindLabels[phrase.kind]} ·{" "}
-                        {registerLabel(phrase.register)}
-                      </span>
-                      <p className="phrase-ro" lang="ro">
-                        {phrase.romanian}
-                      </p>
-                      <p className="phrase-gloss">{phrase.gloss}</p>
-                      {phrase.hebrew && (
-                        <p
-                          className="phrase-he"
-                          lang="he"
-                          dir={hebrewText.test(phrase.hebrew) ? "rtl" : "auto"}
-                        >
-                          {phrase.hebrew}
-                        </p>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="quiet">No phrases of this kind.</p>
-              )}
-            </>
-          ) : (
-            <p>No letter formulas or connectors have been imported yet.</p>
-          )}
-        </div>
-      )}
+      </PhraseBank>
     </section>
   );
 }
