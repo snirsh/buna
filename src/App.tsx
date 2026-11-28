@@ -107,8 +107,10 @@ import { WritingMarks, WritingPractice } from "./WritingPractice";
 import {
   confirmWritingSave,
   countWords,
+  flushPendingDraft,
   rubricComplete,
   WritingSaveConflict,
+  writingSaveResult,
   type WritingScores,
 } from "./writing";
 
@@ -424,6 +426,8 @@ export default function App({
   const [state, setState] = useState(workspace.state);
   const revision = useRef(workspace.revision);
   const saving = useRef(false);
+  const writingSave = useRef(false);
+  const saveFailed = useRef(false);
   const dirty = useRef(false);
   const draft = useRef(workspace.state);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -493,10 +497,11 @@ export default function App({
     return () => window.clearTimeout(timer);
   }, [toast]);
 
-  async function persist(next: AppState) {
-    if (saving.current) return;
+  async function persist(next: AppState): Promise<boolean> {
+    if (saving.current) return false;
     saving.current = true;
     dirty.current = true;
+    saveFailed.current = false;
     setSaveStatus("Saving…");
     setSaveError(false);
     try {
@@ -512,21 +517,28 @@ export default function App({
         draft.current = saved.state;
         dirty.current = false;
         setSaveStatus("Shared space · Saved");
-      } else {
-        saveTimer.current = setTimeout(() => void persist(draft.current), 50);
+        return true;
       }
+      saveTimer.current = setTimeout(() => void persist(draft.current), 50);
+      return false;
     } catch (error) {
+      saveFailed.current = true;
       setSaveStatus(
         error instanceof Error
           ? error.message
           : "Your edit has not been saved.",
       );
       setSaveError(true);
+      return false;
     } finally {
       saving.current = false;
     }
   }
   function commit(next: AppState) {
+    if (writingSave.current) {
+      setToast("The letter is still being saved. That edit was not applied.");
+      return;
+    }
     draft.current = next;
     setState(next);
     dirty.current = true;
@@ -535,51 +547,82 @@ export default function App({
     saveTimer.current = setTimeout(() => void persist(draft.current), 600);
   }
   async function submitWriting(task: Homework): Promise<boolean> {
-    if (saveTimer.current) {
-      clearTimeout(saveTimer.current);
-      saveTimer.current = null;
-    }
-    while (saving.current)
-      await new Promise((resolve) => setTimeout(resolve, 25));
-    saving.current = true;
-    setSaveStatus("Saving…");
+    if (writingSave.current) return false;
+    writingSave.current = true;
     setSaveError(false);
+    saveFailed.current = false;
     try {
-      const saved = await confirmWritingSave({
-        task,
-        state: draft.current,
-        revision: revision.current,
-        put: (next, nextRevision) =>
-          request(
-            "/api/state",
-            workspaceSchema,
-            { state: next, revision: nextRevision },
-            "PUT",
-          ),
-        load: () => request("/api/state", workspaceSchema),
+      const settled = await flushPendingDraft({
+        isDirty: () => dirty.current,
+        isSaving: () => saving.current,
+        hasTimer: () => saveTimer.current !== null,
+        clearTimer: () => {
+          if (saveTimer.current) clearTimeout(saveTimer.current);
+          saveTimer.current = null;
+        },
+        hasFailed: () => saveFailed.current,
+        persist: () => persist(draft.current),
+        wait: () => new Promise((resolve) => setTimeout(resolve, 25)),
       });
-      revision.current = saved.revision;
-      draft.current = saved.state;
-      setState(saved.state);
-      dirty.current = false;
-      setSaveStatus("Shared space · Saved");
-      return true;
-    } catch (error) {
-      setSaveStatus(
-        error instanceof WritingSaveConflict
-          ? error.message
-          : error instanceof Error
+      if (!settled) {
+        setSaveStatus(
+          "This letter is still in the editor. The other edit has not been saved.",
+        );
+        setSaveError(true);
+        return false;
+      }
+      saving.current = true;
+      setSaveStatus("Saving…");
+      const baseline = draft.current;
+      try {
+        const saved = await confirmWritingSave({
+          task,
+          state: baseline,
+          revision: revision.current,
+          put: (next, nextRevision) =>
+            request(
+              "/api/state",
+              workspaceSchema,
+              { state: next, revision: nextRevision },
+              "PUT",
+            ),
+          load: () => request("/api/state", workspaceSchema),
+        });
+        revision.current = saved.revision;
+        const applied = writingSaveResult({
+          baseline,
+          current: draft.current,
+          saved: saved.state,
+          task,
+        });
+        draft.current = applied.state;
+        setState(applied.state);
+        dirty.current = applied.pending;
+        if (applied.pending) {
+          setSaveStatus("Unsaved changes…");
+          if (saveTimer.current) clearTimeout(saveTimer.current);
+          saveTimer.current = setTimeout(() => void persist(draft.current), 50);
+        } else setSaveStatus("Shared space · Saved");
+        return true;
+      } catch (error) {
+        setSaveStatus(
+          error instanceof WritingSaveConflict
             ? error.message
-            : "Your letter has not been saved.",
-      );
-      setSaveError(true);
-      return false;
+            : error instanceof Error
+              ? error.message
+              : "Your letter has not been saved.",
+        );
+        setSaveError(true);
+        return false;
+      } finally {
+        saving.current = false;
+      }
     } finally {
-      saving.current = false;
+      writingSave.current = false;
     }
   }
   function receiveWorkspace(next: Workspace) {
-    if (dirty.current || saving.current) {
+    if (dirty.current || saving.current || writingSave.current) {
       setToast("Save or discard your pending learning edit first.");
       return;
     }
@@ -588,6 +631,10 @@ export default function App({
     setState(next.state);
   }
   async function discardEdit() {
+    if (writingSave.current) {
+      setToast("The letter is still being saved.");
+      return;
+    }
     try {
       const next = await request("/api/state", workspaceSchema);
       revision.current = next.revision;
@@ -612,12 +659,19 @@ export default function App({
   }
   useEffect(() => {
     const timer = window.setInterval(() => {
-      if (dirty.current || saving.current || document.hidden) return;
+      if (
+        dirty.current ||
+        saving.current ||
+        writingSave.current ||
+        document.hidden
+      )
+        return;
       void request("/api/state", workspaceSchema)
         .then((next) => {
           if (
             !dirty.current &&
             !saving.current &&
+            !writingSave.current &&
             next.revision > revision.current
           ) {
             revision.current = next.revision;
@@ -1209,7 +1263,9 @@ export default function App({
             notify={setToast}
             onHomework={() => go("homework")}
             onWorkspace={receiveWorkspace}
-            canChange={() => !dirty.current && !saving.current}
+            canChange={() =>
+              !dirty.current && !saving.current && !writingSave.current
+            }
           />
         )}
         {view === "settings" && (
@@ -1219,7 +1275,9 @@ export default function App({
               role={role}
               revision={() => revision.current}
               onWorkspace={receiveWorkspace}
-              canChange={() => !dirty.current && !saving.current}
+              canChange={() =>
+                !dirty.current && !saving.current && !writingSave.current
+              }
             />
             <Settings state={state} role={role} />
           </>

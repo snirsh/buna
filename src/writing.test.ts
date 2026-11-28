@@ -12,18 +12,21 @@ import {
   confirmWritingSave,
   countWords,
   diffById,
+  flushPendingDraft,
   formatPoints,
   isStudentWritingSubmission,
   phraseIdentity,
   phrasesForPrompt,
   placeWritingSubmission,
   promptIdentity,
+  reuseWritingAttempt,
   rubricTotal,
   submissionMatchesPrompt,
   submitBlockers,
   wordCountStatus,
   WritingSaveConflict,
   writingContentSchema,
+  writingSaveResult,
   writingTaskRules,
   type WritingPrompt,
 } from "./writing.ts";
@@ -263,6 +266,106 @@ test("a second conflict leaves the letter unsent", async () => {
       return true;
     },
   );
+});
+
+test("a writing save keeps an edit made after the request started", () => {
+  const task = asHomework(
+    buildWritingHomework({
+      id: "letter-kept",
+      prompt: letter,
+      text: words(72),
+      due: "2026-11-28",
+    }),
+  );
+  const saved = placeWritingSubmission(initialState, task);
+  assert.deepEqual(
+    writingSaveResult({
+      baseline: initialState,
+      current: initialState,
+      saved,
+      task,
+    }),
+    { state: saved, pending: false },
+  );
+  const edited = {
+    ...initialState,
+    homework: initialState.homework.map((item, index) =>
+      index === 0
+        ? { ...item, title: "Edited while the letter was saving" }
+        : item,
+    ),
+  };
+  const applied = writingSaveResult({
+    baseline: initialState,
+    current: edited,
+    saved,
+    task,
+  });
+  assert.equal(applied.pending, true);
+  assert.equal(applied.state.homework[0]?.id, task.id);
+  assert.ok(
+    applied.state.homework.some(
+      (item) => item.title === "Edited while the letter was saving",
+    ),
+  );
+});
+
+test("a letter save flushes a pending edit and stops when that edit fails", async () => {
+  let dirty = true;
+  let timer = true;
+  let failed = false;
+  let persists = 0;
+  const flushed = await flushPendingDraft({
+    isDirty: () => dirty,
+    isSaving: () => false,
+    hasTimer: () => timer,
+    clearTimer: () => {
+      timer = false;
+    },
+    hasFailed: () => failed,
+    persist: () => {
+      persists += 1;
+      dirty = false;
+      return Promise.resolve(true);
+    },
+    wait: () => Promise.resolve(),
+  });
+  assert.equal(flushed, true);
+  assert.equal(persists, 1);
+  assert.equal(timer, false);
+
+  dirty = true;
+  const stopped = await flushPendingDraft({
+    isDirty: () => dirty,
+    isSaving: () => false,
+    hasTimer: () => false,
+    clearTimer: () => undefined,
+    hasFailed: () => failed,
+    persist: () => {
+      failed = true;
+      return Promise.resolve(false);
+    },
+    wait: () => Promise.resolve(),
+  });
+  assert.equal(stopped, false);
+  assert.equal(dirty, true);
+});
+
+test("an uncertain letter save reuses the same homework id", () => {
+  const task = asHomework(
+    buildWritingHomework({
+      id: "letter-kept",
+      prompt: letter,
+      text: words(72),
+      due: "2026-11-28",
+    }),
+  );
+  assert.equal(
+    reuseWritingAttempt(task, letter, `  ${words(72)}  `)?.id,
+    task.id,
+  );
+  assert.equal(reuseWritingAttempt(task, letter, words(73)), null);
+  assert.equal(reuseWritingAttempt(null, letter, words(72)), null);
 });
 
 test("homework saved before writing practice still parses", () => {

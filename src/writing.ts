@@ -475,6 +475,66 @@ export async function confirmWritingSave(input: {
   }
 }
 
+/**
+ * Keeps a later workspace edit when a writing save returns. The accepted
+ * letter is still present, and the caller must not mark those edits saved.
+ */
+export function writingSaveResult(input: {
+  baseline: AppState;
+  current: AppState;
+  saved: AppState;
+  task: Homework;
+}): { state: AppState; pending: boolean } {
+  if (input.current === input.baseline)
+    return { state: input.saved, pending: false };
+  return {
+    state: placeWritingSubmission(input.current, input.task),
+    pending: true,
+  };
+}
+
+/**
+ * Writes a debounced draft before a letter is saved. A failed write stops the
+ * letter save so the unsaved edit stays dirty.
+ */
+export async function flushPendingDraft(input: {
+  isDirty: () => boolean;
+  isSaving: () => boolean;
+  hasTimer: () => boolean;
+  clearTimer: () => void;
+  hasFailed: () => boolean;
+  persist: () => Promise<boolean>;
+  wait: () => Promise<void>;
+}): Promise<boolean> {
+  while (input.isDirty() || input.hasTimer() || input.isSaving()) {
+    while (input.isSaving()) await input.wait();
+    if (input.hasTimer()) input.clearTimer();
+    if (!input.isDirty()) return true;
+    const saved = await input.persist();
+    if (saved) continue;
+    if (input.hasFailed()) return false;
+  }
+  return true;
+}
+
+/** Reuses the previous homework id when the same letter is submitted again. */
+export function reuseWritingAttempt(
+  previous: Homework | null,
+  prompt: Pick<WritingPrompt, "id" | "prompt">,
+  text: string,
+): Homework | null {
+  const trimmed = text.trim();
+  if (!previous || previous.work.kind !== "submitted" || !previous.writing)
+    return null;
+  if (
+    previous.writing.promptId === prompt.id &&
+    previous.instructions === prompt.prompt &&
+    previous.work.text === trimmed
+  )
+    return previous;
+  return null;
+}
+
 export function submitBlockers(
   text: string,
   prompt: Pick<WritingPrompt, "minWords" | "maxWords" | "supportPoints">,
