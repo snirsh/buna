@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { PenLine } from "lucide-react";
 import { request } from "./api";
 import { asHomework, TODAY, type Homework } from "./model";
@@ -12,6 +12,7 @@ import {
   phrasesForPrompt,
   registerLabel,
   rubricTotal,
+  reuseWritingAttempt,
   submitBlockers,
   wordCountStatus,
   WRITING_CRITERION_POINTS,
@@ -134,6 +135,7 @@ export function WritingPractice({
   const [covered, setCovered] = useState<boolean[]>([]);
   const [sent, setSent] = useState(false);
   const [pending, setPending] = useState(false);
+  const pendingHomework = useRef<Homework | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -215,18 +217,22 @@ export function WritingPractice({
     )
       return;
     const promptId = selected.id;
-    const homework = asHomework(
-      buildWritingHomework({
-        id: crypto.randomUUID(),
-        prompt: selected,
-        text,
-        due: TODAY,
-      }),
-    );
+    const homework =
+      reuseWritingAttempt(pendingHomework.current, selected, text) ??
+      asHomework(
+        buildWritingHomework({
+          id: crypto.randomUUID(),
+          prompt: selected,
+          text,
+          due: TODAY,
+        }),
+      );
+    pendingHomework.current = homework;
     setPending(true);
     void onSubmit(homework).then((accepted) => {
       setPending(false);
       if (!accepted) return;
+      pendingHomework.current = null;
       setSent(true);
       drafts.delete(promptId);
     });
@@ -501,7 +507,7 @@ function Editor({
           This prompt has not been checked by {teacherName} yet.
         </p>
       )}
-      <fieldset className="writing-points">
+      <fieldset className="writing-points" disabled={sent}>
         <legend>Points to cover</legend>
         {prompt.supportPoints.map((point, index) => (
           <label key={`${prompt.id}-${index}`}>
@@ -528,6 +534,7 @@ function Editor({
         rows={10}
         maxLength={4000}
         value={text}
+        disabled={sent}
         aria-describedby="writing-count"
         placeholder={
           prompt.task === "A"
