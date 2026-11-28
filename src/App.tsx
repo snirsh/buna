@@ -534,10 +534,10 @@ export default function App({
       saving.current = false;
     }
   }
-  function commit(next: AppState) {
+  function commit(next: AppState): boolean {
     if (writingSave.current) {
       setToast("The letter is still being saved. That edit was not applied.");
-      return;
+      return false;
     }
     draft.current = next;
     setState(next);
@@ -545,6 +545,7 @@ export default function App({
     setSaveStatus("Unsaved changes…");
     if (saveTimer.current) clearTimeout(saveTimer.current);
     saveTimer.current = setTimeout(() => void persist(draft.current), 600);
+    return true;
   }
   async function submitWriting(task: Homework): Promise<boolean> {
     if (writingSave.current) return false;
@@ -612,7 +613,7 @@ export default function App({
               ? error.message
               : "Your letter has not been saved.",
         );
-        setSaveError(true);
+        setSaveError(dirty.current);
         return false;
       } finally {
         saving.current = false;
@@ -890,7 +891,7 @@ export default function App({
             role={role}
             onClose={() => setCapture({ kind: "closed" })}
             onSave={(word) => {
-              commit({
+              const accepted = commit({
                 ...state,
                 words: state.words.some((existing) => existing.id === word.id)
                   ? state.words.map((existing) =>
@@ -898,6 +899,7 @@ export default function App({
                     )
                   : [word, ...state.words],
               });
+              if (!accepted) return;
               setToast(`“${word.romanian}” saved to your vocabulary.`);
               setCapture({ kind: "closed" });
             }}
@@ -1195,7 +1197,7 @@ export default function App({
               window.scrollTo({ top: 0, behavior: "smooth" });
             }}
             onConfirm={(word) => {
-              commit({
+              const accepted = commit({
                 ...state,
                 words: state.words.map((item) =>
                   item.id === word.id
@@ -1203,6 +1205,7 @@ export default function App({
                     : item,
                 ),
               });
+              if (!accepted) return;
               setToast(`Meaning marked as checked by ${teacherName}.`);
             }}
           />
@@ -2574,7 +2577,7 @@ function StudentDraft({
 }: {
   task: Homework;
   teacherName: string;
-  onPatch: (task: Homework) => void;
+  onPatch: (task: Homework) => boolean;
   onAddWord: () => void;
   onFilter: (filter: Homework["work"]["kind"]) => void;
   notify: (message: string) => void;
@@ -2607,7 +2610,8 @@ function StudentDraft({
           onClick={() => {
             const text = draft.trim();
             if (!text) return;
-            onPatch({ ...task, work: { kind: "submitted", text } });
+            if (!onPatch({ ...task, work: { kind: "submitted", text } }))
+              return;
             onFilter("submitted");
             notify(`Submitted. ${teacherName} can now review your homework.`);
           }}
@@ -2637,7 +2641,7 @@ function ReviewFeedback({
   feedback: string;
   scores: WritingScores | null;
   onFeedback: (feedback: string) => void;
-  onPatch: (task: Homework) => void;
+  onPatch: (task: Homework) => boolean;
   onFilter: (filter: Homework["work"]["kind"]) => void;
   notify: (message: string) => void;
 }) {
@@ -2678,13 +2682,16 @@ function ReviewFeedback({
           disabled={!canSave}
           onClick={() => {
             if (!canSave) return;
-            onPatch({
-              ...task,
-              ...(task.writing && scores
-                ? { writing: { ...task.writing, scores } }
-                : {}),
-              work: { kind: "reviewed", text, feedback: feedback.trim() },
-            });
+            if (
+              !onPatch({
+                ...task,
+                ...(task.writing && scores
+                  ? { writing: { ...task.writing, scores } }
+                  : {}),
+                work: { kind: "reviewed", text, feedback: feedback.trim() },
+              })
+            )
+              return;
             onFilter("reviewed");
             notify(
               task.writing
@@ -2721,7 +2728,7 @@ function AssignmentBody({
   scores: WritingScores | null;
   onFeedback: (feedback: string) => void;
   onScores: (scores: WritingScores | null) => void;
-  onPatch: (task: Homework) => void;
+  onPatch: (task: Homework) => boolean;
   onAddWord: () => void;
   onFilter: (filter: Homework["work"]["kind"]) => void;
   notify: (message: string) => void;
@@ -2793,7 +2800,7 @@ function HomeworkView({
   initialTaskId: Homework["id"] | null;
   tasks: Homework[];
   role: Role;
-  onChange: (tasks: Homework[]) => void;
+  onChange: (tasks: Homework[]) => boolean;
   notify: (message: string) => void;
   onAddWord: () => void;
 }) {
@@ -2815,8 +2822,8 @@ function HomeworkView({
     focusedTask?.writing?.scores ?? null,
   );
   const [adding, setAdding] = useState(false);
-  function patch(task: Homework) {
-    onChange(tasks.map((item) => (item.id === task.id ? task : item)));
+  function patch(task: Homework): boolean {
+    return onChange(tasks.map((item) => (item.id === task.id ? task : item)));
   }
   const filtered = tasks.filter((task) => task.work.kind === filter);
   return (
@@ -2844,18 +2851,21 @@ function HomeworkView({
             const title = String(data.get("title") ?? "").trim();
             const instructions = String(data.get("instructions") ?? "").trim();
             if (!title || !instructions) return;
-            onChange([
-              {
-                id: taskId.parse(crypto.randomUUID()),
-                title,
-                instructions,
-                minutes: 15,
-                due: addDays(TODAY, 1),
-                lessonTitle: "Romanian practice",
-                work: { kind: "todo", draft: "" },
-              },
-              ...tasks,
-            ]);
+            if (
+              !onChange([
+                {
+                  id: taskId.parse(crypto.randomUUID()),
+                  title,
+                  instructions,
+                  minutes: 15,
+                  due: addDays(TODAY, 1),
+                  lessonTitle: "Romanian practice",
+                  work: { kind: "todo", draft: "" },
+                },
+                ...tasks,
+              ])
+            )
+              return;
             setAdding(false);
             setFilter("todo");
             notify("Homework added to your shared workspace.");
