@@ -40,6 +40,8 @@ export function ExamDrills({ onPractice }: { onPractice: () => void }) {
   const [error, setError] = useState("");
   const [round, setRound] = useState<RoundMark[]>([]);
   const started = useRef(Date.now());
+  const roundToken = useRef(0);
+  const itemOnScreen = useRef<string | undefined>(undefined);
   const input = useRef<HTMLInputElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
 
@@ -98,11 +100,14 @@ export function ExamDrills({ onPractice }: { onPractice: () => void }) {
     setResult(null);
     setError("");
     setRound([]);
+    roundToken.current += 1;
+    started.current = Date.now();
     // missedIds is read when a filter changes, not when an attempt lands.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [items, skill, part, grammarPoint, missedOnly]);
 
   const current = queue[index];
+  itemOnScreen.current = current?.id;
   useEffect(() => {
     started.current = Date.now();
   }, [current?.id]);
@@ -132,23 +137,28 @@ export function ExamDrills({ onPractice }: { onPractice: () => void }) {
       7200,
       Math.max(0, Math.round((Date.now() - started.current) / 1000)),
     );
+    const stamp = { token: roundToken.current, itemId: current.id };
+    const stillThisRound = () =>
+      stamp.token === roundToken.current && stamp.itemId === itemOnScreen.current;
     try {
       const graded = await request("/api/exam/attempts", examCheckSchema, {
         itemId: current.id,
         answer: answer.trim(),
         seconds,
       });
+      if (!stillThisRound()) return;
       setResult(graded);
-      setRound((list) => [...list, { id: current.id, result: graded }]);
+      setRound((list) => [...list, { id: stamp.itemId, result: graded }]);
       setMissedIds((ids) =>
         graded.missed
-          ? ids.includes(current.id)
+          ? ids.includes(stamp.itemId)
             ? ids
-            : [...ids, current.id]
-          : ids.filter((id) => id !== current.id),
+            : [...ids, stamp.itemId]
+          : ids.filter((id) => id !== stamp.itemId),
       );
       setPhase("feedback");
     } catch (caught) {
+      if (!stillThisRound()) return;
       setPhase("answer");
       setError(
         caught instanceof ApiError
@@ -183,6 +193,8 @@ export function ExamDrills({ onPractice }: { onPractice: () => void }) {
   }
 
   function again() {
+    roundToken.current += 1;
+    started.current = Date.now();
     setIndex(0);
     setPhase("answer");
     setAnswer("");
@@ -193,6 +205,8 @@ export function ExamDrills({ onPractice }: { onPractice: () => void }) {
 
   function retryMissed() {
     const ids = new Set(round.filter((mark) => mark.result.missed).map((mark) => mark.id));
+    roundToken.current += 1;
+    started.current = Date.now();
     setQueue(items.filter((item) => ids.has(item.id)));
     setIndex(0);
     setPhase("answer");

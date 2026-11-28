@@ -86,6 +86,57 @@ test("import inserts missing ids, reports rows that differ, and never updates or
   }
 });
 
+test("import refuses a batch that breaks a stored group and writes none of it", async () => {
+  const f = await store();
+  try {
+    await f.store.addExamItems(items);
+    const host = items.find((item) => item.id === "fixture-lang-a-1");
+    const cloze = items.find((item) => item.id === "fixture-lang-c-1");
+    if (!host || host.itemType !== "mc" || !cloze) throw new Error("missing fixture");
+    const clash: ExamItem = { ...host, id: "fixture-lang-a-extra", position: 0 };
+    const elsewhere: ExamItem = {
+      ...cloze,
+      id: "fixture-lang-c-extra",
+      groupId: "fixture-lang-c-extra",
+    };
+    const edited: ExamItem = { ...host, version: host.version + 1 };
+    await assert.rejects(
+      () => f.store.compareExamItems([clash]),
+      /fixture-lang-a-extra: Position 0 is repeated in group fixture-lang-a/,
+    );
+    await assert.rejects(
+      () => f.store.addExamItems([edited, clash, elsewhere]),
+      /Nothing was written/,
+    );
+    const stored = await f.store.examItems();
+    assert.equal(stored.length, items.length);
+    assert.equal(stored.find((item) => item.id === host.id)?.version, 1);
+    assert.equal(
+      stored.some((item) => item.id === elsewhere.id || item.id === clash.id),
+      false,
+    );
+    const otherPassage: ExamItem = {
+      ...host,
+      id: "fixture-lang-a-extra",
+      position: 2,
+      payload: { ...host.payload, passage: "Alt text inventat pentru teste." },
+    };
+    await assert.rejects(
+      () => f.store.addExamItems([otherPassage]),
+      /must share one passage/,
+    );
+    const fitting: ExamItem = { ...host, id: "fixture-lang-a-extra", position: 2 };
+    assert.deepEqual(await f.store.addExamItems([fitting]), {
+      inserted: 1,
+      unchanged: 0,
+      differed: [],
+    });
+    assert.equal((await f.store.examItems()).length, items.length + 1);
+  } finally {
+    await f.close();
+  }
+});
+
 test("a missed drill stays missed until a later attempt scores the point", async () => {
   const f = await store();
   try {

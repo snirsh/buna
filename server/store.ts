@@ -23,6 +23,7 @@ import {
 import {
   checkExamAnswer,
   compareExamOrder,
+  examContentProblems,
   examItemFromRow,
   examItemToRow,
   sameExamItem,
@@ -596,11 +597,24 @@ export class Store {
       .all();
     return rows.map(examItemFromRow).sort(compareExamOrder);
   }
-  /** How an add-only import would treat `items`. Existing rows are never updated. */
+  /**
+   * How an add-only import would treat `items`. Existing rows are never updated.
+   * Ids already stored keep the stored copy. New ids are checked with that
+   * catalog, and the whole import is refused when the combination conflicts.
+   */
   async compareExamItems(
     items: readonly ExamItem[],
   ): Promise<ExamImportReport> {
-    const byId = new Map((await this.examItems()).map((item) => [item.id, item]));
+    const stored = await this.examItems();
+    const byId = new Map(stored.map((item) => [item.id, item]));
+    const fresh = items.filter((item) => !byId.has(item.id));
+    const problems = examContentProblems([...stored, ...fresh]);
+    if (problems.length)
+      throw new Error(
+        `Exam content conflicts with items already stored. Nothing was written. ${problems
+          .map((problem) => `${problem.id}: ${problem.problem}`)
+          .join(" ")}`,
+      );
     const differed: string[] = [];
     let inserted = 0;
     let unchanged = 0;
