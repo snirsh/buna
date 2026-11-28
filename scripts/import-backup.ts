@@ -27,6 +27,8 @@ const snapshotSchema = z.object({
     study_days: z.array(row).default([]),
     writing_prompts: z.array(row).default([]),
     phrase_bank: z.array(row).default([]),
+    exam_items: z.array(row).default([]),
+    exam_attempts: z.array(row).default([]),
   }),
 });
 const file = process.argv[2];

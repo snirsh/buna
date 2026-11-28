@@ -19,6 +19,8 @@ const tables = [
   "study_days",
   "writing_prompts",
   "phrase_bank",
+  "exam_items",
+  "exam_attempts",
 ];
 
 /** Added after existing databases were already in use. A read-only backup of a
@@ -28,6 +30,8 @@ const optionalTables = new Set([
   "study_days",
   "writing_prompts",
   "phrase_bank",
+  "exam_items",
+  "exam_attempts",
 ]);
 
 async function presentTables(store: Store, names: string[]) {

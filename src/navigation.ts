@@ -8,6 +8,7 @@ const viewSchema = z.enum([
   "vocabulary",
   "practice",
   "writing",
+  "drills",
   "settings",
 ]);
 export type View = z.infer<typeof viewSchema>;
@@ -19,6 +20,7 @@ const viewsByRole = {
     "vocabulary",
     "practice",
     "writing",
+    "drills",
     "settings",
   ],
   teacher: ["today", "lessons", "homework"],
