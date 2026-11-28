@@ -19,11 +19,14 @@ import { proposalSchema } from "../src/proposals.ts";
 import { signOut } from "../src/api.ts";
 import { practiceResultSchema } from "../src/practice.ts";
 import {
+  buildSentenceIndex,
   sentenceFileSchema,
   sentenceFor,
   sentencesFor,
 } from "../src/sentences.ts";
-import { sentenceIndex } from "./sentences.ts";
+import fixtureSentences from "./practice-sentences.fixture.json" with { type: "json" };
+const sentences = sentenceFileSchema.parse(fixtureSentences);
+const sentenceIndex = buildSentenceIndex(sentences);
 const workspaceSchema = z.object({ state: stateSchema, revision: z.number() });
 function settings(path: string): Config & { ownerEmail: string } {
   return {
@@ -3660,9 +3663,10 @@ test("sentence checks grade the blank with the Romanian matcher, and refuse stal
       },
       current.revision,
     );
+    await f.app.store.upsertPracticeSentences(sentences);
     const prompt = (target: typeof mother) => {
       const sentence = sentenceFor(sentenceIndex, target);
-      assert.ok(sentence, `${target.romanian} has a checked-in sentence`);
+      assert.ok(sentence, `${target.romanian} has a fixture sentence`);
       return sentence;
     };
     const check = async (
@@ -3818,6 +3822,15 @@ test("only the owner can load the practice sentences", async () => {
         .status,
       403,
     );
+    const empty = await f.call(
+      "/api/practice/sentences",
+      "GET",
+      undefined,
+      owner,
+    );
+    assert.equal(empty.status, 503, "an unseeded table fails closed");
+    assert.match((await empty.json()).error, /not available yet/);
+    await f.app.store.upsertPracticeSentences(sentences);
     const response = await f.call(
       "/api/practice/sentences",
       "GET",
@@ -3829,7 +3842,7 @@ test("only the owner can load the practice sentences", async () => {
     assert.equal(response.headers.get("content-encoding"), "gzip");
     assert.equal(response.headers.get("vary"), "Accept-Encoding");
     const entries = sentenceFileSchema.parse(await response.json());
-    assert.ok(entries.some((entry) => entry.key === "mamă"));
+    assert.deepEqual(entries, sentences, "the seeded rows, in seed order");
     const plain = await fetch(`${f.config.origin}/api/practice/sentences`, {
       headers: { "Accept-Encoding": "identity", Cookie: owner },
     });

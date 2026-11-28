@@ -3,7 +3,7 @@ import { mkdir } from "node:fs/promises";
 import { chromium } from "playwright";
 import { axeGate } from "./axe-gate.mjs";
 import { rateWord } from "../src/model.ts";
-import data from "../server/practice-sentences.json" with { type: "json" };
+import data from "../server/practice-sentences.fixture.json" with { type: "json" };
 
 // Run against a fresh `npm run preview:teacher`. Screenshots go to
 // SECTIONS_OUTPUT (default .impeccable/review/); keep them out of Git.

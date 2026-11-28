@@ -6,6 +6,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { createApplication } from "../server/index.ts";
 import { addDays, stateSchema, createWord } from "../src/model.ts";
 import { jerusalemDate, jerusalemTime } from "../server/calendar.ts";
+import sentences from "../server/practice-sentences.fixture.json" with { type: "json" };
 
 // A separate local database and a closed Calendar fixture keep production out of this preview.
 const port = 3188;
@@ -28,6 +29,7 @@ const config = {
   databaseUrl: null,
 };
 const app = await createApplication(config);
+await app.store.upsertPracticeSentences(sentences);
 // Mail the preview pretended to send, decoded, for GET /preview/mail.
 const sentMail = [];
 let day = addDays(jerusalemDate(), 1);
@@ -167,8 +169,8 @@ const student = await app.store.claim(
 const studentSession = await app.store.session(student);
 const current = await app.store.workspace();
 // verify-practice-ui.mjs depends on these seven due words and their order.
-// verify-sentence-ui.mjs needs server/practice-sentences.json to hold a
-// sentence for each of them and for luni, ploaia, bucătăria and uneori below;
+// verify-sentence-ui.mjs needs server/practice-sentences.fixture.json to hold
+// a sentence for each of them and for luni, ploaia, bucătăria and uneori below;
 // astăzi is the one word without a sentence.
 const practiceWords = [
   // Sections are subject headings of the doc tab "חוברת מתכללת".

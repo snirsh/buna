@@ -27,7 +27,7 @@ import {
 import { bearerMatches, exportWords } from "./export.ts";
 import { checkPracticeAnswer, practiceAliasesSchema } from "../src/practice.ts";
 import { checkSentenceAnswer, sentencesFor } from "../src/sentences.ts";
-import { sentenceIndex, sentencesBody, sentencesGzip } from "./sentences.ts";
+import { sentenceLoader } from "./sentences.ts";
 export type Config = CalendarConfig & {
   allowedOrigins: string[];
   databasePath: string;
@@ -246,6 +246,7 @@ function json(response: ServerResponse, status: number, value: unknown) {
 }
 export async function createApplication(config: Config) {
   const store = await Store.open(config.databasePath, config.databaseUrl);
+  const sentences = sentenceLoader(store);
   let calendar: Calendar;
   try {
     calendar = new Calendar(store, config);
@@ -472,7 +473,8 @@ export async function createApplication(config: Config) {
             );
           if (input.direction === "sentence") {
             // Practice rotates a word's sentences, so any current one is a valid prompt.
-            const sentence = sentencesFor(sentenceIndex, word).find(
+            const { index } = await sentences();
+            const sentence = sentencesFor(index, word).find(
               ({ ro }) => ro === input.prompt,
             );
             if (!sentence)
@@ -518,12 +520,13 @@ export async function createApplication(config: Config) {
           const gzip = /\bgzip\b/u.test(
             request.headers["accept-encoding"] ?? "",
           );
+          const loaded = await sentences();
           response.writeHead(200, {
             "Content-Type": "application/json; charset=utf-8",
             Vary: "Accept-Encoding",
             ...(gzip ? { "Content-Encoding": "gzip" } : {}),
           });
-          return response.end(gzip ? sentencesGzip : sentencesBody);
+          return response.end(gzip ? loaded.gzip : loaded.body);
         }
         if (url.pathname === "/api/logout" && method === "POST") {
           await store.logout(token);
