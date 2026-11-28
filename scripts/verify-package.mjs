@@ -20,8 +20,10 @@ for (const name of ["OWNER_EMAIL", "TEACHER_EMAIL"]) {
       `The configured account email in ${name} must not be in the app bundle.`,
     );
 }
+// The preview and the tests seed these sentences, so a bundle that inlined
+// practice data would carry them.
 const sentences = JSON.parse(
-  await readFile("server/practice-sentences.json", "utf8"),
+  await readFile("server/practice-sentences.fixture.json", "utf8"),
 );
 for (const { ro } of sentences)
   assert.equal(

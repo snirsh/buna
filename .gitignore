@@ -20,3 +20,7 @@ data/
 
 # Local edit-tracking cache from the impeccable hook (holds absolute paths)
 .impeccable/hook.cache.json
+
+# Lesson material: the seed and the gloss backfill read these local files.
+server/practice-sentences.json
+vocabulary/english-glosses-*.json

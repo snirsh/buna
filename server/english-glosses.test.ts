@@ -2,19 +2,14 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomBytes } from "node:crypto";
-import { englishGlossProblem } from "../src/english.ts";
 import { initialState, stateSchema, type AppState } from "../src/model.ts";
 import { Store } from "./store.ts";
-import {
-  backfillEnglishGlosses,
-  glossOrigins,
-  glossPlanSchema,
-} from "./english-glosses.ts";
+import { backfillEnglishGlosses, glossPlanSchema } from "./english-glosses.ts";
 
 const execute = promisify(execFile);
 
@@ -277,39 +272,4 @@ test("the backfill script previews by default, applies once, and reruns as a no-
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
-});
-
-const planFile = JSON.parse(
-  await readFile(
-    new URL("../vocabulary/english-glosses-2026-11-22.json", import.meta.url),
-    "utf8",
-  ),
-) as {
-  words: { id: string; meaning: string; english: string; origin: string }[];
-};
-test("the checked-in gloss plan covers every word once and copies English meanings verbatim", () => {
-  assert.equal(planFile.words.length, 754);
-  assert.equal(new Set(planFile.words.map((word) => word.id)).size, 754);
-  for (const word of planFile.words) {
-    assert.ok(
-      (glossOrigins as readonly string[]).includes(word.origin),
-      `${word.id} has a known origin`,
-    );
-    if (word.origin === "app-meaning") {
-      assert.equal(englishGlossProblem(word.meaning), null, word.id);
-      assert.equal(word.english, word.meaning, word.id);
-    } else {
-      assert.notEqual(englishGlossProblem(word.meaning), null, word.id);
-      assert.notEqual(englishGlossProblem(word.english), "hebrew", word.id);
-    }
-  }
-  assert.equal(
-    planFile.words.filter((word) => word.origin === "app-meaning").length,
-    245,
-  );
-});
-
-test("every gloss in the checked-in plan is usable English", () => {
-  const plan = glossPlanSchema.parse(planFile);
-  assert.equal(plan.words.length, 754);
 });
