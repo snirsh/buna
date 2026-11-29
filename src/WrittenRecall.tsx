@@ -92,6 +92,7 @@ export function WrittenRecall({
               reverse ? undefined : (
                 <>
                   Answer in Hebrew or English
+                  <span aria-hidden="true">·</span>
                   <span className="answer-hint-he" lang="he" dir="rtl">
                     בעברית או באנגלית
                   </span>

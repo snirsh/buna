@@ -345,7 +345,9 @@ export function Verdict({ done, romanian }: { done: Done; romanian: boolean }) {
           lang={romanian ? "ro" : undefined}
         >
           {correct ? (
-            <span className="slip-note">Accepted. Exact spelling:</span>
+            <>
+              <span className="slip-note">Accepted. Exact spelling:</span>{" "}
+            </>
           ) : (
             <>
               <span dir="auto">{done.text.trim()}</span>
@@ -369,6 +371,15 @@ export function Verdict({ done, romanian }: { done: Done; romanian: boolean }) {
               ),
             )}
           </span>
+          {correct && (
+            <span className="sr-only">
+              . Different letters:{" "}
+              {markDifferences(done.text, slip.match ?? "")
+                .filter((part) => part.changed)
+                .map((part) => part.text)
+                .join(", ")}
+            </span>
+          )}
         </p>
       )}
     </>

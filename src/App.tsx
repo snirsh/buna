@@ -2396,17 +2396,19 @@ function Practice({
           </p>
           {mode === "sentence" ? (
             <p>
-              Type the missing Romanian word. An accent or spelling slip, or
-              another form of the word, counts as Almost, and you get one more
-              try before the sentence is shown. If your answer also fits, you
-              can mark it correct.
+              Type the missing Romanian word. Missing accents or a small typo
+              still count, and the feedback shows the exact spelling. Another
+              form of the word counts as Almost, and you get one more try before
+              the sentence is shown. If your answer also fits, you can mark it
+              correct.
             </p>
           ) : (
             <p>
-              Answers are checked against the saved meaning and accepted
-              alternatives. Small typos still count, and you get one more try
-              before the answer shows. If a valid phrasing is missed, you can
-              mark it correct.
+              Answers are checked against the saved meaning, the English meaning
+              and accepted alternatives, in Hebrew or English. Missing accents
+              and small typos still count, and you get one more try before the
+              answer shows. If a valid phrasing is missed, you can mark it
+              correct.
             </p>
           )}
           <button className="text-link" onClick={onVocabulary}>
