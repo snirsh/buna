@@ -29,6 +29,7 @@ const snapshotSchema = z.object({
     phrase_bank: z.array(row).default([]),
     exam_items: z.array(row).default([]),
     exam_attempts: z.array(row).default([]),
+    word_topics: z.array(row).default([]),
   }),
 });
 const file = process.argv[2];

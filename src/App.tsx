@@ -48,6 +48,7 @@ import {
 } from "./english";
 import {
   Fragment,
+  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -72,6 +73,7 @@ import {
   GraduationCap,
   Headphones,
   Lightbulb,
+  Layers,
   ListChecks,
   ListTodo,
   LockKeyhole,
@@ -134,10 +136,15 @@ import { SharedSettings } from "./SharedSettings";
 
 import {
   canOpenView,
+  canonicalHash,
   lessonEventFromHash,
+  packFromHash,
   resolveView,
+  topicFromHash,
   type View,
 } from "./navigation";
+import { TopicPracticeBar, Topics, type TopicLoad } from "./Topics";
+import { topicResponseSchema, wordsInTopic, type TopicId } from "./topics";
 type Role = Session["role"];
 type Capture =
   { kind: "closed" } | { kind: "add" } | { kind: "edit"; word: Word };
@@ -147,6 +154,7 @@ const navigation: NavigationItem[] = [
   { id: "lessons", label: "Lessons", icon: CalendarDays },
   { id: "homework", label: "Homework", icon: ListTodo },
   { id: "vocabulary", label: "Vocabulary", icon: BookOpen },
+  { id: "topics", label: "Topics", icon: Layers },
   { id: "practice", label: "Practice", icon: Headphones },
   { id: "writing", label: "Writing", icon: PenLine },
   { id: "drills", label: "Drills", icon: ListChecks },
@@ -441,6 +449,17 @@ export default function App({
   const [view, setView] = useState(() =>
     resolveView(role, window.location.hash),
   );
+  const [topic, setTopic] = useState<TopicId | null>(() =>
+    resolveView(role, window.location.hash) === "practice"
+      ? topicFromHash(window.location.hash)
+      : null,
+  );
+  const [pack, setPack] = useState<TopicId | null>(() =>
+    resolveView(role, window.location.hash) === "topics"
+      ? packFromHash(window.location.hash)
+      : null,
+  );
+  const [topicLoad, setTopicLoad] = useState<TopicLoad>({ kind: "loading" });
   const visibleNavigation = navigation.filter((item) =>
     canOpenView(role, item.id),
   );
@@ -474,10 +493,12 @@ export default function App({
         );
         setLessonOpen(lesson?.id ?? null);
       }
-      if (!eventId && window.location.hash !== `#/${next}`) {
-        window.history.replaceState(null, "", `#/${next}`);
-      }
+      const canonical = canonicalHash(role, window.location.hash);
+      if (window.location.hash !== canonical)
+        window.history.replaceState(null, "", canonical);
       setView(next);
+      setTopic(next === "practice" ? topicFromHash(canonical) : null);
+      setPack(next === "topics" ? packFromHash(canonical) : null);
       setMenuOpen(false);
     };
     change();
@@ -713,9 +734,47 @@ export default function App({
     if (next !== "homework") setHomeworkFocus(null);
     window.location.hash = `/${next}`;
     setView(next);
+    setTopic(null);
+    if (next !== "topics") setPack(null);
     setCapture({ kind: "closed" });
     window.scrollTo({ top: 0 });
   }
+  function showTopics(next: TopicId | null) {
+    if (!canOpenView(role, "topics")) return;
+    window.location.hash = next ? `/topics?pack=${next}` : "/topics";
+    setView("topics");
+    setPack(next);
+    setTopic(null);
+    setCapture({ kind: "closed" });
+    window.scrollTo({ top: 0 });
+  }
+  function studyTopic(id: TopicId) {
+    if (!canOpenView(role, "practice")) return;
+    window.location.hash = `/practice?topic=${id}`;
+    setView("practice");
+    setTopic(id);
+    setPack(null);
+    setCapture({ kind: "closed" });
+    window.scrollTo({ top: 0 });
+  }
+  const loadTopics = useCallback(() => {
+    if (role !== "student") return;
+    setTopicLoad({ kind: "loading" });
+    void request("/api/topics", topicResponseSchema).then(
+      (data) => setTopicLoad({ kind: "ready", assignments: data.assignments }),
+      (error: unknown) =>
+        setTopicLoad({
+          kind: "failed",
+          message:
+            error instanceof Error
+              ? error.message
+              : "Check your connection and try again.",
+        }),
+    );
+  }, [role]);
+  useEffect(() => {
+    loadTopics();
+  }, [loadTopics]);
   function openHomework(task: Homework) {
     setHomeworkFocus(task.id);
     go("homework");
@@ -1236,12 +1295,42 @@ export default function App({
         {view === "drills" && role === "student" && (
           <ExamDrills onPractice={() => go("practice")} />
         )}
-        {view === "practice" && (
-          <Practice
+        {view === "topics" && (
+          <Topics
             words={state.words}
+            load={topicLoad}
+            pack={pack}
+            onPack={showTopics}
+            onCoverage={() => showTopics(null)}
+            onStudy={studyTopic}
+            onRetry={loadTopics}
+          />
+        )}
+        {view === "practice" && topic && topicLoad.kind !== "ready" && (
+          <Topics
+            words={state.words}
+            load={topicLoad}
+            pack={null}
+            onPack={showTopics}
+            onCoverage={() => showTopics(null)}
+            onStudy={studyTopic}
+            onRetry={loadTopics}
+          />
+        )}
+        {view === "practice" && (!topic || topicLoad.kind === "ready") && (
+          <Practice
+            key={topic ?? "all"}
+            words={
+              topic && topicLoad.kind === "ready"
+                ? wordsInTopic(state.words, topicLoad.assignments, topic)
+                : state.words
+            }
+            topic={topic}
             sections={sections}
             section={section}
             onSection={chooseSection}
+            onTopicCoverage={() => topic && showTopics(topic)}
+            onAllWords={() => go("practice")}
             onRate={(word, rating) => {
               commit({
                 ...state,
@@ -2010,25 +2099,38 @@ type SentenceData =
 
 function Practice({
   words: allWords,
+  topic,
   sections,
   section,
   onSection,
+  onTopicCoverage,
+  onAllWords,
   onRate,
   onVocabulary,
   onAdd,
   formOpen,
 }: {
   words: Word[];
+  topic: TopicId | null;
   sections: SectionSummary[];
   section: string | null;
   onSection: (section: string | null) => void;
+  onTopicCoverage: () => void;
+  onAllWords: () => void;
   onRate: (word: Word, rating: Rating) => void;
   onVocabulary: () => void;
   onAdd: () => void;
   /** The word form is open: practice shortcuts stay off. */
   formOpen: boolean;
 }) {
-  const words = wordsInSection(allWords, section);
+  const topicMode = topic !== null;
+  const words = topicMode ? allWords : wordsInSection(allWords, section);
+  const scopeLabel = topicMode
+    ? "this topic"
+    : section === null
+      ? "all sections"
+      : "this section";
+  const namedScope = topicMode || section !== null;
   const dueIn = (scope: readonly Word[]) =>
     scope.filter((word) => word.due <= TODAY).length;
   const [mode, setMode] = useState<PracticeMode>(readPracticeMode);
@@ -2192,7 +2294,7 @@ function Practice({
             lead: "Round finished",
             detail: [
               dueCount
-                ? `${plural(dueCount, "due word", "due words")} still waiting in ${section === null ? "all sections" : "this section"}`
+                ? `${plural(dueCount, "due word", "due words")} still waiting in ${scopeLabel}`
                 : "nothing left due today",
             ],
           }
@@ -2231,9 +2333,9 @@ function Practice({
         <Button onClick={() => startRound(scope)} icon={ArrowRight}>
           Review remaining words
         </Button>
-      ) : section !== null && scope.length ? (
+      ) : namedScope && scope.length ? (
         // Only reached after a finished round: nothing is left due here.
-        goOver("Go over this section again")
+        goOver(topicMode ? "Go over this topic again" : "Go over this section again")
       ) : (
         <Button onClick={onAdd} icon={Plus}>
           Add a word
@@ -2261,22 +2363,35 @@ function Practice({
           {/* The section is the round's scope, so it heads the card. It sits
               outside the remounted recall card, so focus stays on the select
               when a new round starts. */}
-          <SectionPicker
-            id="practice-section"
-            label="Practising"
-            sections={sections}
-            value={section}
-            allText={`All sections (${count(dueIn(countScope(allWords)))} due)`}
-            describe={(item) =>
-              `${count(dueIn(countScope(wordsInSection(allWords, item.label))))} due`
-            }
-            onChange={(next) => {
-              onSection(next);
-              startRound(inScope(wordsInSection(allWords, next)), false, true);
-            }}
-            summary={<SummaryLine {...roundStatus} label={section} />}
-            live
-          />
+          {topic ? (
+            <TopicPracticeBar
+              id={topic}
+              onCoverage={onTopicCoverage}
+              onAllWords={onAllWords}
+              summary={<SummaryLine {...roundStatus} label={null} />}
+            />
+          ) : (
+            <SectionPicker
+              id="practice-section"
+              label="Practising"
+              sections={sections}
+              value={section}
+              allText={`All sections (${count(dueIn(countScope(allWords)))} due)`}
+              describe={(item) =>
+                `${count(dueIn(countScope(wordsInSection(allWords, item.label))))} due`
+              }
+              onChange={(next) => {
+                onSection(next);
+                startRound(
+                  inScope(wordsInSection(allWords, next)),
+                  false,
+                  true,
+                );
+              }}
+              summary={<SummaryLine {...roundStatus} label={section} />}
+              live
+            />
+          )}
           {waitingSentences ? (
             sentences.kind === "failed" ? (
               <Empty
@@ -2319,23 +2434,31 @@ function Practice({
                 </div>
               }
             >
-              {section === null
+              {!namedScope
                 ? `None of your ${plural(words.length, "word", "words")} has a practice sentence yet. They stay due in Type and Flip.`
                 : words.length === 1
-                  ? "The word in this section has no practice sentence yet. It stays due in Type and Flip."
-                  : `None of the ${count(words.length)} words in this section has a practice sentence yet. They stay due in Type and Flip.`}
+                  ? `The word in ${scopeLabel} has no practice sentence yet. It stays due in Type and Flip.`
+                  : `None of the ${count(words.length)} words in ${scopeLabel} has a practice sentence yet. They stay due in Type and Flip.`}
             </Empty>
-          ) : !item && index === 0 && section !== null && scope.length ? (
+          ) : !item && index === 0 && namedScope && scope.length ? (
             <Empty
               icon={CalendarDays}
-              title="Nothing due in this section today."
+              title={
+                topicMode
+                  ? "Nothing due in this topic today."
+                  : "Nothing due in this section today."
+              }
               action={
                 <>
                   <div className="button-row">
                     <Button variant="secondary" onClick={onVocabulary}>
                       Your vocabulary
                     </Button>
-                    {goOver("Go over this section anyway")}
+                    {goOver(
+                      topicMode
+                        ? "Go over this topic anyway"
+                        : "Go over this section anyway",
+                    )}
                   </div>
                   {typeInstead}
                 </>

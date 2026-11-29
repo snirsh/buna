@@ -21,6 +21,7 @@ const tables = [
   "phrase_bank",
   "exam_items",
   "exam_attempts",
+  "word_topics",
 ];
 
 /** Added after existing databases were already in use. A read-only backup of a
@@ -32,6 +33,7 @@ const optionalTables = new Set([
   "phrase_bank",
   "exam_items",
   "exam_attempts",
+  "word_topics",
 ]);
 
 async function presentTables(store: Store, names: string[]) {
@@ -57,9 +59,9 @@ async function presentTables(store: Store, names: string[]) {
  * Writes the tables above to a new private JSON file in `directory`, read in
  * one repeatable-read transaction, and returns its path. One-use password
  * reset links are left out. Throws, writing no file, when a required table
- * cannot be read. If a study or writing table is missing, it is recorded as an
- * empty array so a backup taken before Store.open creates them still succeeds
- * and stays read-only.
+ * cannot be read. If a study, writing, exam, or topic table is missing, it is
+ * recorded as an empty array so a backup taken before Store.open creates them
+ * still succeeds and stays read-only.
  */
 export async function backupDatabase(
   store: Store,
