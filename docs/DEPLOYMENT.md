@@ -119,3 +119,13 @@ node --env-file=.env.vercel.production scripts/prepare-calendar-lessons.ts --mee
 The source must be an owner-organized Romanian lesson with the configured teacher invited and a completed Google Meet conference. Bună stores an encrypted copy of the conference details for this owner/teacher pair. Newly approved bookings reuse it even after the source event passes or is removed. Other calendar meetings keep their own conferences. This command replaces existing lesson conferences within the maintenance window, preserves lesson times and notes, and sends Calendar updates to attendees. Re-running it skips completed updates. Lessons created outside Bună need the maintenance command run again. A new owner/teacher pair needs its own room configured.
 
 This copies the room; it does not change Google Meet access settings. Verify those settings in Calendar before selecting the source. [Google’s conference-copying documentation](https://developers.google.com/workspace/calendar/api/guides/create-events).
+
+## Study progress
+
+`Store.open` creates the `study_events` and `study_days` tables. Private backups and imports include both tables, and old backups import them empty.
+
+`study_events` stores each student practice attempt as a new row. The app never updates or deletes a row. A progress reset appends a marker row with `reset_at` set. Progress reads count only the attempts after the student's latest marker.
+
+`study_days` holds one row of daily totals per student and Israel calendar date. The daily goal defaults to 30 minutes.
+
+`POST /api/study/events` records an attempt or a reset for the signed-in student. A teacher's call returns `teacher-skipped` and writes nothing, so teacher preview leaves both tables empty.

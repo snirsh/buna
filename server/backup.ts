@@ -15,6 +15,8 @@ const tables = [
   "booking_requests",
   "lesson_cancellations",
   "practice_sentences",
+  "study_events",
+  "study_days",
 ];
 
 /**
