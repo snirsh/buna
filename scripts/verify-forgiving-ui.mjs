@@ -18,9 +18,13 @@ const origin = "http://localhost:3188";
 const output =
   process.env.FORGIVING_OUTPUT ?? join(tmpdir(), "buna-forgiving-verify");
 await mkdir(output, { recursive: true });
-// An interrupted run leaves its recording under Playwright's own name.
-for (const file of await readdir(output))
-  if (/^page@.+\.webm$/u.test(file)) await rm(join(output, file));
+// Recordings keep Playwright's own name when a run stops early, and axe opens
+// a helper page per scan that the recording context records too.
+async function removeStrayRecordings() {
+  for (const file of await readdir(output))
+    if (/^page@.+\.webm$/u.test(file)) await rm(join(output, file));
+}
+await removeStrayRecordings();
 const preview = fileURLToPath(new URL("preview-teacher.mjs", import.meta.url));
 const browser = await chromium.launch({
   headless: true,
@@ -413,4 +417,5 @@ try {
   axe.print();
   await browser.close();
   for (const server of servers) await stop(server);
+  await removeStrayRecordings();
 }
