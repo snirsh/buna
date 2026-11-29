@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomBytes, randomUUID } from "node:crypto";
 import { createApplication } from "../server/index.ts";
-import { addDays, stateSchema, createWord } from "../src/model.ts";
+import { addDays, stateSchema } from "../src/model.ts";
+import { previewAliases, previewWords } from "./preview-words.ts";
 import { jerusalemDate, jerusalemTime } from "../server/calendar.ts";
 import sentences from "../server/practice-sentences.fixture.json" with { type: "json" };
 
@@ -168,67 +169,15 @@ const student = await app.store.claim(
 );
 const studentSession = await app.store.session(student);
 const current = await app.store.workspace();
-// verify-practice-ui.mjs depends on these seven due words and their order.
-// verify-sentence-ui.mjs needs server/practice-sentences.fixture.json to hold
-// a sentence for each of them and for luni, ploaia, bucătăria and uneori below;
-// astăzi is the one word without a sentence.
-const practiceWords = [
-  // Sections are subject headings of the doc tab "חוברת מתכללת".
-  ["mamă", "mother", "family breakfast", "תיאור אנשים ומקומות"],
-  ["pisică", "cat", "", "הבית שלי: חדרים ורהיטים"],
-  ["a avea", "to have", "", "שגרה יומיומית ופעלים"],
-  ["frate", "brother", "", "תיאור אנשים ומקומות"],
-  ["fată", "daughter", "", "תיאור אנשים ומקומות"],
-  ["tată", "father", "", "תיאור אנשים ומקומות"],
-  ["bunic", "grandfather", "a favourite story", "תיאור אנשים ומקומות"],
-].map(([romanian, meaning, connection, section]) =>
-  createWord({
-    romanian,
-    meaning,
-    english: meaning,
-    connection,
-    section,
-    example: "Familia mea.",
-  }),
-);
-// Self-added words that are not due yet, so today's round is unchanged:
-// five in booklet sections and two without a section (shown as Unsorted).
-// verify-english-ui.mjs needs "a alerga" (a Hebrew meaning with an English
-// gloss) and "a citi" (saved before glosses existed, so it has none).
-const laterWords = [
-  ["luni", "Monday", "Monday", "ימים, חודשים ושעות"],
-  ["ploaia", "the rain", "the rain", "מזג האוויר ועונות השנה"],
-  ["bucătăria", "the kitchen", "the kitchen", "הבית שלי: חדרים ורהיטים"],
-  ["uneori", "sometimes", "sometimes", null],
-  ["astăzi", "today", "today", null],
-  ["a alerga", "לרוץ", "to run", "שגרה יומיומית ופעלים"],
-  ["a citi", "לקרוא", "", "שגרה יומיומית ופעלים"],
-].map(([romanian, meaning, english, section]) => ({
-  ...createWord({
-    romanian,
-    meaning,
-    english: english || "to read",
-    connection: "",
-    example: "",
-    section,
-  }),
-  english,
-  due: addDays(jerusalemDate(), 3),
-}));
+const words = previewWords(jerusalemDate());
 await app.store.setSecret(
   "practice-accepted-answers",
-  JSON.stringify({
-    [practiceWords[0].id]: {
-      romanian: "mamă",
-      meaning: "mother",
-      answers: ["אמא", "mom", "mum"],
-    },
-  }),
+  JSON.stringify(previewAliases(words)),
 );
 await app.store.save(
   stateSchema.parse({
     ...current.state,
-    words: [...practiceWords, ...laterWords],
+    words,
     homework: [
       {
         id: "preview-submitted",

@@ -9,6 +9,7 @@ import {
   type PracticeResult,
 } from "./practice.ts";
 import { checkSentenceAnswer } from "./sentences.ts";
+import { previewAliases, previewWords } from "../scripts/preview-words.ts";
 
 type Row = [
   answer: string,
@@ -336,12 +337,20 @@ test("Sentence mode accepts accents and typos of the blank, not another form", (
   );
 });
 
-test("every starter word has a Hebrew and an English answer", () => {
+test("every starter and preview word has a Hebrew and an English answer", () => {
   for (const starter of initialState.words)
     assert.deepEqual(
       answerLanguages(starter, {}),
       { he: true, en: true },
       starter.romanian,
+    );
+  const preview = previewWords("2026-11-29");
+  const aliases = previewAliases(preview);
+  for (const seeded of preview)
+    assert.deepEqual(
+      answerLanguages(seeded, aliases),
+      { he: true, en: true },
+      seeded.romanian,
     );
   assert.deepEqual(answerLanguages(word("apă", "מים", ""), {}), {
     he: true,
