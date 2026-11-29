@@ -4,6 +4,7 @@ import { z } from "zod";
 import { englishGlossProblem } from "../src/english.ts";
 import { hebrewLetter, type AppState, type Word } from "../src/model.ts";
 import {
+  answerKeys,
   answerLanguages,
   foldAnswer,
   meaningAnswers,
@@ -66,10 +67,10 @@ export function addPracticeAnswers(
       he: [...word.alsoAccepted.he],
       en: [...word.alsoAccepted.en],
     };
-    const known = new Set(
-      meaningAnswers({ ...word, alsoAccepted: next }, aliases).map((answer) =>
-        foldAnswer(normalizeAnswer(answer)),
-      ),
+    // Each alternative the word accepts exactly, as the matcher splits
+    // them: a meaning "mother / mom" already accepts "mom". No typo match.
+    const known = answerKeys(
+      meaningAnswers({ ...word, alsoAccepted: next }, aliases),
     );
     for (const [language, texts] of [
       ["he", entry.addHebrew],
@@ -86,7 +87,7 @@ export function addPracticeAnswers(
         else if (next[language].length >= limit.entries) reject("limit");
         else {
           next[language].push(text);
-          known.add(foldAnswer(normalizeAnswer(text)));
+          for (const key of answerKeys([text])) known.add(key);
           add[language]++;
         }
       }

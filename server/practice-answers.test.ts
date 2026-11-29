@@ -106,6 +106,40 @@ test("the fill adds new answers by id, skips known ones and refuses the wrong la
   );
 });
 
+test("the fill counts each listed alternative as present, but not a typo of one", () => {
+  const listed = stateSchema.parse({
+    ...state,
+    words: [
+      stored("mother", "mamă", "mother / mom", "mother"),
+      stored("water", "apă", "מים, מי שתייה", "water"),
+    ],
+  });
+  const result = addPracticeAnswers(
+    listed,
+    [
+      {
+        id: "mother",
+        addHebrew: [],
+        addEnglish: ["mom", "MOM!", "momm", "mum"],
+      },
+      { id: "mother", addHebrew: [], addEnglish: ["mum"] },
+      {
+        id: "water",
+        addHebrew: ["מי שתייה", "מַיִם", "מי ברז"],
+        addEnglish: [],
+      },
+    ],
+    {},
+  );
+  assert.deepEqual(result.alreadyPresent, { he: 2, en: 3 });
+  assert.deepEqual(result.add, { he: 1, en: 2 });
+  const words = new Map<string, AppState["words"][number]>(
+    result.state.words.map((word) => [word.id, word]),
+  );
+  assert.deepEqual(words.get("mother")?.alsoAccepted.en, ["momm", "mum"]);
+  assert.deepEqual(words.get("water")?.alsoAccepted.he, ["מי ברז"]);
+});
+
 test("the fill counts the private aliases as answers and keeps each list to 50", () => {
   const aliases = {
     water: { romanian: "apă", meaning: "מים", answers: ["H2O"] },
