@@ -125,10 +125,13 @@ Each word also stores `alsoAccepted`: `{ "he": [...], "en": [...] }`, at most 50
 `scripts/add-practice-answers.ts` fills `alsoAccepted` from a private JSON array of `{ "id": "word id", "addHebrew": [...], "addEnglish": [...] }`. The file holds lesson vocabulary, so keep it under `data/` or outside the repository: the script refuses a path inside the repository that Git does not ignore, and any path inside it when Git cannot check (no git binary, or a copy without `.git`). Preview, apply and preview again:
 
 ```sh
-node --env-file=.env.vercel.production scripts/add-practice-answers.ts data/imports/practice-answers.json
-node --env-file=.env.vercel.production scripts/add-practice-answers.ts data/imports/practice-answers.json --apply
-node --env-file=.env.vercel.production scripts/add-practice-answers.ts data/imports/practice-answers.json
+set -a; . ~/.config/buna-keeper/db.env; set +a
+DATABASE_URL="$BUNA_KEEPER_DATABASE_URL" node scripts/add-practice-answers.ts data/imports/practice-answers.json
+DATABASE_URL="$BUNA_KEEPER_DATABASE_URL" node scripts/add-practice-answers.ts data/imports/practice-answers.json --apply
+DATABASE_URL="$BUNA_KEEPER_DATABASE_URL" node scripts/add-practice-answers.ts data/imports/practice-answers.json
 ```
+
+Like the sentence seed, it runs as the buna-keeper role: `configuration()` reads only `DATABASE_URL`, so each command maps `BUNA_KEEPER_DATABASE_URL` onto it. The script connects without DDL. The role needs `USAGE` on the schema and `SELECT`, `INSERT` and `UPDATE` on the `workspace` and `secrets` tables (plus read access to every table the backup copies), but no right to create or alter schemas or tables.
 
 The script matches ids against the live workspace, never a saved revision, and skips unknown ids. It only adds: no stored answer, other field or other word changes. An answer the word already accepts exactly counts as `alreadyPresent`: any alternative of its meaning, English meaning, aliases or `alsoAccepted`, split as the matcher splits them (so a meaning "mother / mom" already has "mom"), ignoring case, accents, niqqud, final letters and articles. A typo of one is not a duplicate. An answer in the wrong language is `rejected` with reason `language`; one over 500 characters or past 50 per language is rejected with `length` or `limit`. The report lists `entries`, `matched`, `unmatched` (ids only), `wouldAdd` (or `added`) per language, `alreadyPresent`, `rejected`, `totalWords`, the live `revision` and `stillLacking`: the ids of words that, after this fill, still have no Hebrew or no English answer. A coverage line on stderr counts them. `--apply` first writes a backup with the same code as `npm run backup` (to `BACKUP_DIRECTORY`, default `data/backups`) and stops if it fails. It then re-reads the workspace and saves in one transaction with the revision guard: if a save lands in between, it fails with 409 and writes nothing, so run it again. A second run reports `wouldAdd` 0 for both languages.
 
