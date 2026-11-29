@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
+import { execFile, execFileSync, spawnSync } from "node:child_process";
 import { promisify } from "node:util";
-import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -132,17 +132,62 @@ test("the fill counts the private aliases as answers and keeps each list to 50",
   assert.equal(result.rejected[0]?.reason, "limit");
 });
 
-test("a fill file inside the repository must be ignored by Git", () => {
-  assert.throws(
-    () => requirePrivatePath(join(repository, "src/fill.json"), repository),
-    /not ignored by Git/,
-  );
-  assert.doesNotThrow(() =>
-    requirePrivatePath(join(repository, "data/fill.json"), repository),
-  );
-  assert.doesNotThrow(() =>
-    requirePrivatePath(join(tmpdir(), "fill.json"), repository),
-  );
+const gitMissing =
+  spawnSync("git", ["--version"]).status !== 0 && "git is not installed";
+
+test(
+  "a fill file inside the repository must be ignored by Git",
+  { skip: gitMissing },
+  async () => {
+    // Its own repository and .gitignore, so the test holds in a checkout
+    // without .git, such as a deploy builder's.
+    const outside = await mkdtemp(join(tmpdir(), "buna-private-path-"));
+    const root = join(outside, "repo");
+    try {
+      await mkdir(root);
+      execFileSync("git", ["init", "-q"], { cwd: root });
+      await writeFile(join(root, ".gitignore"), "data/\n");
+      assert.throws(
+        () => requirePrivatePath(join(root, "src", "fill.json"), root),
+        /inside the repository and not ignored by Git/,
+      );
+      assert.doesNotThrow(() =>
+        requirePrivatePath(join(root, "data", "fill.json"), root),
+      );
+      assert.doesNotThrow(() =>
+        requirePrivatePath(join(outside, "fill.json"), root),
+      );
+    } finally {
+      await rm(outside, { recursive: true, force: true });
+    }
+  },
+);
+
+test("a fill file inside the repository is refused when Git cannot check it", async () => {
+  const outside = await mkdtemp(join(tmpdir(), "buna-private-path-"));
+  const root = join(outside, "checkout");
+  const environment = { ...process.env };
+  try {
+    await mkdir(root);
+    // A checkout without .git: stop Git from finding a repository above it.
+    process.env.GIT_CEILING_DIRECTORIES = outside;
+    assert.throws(
+      () => requirePrivatePath(join(root, "data", "fill.json"), root),
+      /Git could not confirm that it is ignored/,
+    );
+    assert.doesNotThrow(() =>
+      requirePrivatePath(join(outside, "fill.json"), root),
+    );
+    // No git binary at all.
+    process.env.PATH = "";
+    assert.throws(
+      () => requirePrivatePath(join(root, "data", "fill.json"), root),
+      /Git could not confirm that it is ignored/,
+    );
+  } finally {
+    process.env = environment;
+    await rm(outside, { recursive: true, force: true });
+  }
 });
 
 test("the fill script previews by default, backs up and applies once, and reruns as a no-op", async () => {
@@ -223,7 +268,7 @@ test("the fill script previews by default, backs up and applies once, and reruns
     const inside = join(repository, "src", "fill.json");
     const { done: refused } = await run(inside);
     assert.equal(refused.code, 1);
-    assert.match(refused.stderr, /not ignored by Git/);
+    assert.match(refused.stderr, /is inside the repository/);
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

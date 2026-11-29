@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { relative, resolve, isAbsolute } from "node:path";
 import { z } from "zod";
 import { englishGlossProblem } from "../src/english.ts";
@@ -116,20 +116,22 @@ export function addPracticeAnswers(
 }
 
 /**
- * Refuses a fill file inside the repository that Git would track: the file
+ * Refuses a fill file inside the repository unless Git ignores it: the file
  * holds lesson vocabulary, which never belongs in the public repository.
+ * When Git cannot answer (no git binary, or a checkout without .git), a path
+ * inside the repository is refused too, since nothing proves it is ignored.
  */
 export function requirePrivatePath(path: string, repository: string) {
   const inside = relative(resolve(repository), resolve(path));
   if (inside.startsWith("..") || isAbsolute(inside)) return;
-  try {
-    execFileSync("git", ["check-ignore", "-q", "--", inside], {
-      cwd: repository,
-      stdio: "ignore",
-    });
-  } catch {
-    throw new Error(
-      `${path} is inside the repository and not ignored by Git. Keep the answers file under data/ or outside the repository.`,
-    );
-  }
+  const { status } = spawnSync("git", ["check-ignore", "-q", "--", inside], {
+    cwd: repository,
+    stdio: "ignore",
+  });
+  if (status === 0) return;
+  throw new Error(
+    status === 1
+      ? `${path} is inside the repository and not ignored by Git. Keep the answers file under data/ or outside the repository.`
+      : `${path} is inside the repository, and Git could not confirm that it is ignored (git is missing or this is not a Git checkout). Keep the answers file outside the repository.`,
+  );
 }
