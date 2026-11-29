@@ -1,5 +1,5 @@
 import { request } from "./api";
-import { practiceResultSchema } from "./practice";
+import { isCorrect, practiceResultSchema, type Done } from "./practice";
 import type { Word, Rating } from "./model";
 import { sentenceHint, type Sentence } from "./sentences";
 import { wordKey } from "./word-key";
@@ -10,9 +10,7 @@ import {
   RecallFooter,
   Verdict,
   feedbackClass,
-  isCorrect,
   useWrittenAttempt,
-  type Done,
 } from "./written-answer";
 
 export function SentenceRecall({

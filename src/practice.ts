@@ -26,6 +26,27 @@ export const practiceAliasesSchema = z.record(
 
 export type PracticeAliases = z.infer<typeof practiceAliasesSchema>;
 
+export type Miss = { text: string; result: PracticeResult };
+export type Done = {
+  kind: "done";
+  text: string;
+  miss: Miss | null;
+  result: PracticeResult | null;
+  overridden: boolean;
+};
+
+export function isCorrect(done: Done) {
+  return done.overridden || done.result?.verdict === "correct";
+}
+
+export function ratingFor(done: Done, hintUsed: boolean): Rating {
+  if (done.overridden) return hintUsed ? "difficult" : "easy";
+  if (done.result?.verdict === "correct")
+    return hintUsed || done.miss ? "difficult" : "easy";
+  if (done.result?.verdict === "close") return "difficult";
+  return "forgot";
+}
+
 export { normalize as normalizeAnswer, fold as foldAnswer };
 
 const hebrewFinals: Record<string, string> = {

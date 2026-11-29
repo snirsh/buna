@@ -1,37 +1,24 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowRight, Check } from "lucide-react";
 import { hebrewText } from "./hebrew";
-import { markDifferences, type PracticeResult } from "./practice";
+import {
+  isCorrect,
+  markDifferences,
+  ratingFor,
+  type Done,
+  type Miss,
+  type PracticeResult,
+} from "./practice";
 import type { Rating } from "./model";
 import type { PracticeMode } from "./practice-input";
 import { usePracticeKeys } from "./practice-gestures";
 
-type Miss = { text: string; result: PracticeResult };
-export type Done = {
-  kind: "done";
-  text: string;
-  miss: Miss | null;
-  result: PracticeResult | null;
-  overridden: boolean;
-};
 type Attempt =
   | { kind: "answering"; text: string; miss: Miss | null; error: string }
   | { kind: "checking"; text: string; miss: Miss | null }
   | Done;
 
 const accentLetters = ["ă", "â", "î", "ș", "ț"];
-
-export function isCorrect(done: Done) {
-  return done.overridden || done.result?.verdict === "correct";
-}
-
-function ratingFor(done: Done, hintUsed: boolean): Rating {
-  if (done.overridden) return hintUsed ? "difficult" : "easy";
-  if (done.result?.verdict === "correct")
-    return hintUsed || done.miss ? "difficult" : "easy";
-  if (done.result?.verdict === "close") return "difficult";
-  return "forgot";
-}
 
 const almostHeadings = {
   accents: "Almost. Check the accents.",
