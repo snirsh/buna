@@ -125,8 +125,12 @@ function sharePhrase(options: string[]) {
   );
 }
 
-const letterCount = (text: string) =>
-  Array.from(text.replace(/[^\p{L}\p{N}]/gu, "")).length;
+/**
+ * Whether a split-off alternative can stand alone: a number, or at least two
+ * letters. A stray letter ("a", "ה") left by a split is never an answer.
+ */
+const standsAlone = (text: string) =>
+  /\p{N}/u.test(text) || Array.from(text.replace(/\P{L}/gu, "")).length >= 2;
 
 /** Every spelling an entry accepts, normalized, whole entry first. */
 function alternatives(expected: string) {
@@ -143,11 +147,17 @@ function alternatives(expected: string) {
   return [
     ...new Set([
       first ?? "",
-      ...[...rest, ...parts.map(normalize)].filter(
-        (choice) => letterCount(choice) >= 2,
-      ),
+      ...[...rest, ...parts.map(normalize)].filter(standsAlone),
     ]),
   ].filter(Boolean);
+}
+
+/**
+ * The comparison keys of every alternative the answers accept, the same
+ * expansion the matcher uses: "mother / mom" yields keys for both.
+ */
+export function answerKeys(answers: readonly string[]) {
+  return new Set(answers.flatMap(alternatives).map(fold));
 }
 
 // Short words and function words differ by one letter from other real words.

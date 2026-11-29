@@ -112,6 +112,10 @@ test("numbers keep their decimals and are never typos", () => {
     ["4", "4.5", "incorrect"],
     ["5", "4.5", "incorrect"],
     ["1996", "1995", "incorrect"],
+    ["4", "4 / 5", "correct"],
+    ["5", "4 / 5", "correct"],
+    ["6", "4 / 5", "incorrect"],
+    ["5", "4; 5", "correct"],
   ]);
 });
 
