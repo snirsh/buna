@@ -130,27 +130,26 @@ test("Romanian answers missing accents or with a small slip are correct and name
   );
 });
 
+function rate(
+  answer: string,
+  expected: string,
+  { hint = false, miss = false, overridden = false } = {},
+) {
+  const result = checkPracticeAnswer({ answer, expected });
+  const missed = checkPracticeAnswer({ answer: "x", expected });
+  return ratingFor(
+    {
+      kind: "done",
+      text: answer,
+      miss: miss ? { text: "x", result: missed } : null,
+      result,
+      overridden,
+    },
+    hint,
+  );
+}
+
 test("an accepted answer with a slip rates Difficult, an exact one Easy", () => {
-  const rate = (
-    answer: string,
-    expected: string,
-    { hint = false, miss = false, overridden = false } = {},
-  ) =>
-    ratingFor(
-      {
-        kind: "done",
-        text: answer,
-        miss: miss
-          ? {
-              text: "x",
-              result: checkPracticeAnswer({ answer: "x", expected }),
-            }
-          : null,
-        result: checkPracticeAnswer({ answer, expected }),
-        overridden,
-      },
-      hint,
-    );
   assert.equal(rate("mamă", "mamă"), "easy");
   assert.equal(rate("mama", "mamă"), "difficult");
   assert.equal(rate("pisca", "pisică"), "difficult");
@@ -159,17 +158,21 @@ test("an accepted answer with a slip rates Difficult, an exact one Easy", () => 
   assert.equal(rate("mama", "mamă", { miss: true }), "difficult");
   assert.equal(rate("mamă", "mamă", { hint: true }), "difficult");
   assert.equal(rate("mamă", "mamă", { miss: true }), "difficult");
-  // Niqqud, final letters and the article are not slips.
+  assert.equal(rate("tată", "mamă"), "forgot");
+});
+
+test("niqqud, Hebrew final letters and a leading ה still rate Easy", () => {
   assert.equal(rate("אִמָּא", "אמא"), "easy");
   assert.equal(rate("שלומ", "שלום"), "easy");
   assert.equal(rate("הגשם", "גשם"), "easy");
-  // Marking an answer correct keeps its own rating.
+});
+
+test("an answer marked correct rates Easy, or Difficult after a hint", () => {
   assert.equal(rate("kitten", "kitty cat", { overridden: true }), "easy");
   assert.equal(
     rate("kitten", "kitty cat", { overridden: true, hint: true }),
     "difficult",
   );
-  assert.equal(rate("tată", "mamă"), "forgot");
 });
 
 test("differences mark the letters of the saved spelling that the answer missed", () => {

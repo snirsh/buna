@@ -204,11 +204,6 @@ const nextSteps = {
 const unmarked = (text) =>
   text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 
-/**
- * Reads the next step under a finished card and checks it against the rule:
- * a second try or an accepted slip is Difficult, an exact answer Easy.
- * Returns the rating Next word saves.
- */
 async function checkNextStep(page, mode, text, verdict, accepted) {
   const match = accepted?.replace(/^Accepted\. Exact spelling: /u, "");
   const kind =
@@ -227,10 +222,6 @@ async function checkNextStep(page, mode, text, verdict, accepted) {
   return kind === "easy" ? "easy" : "difficult";
 }
 
-/**
- * Waits until `rated` reviews are saved, then checks each word's progress in
- * /api/state: Easy adds a success, Difficult resets them.
- */
 async function checkSaved(context, mode, before, rated) {
   const find = (state, prompt) =>
     state.words.find((word) =>
