@@ -23,6 +23,8 @@ const snapshotSchema = z.object({
     booking_requests: z.array(row).default([]),
     lesson_cancellations: z.array(row).default([]),
     practice_sentences: z.array(row).default([]),
+    study_events: z.array(row).default([]),
+    study_days: z.array(row).default([]),
   }),
 });
 const file = process.argv[2];

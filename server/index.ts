@@ -8,7 +8,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { z } from "zod";
 import { stateSchema, durationSchema } from "../src/model.ts";
-import { Store, ApiError, type Actor } from "./store.ts";
+import { Store, ApiError, studyAttemptSchema, type Actor } from "./store.ts";
 import {
   Calendar,
   incomingWarningSchema,
@@ -134,6 +134,10 @@ const bookingSchema = z.object({
   requestId: z.uuid(),
   acknowledgedWarnings: z.array(incomingWarningSchema).default([]),
 });
+const studyEventSchema = z.discriminatedUnion("kind", [
+  studyAttemptSchema.extend({ kind: z.literal("attempt") }),
+  z.object({ kind: z.literal("reset"), id: z.uuid() }),
+]);
 async function body(request: IncomingMessage): Promise<unknown> {
   if (!request.headers["content-type"]?.startsWith("application/json"))
     throw new ApiError(415, "Send JSON.");
@@ -576,6 +580,16 @@ export async function createApplication(config: Config) {
             ...(gzip ? { "Content-Encoding": "gzip" } : {}),
           });
           return response.end(gzip ? loaded.gzip : loaded.body);
+        }
+        if (url.pathname === "/api/study/events" && method === "POST") {
+          const input = studyEventSchema.parse(await body(request));
+          return json(
+            response,
+            200,
+            input.kind === "reset"
+              ? await store.resetStudyProgress(actor, input.id)
+              : await store.recordStudyAttempt(actor, input),
+          );
         }
         if (url.pathname === "/api/logout" && method === "POST") {
           await store.logout(token);
