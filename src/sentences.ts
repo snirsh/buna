@@ -4,7 +4,9 @@ import { hebrewText } from "./hebrew.ts";
 import type { Word } from "./model.ts";
 import {
   checkPracticeAnswer,
+  foldAnswer,
   normalizeAnswer,
+  type AnswerIndex,
   type PracticeResult,
 } from "./practice.ts";
 import { wordKey } from "./word-key.ts";
@@ -324,41 +326,39 @@ export function roundScope<T extends Pick<Word, "romanian" | "meaning">>(
 }
 
 /**
- * Grades a typed blank with Type mode's Romanian matcher. The blank and the
- * forms that also fit it count; so does the whole entry typed out. Any other
- * form of the word ("el" for "{Ea}", "mare" for "{mic}") is Almost, so the
- * learner gets one more try at the form the sentence needs.
+ * Grades a typed blank with the shared matcher. The blank and the forms that
+ * also fit it count, accents optional; so does the whole entry typed out. Any
+ * other form of the word ("el" for "{Ea}", "mare" for "{mic}") is Almost, so
+ * the learner gets one more try at the form the sentence needs, even when it
+ * is also one letter from the blank. A typo of the blank is correct.
  */
 export function checkSentenceAnswer(
   answer: string,
   sentence: Pick<Sentence, "blank" | "also">,
   entry: string,
+  others?: { index: AnswerIndex; wordId: string },
 ): PracticeResult {
   const fits = checkPracticeAnswer({
     answer,
     expected: sentence.blank,
     accepted: [...sentence.also],
-    romanian: true,
+    others,
   });
+  if (fits.verdict === "correct" && fits.slip !== "spelling") return fits;
+  const form = checkPracticeAnswer({ answer, expected: entry, others });
+  const whole = normalizeAnswer(entry),
+    typed = normalizeAnswer(answer);
+  if (form.verdict === "correct" && foldAnswer(typed) === foldAnswer(whole))
+    return typed === whole
+      ? { ...fits, verdict: "correct", slip: null, match: null }
+      : { ...fits, verdict: "correct", slip: "accents", match: whole };
+  const formSlip: PracticeResult = {
+    verdict: "close",
+    slip: "form",
+    expected: sentence.blank,
+    match: normalizeAnswer(sentence.blank),
+  };
+  if (form.verdict === "correct" && form.slip !== "spelling") return formSlip;
   if (fits.verdict === "correct") return fits;
-  if (normalizeAnswer(answer) === normalizeAnswer(entry))
-    return { ...fits, verdict: "correct" };
-  const otherForm = checkPracticeAnswer({
-    answer,
-    expected: entry,
-    romanian: true,
-  }).verdict;
-  // A real form of the word ("alb" for "{albă}") is a form slip, even when it
-  // is also one letter from the blank.
-  if (
-    otherForm === "correct" ||
-    (otherForm === "close" && fits.verdict !== "close")
-  )
-    return {
-      verdict: "close",
-      slip: "form",
-      expected: sentence.blank,
-      match: normalizeAnswer(sentence.blank),
-    };
-  return fits;
+  return form.verdict === "correct" ? formSlip : fits;
 }

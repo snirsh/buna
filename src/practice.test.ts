@@ -101,27 +101,30 @@ test("different words stay wrong even when they are one letter apart", () => {
     );
 });
 
-test("Romanian answers missing accents or with a small slip are almost, not correct", () => {
+test("Romanian answers missing accents or with a small slip are correct and name the saved spelling", () => {
+  assert.deepEqual(checkPracticeAnswer({ answer: "sora", expected: "soră" }), {
+    verdict: "correct",
+    slip: "accents",
+    expected: "soră",
+    match: "soră",
+  });
   assert.deepEqual(
-    checkPracticeAnswer({ answer: "sora", expected: "soră", romanian: true }),
-    { verdict: "close", slip: "accents", expected: "soră", match: "soră" },
-  );
-  assert.deepEqual(
-    checkPracticeAnswer({
-      answer: "fratle",
+    checkPracticeAnswer({ answer: "fratle", expected: "frate" }),
+    {
+      verdict: "correct",
+      slip: "spelling",
       expected: "frate",
-      romanian: true,
-    }),
-    { verdict: "close", slip: "spelling", expected: "frate", match: "frate" },
+      match: "frate",
+    },
   );
+  assert.deepEqual(checkPracticeAnswer({ answer: "soră", expected: "soră" }), {
+    verdict: "correct",
+    slip: null,
+    expected: "soră",
+    match: null,
+  });
   assert.equal(
-    checkPracticeAnswer({ answer: "soră", expected: "soră", romanian: true })
-      .verdict,
-    "correct",
-  );
-  assert.equal(
-    checkPracticeAnswer({ answer: "tată", expected: "mamă", romanian: true })
-      .verdict,
+    checkPracticeAnswer({ answer: "tată", expected: "mamă" }).verdict,
     "incorrect",
   );
 });
