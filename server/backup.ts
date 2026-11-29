@@ -18,9 +18,10 @@ const tables = [
 ];
 
 /**
- * Writes every table to a new private JSON file in `directory`, read in one
- * repeatable-read transaction, and returns its path. Throws, writing no file,
- * when a table cannot be read.
+ * Writes the tables above to a new private JSON file in `directory`, read in
+ * one repeatable-read transaction, and returns its path. One-use password
+ * reset links are left out. Throws, writing no file, when a table cannot be
+ * read.
  */
 export async function backupDatabase(
   store: Store,
