@@ -6,6 +6,7 @@ import {
   buildPracticeQueue,
   checkPracticeAnswer,
   markDifferences,
+  ratingFor,
   ratingReschedules,
   startPracticeSession,
   scorePracticeSession,
@@ -127,6 +128,48 @@ test("Romanian answers missing accents or with a small slip are correct and name
     checkPracticeAnswer({ answer: "tată", expected: "mamă" }).verdict,
     "incorrect",
   );
+});
+
+test("an accepted answer with a slip rates Difficult, an exact one Easy", () => {
+  const rate = (
+    answer: string,
+    expected: string,
+    { hint = false, miss = false, overridden = false } = {},
+  ) =>
+    ratingFor(
+      {
+        kind: "done",
+        text: answer,
+        miss: miss
+          ? {
+              text: "x",
+              result: checkPracticeAnswer({ answer: "x", expected }),
+            }
+          : null,
+        result: checkPracticeAnswer({ answer, expected }),
+        overridden,
+      },
+      hint,
+    );
+  assert.equal(rate("mamă", "mamă"), "easy");
+  assert.equal(rate("mama", "mamă"), "difficult");
+  assert.equal(rate("pisca", "pisică"), "difficult");
+  assert.equal(rate("brohter", "brother"), "difficult");
+  assert.equal(rate("mama", "mamă", { hint: true }), "difficult");
+  assert.equal(rate("mama", "mamă", { miss: true }), "difficult");
+  assert.equal(rate("mamă", "mamă", { hint: true }), "difficult");
+  assert.equal(rate("mamă", "mamă", { miss: true }), "difficult");
+  // Niqqud, final letters and the article are not slips.
+  assert.equal(rate("אִמָּא", "אמא"), "easy");
+  assert.equal(rate("שלומ", "שלום"), "easy");
+  assert.equal(rate("הגשם", "גשם"), "easy");
+  // Marking an answer correct keeps its own rating.
+  assert.equal(rate("kitten", "kitty cat", { overridden: true }), "easy");
+  assert.equal(
+    rate("kitten", "kitty cat", { overridden: true, hint: true }),
+    "difficult",
+  );
+  assert.equal(rate("tată", "mamă"), "forgot");
 });
 
 test("differences mark the letters of the saved spelling that the answer missed", () => {

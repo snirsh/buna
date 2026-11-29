@@ -243,7 +243,7 @@ try {
   await input().press("Enter");
   await heading("Correct");
   await text("Accepted. Exact spelling:");
-  await text("Remembered. Your next review will be later.");
+  await text("Correct with a typo. Review again tomorrow.");
   await next();
 
   await heading("fată");
@@ -342,10 +342,10 @@ try {
   await text("1 word brought back");
   await page
     .getByLabel("Round rewards")
-    .getByText("45 XP", { exact: true })
+    .getByText("40 XP", { exact: true })
     .waitFor();
   await text(
-    "You practiced 7 words. 3 remembered, 3 return tomorrow and 1 comes back later today.",
+    "You practiced 7 words. 2 remembered, 4 return tomorrow and 1 comes back later today.",
   );
   await page.getByText("Shared space · Saved", { exact: true }).waitFor();
   await capture("summary");
@@ -353,7 +353,7 @@ try {
   assert.equal(after.state.reviewCount, before.state.reviewCount + 9);
   assert.deepEqual(
     after.state.words.slice(0, 7).map((word) => word.successes),
-    [1, 1, 0, 1, 0, 0, 0],
+    [1, 1, 0, 0, 0, 0, 0],
   );
   // The preview's Unsorted words are not due and stay untouched.
   assert.deepEqual(after.state.words.slice(7), before.state.words.slice(7));
