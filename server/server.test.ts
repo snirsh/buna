@@ -989,7 +989,12 @@ test("word sections survive saves from older clients, clear on explicit null, an
       .run(JSON.stringify({ ...initial.state, words: [legacyWord] }));
     const loaded = await read();
     assert.deepEqual(loaded.state.words, [
-      { ...legacyWord, english: "", section: null },
+      {
+        ...legacyWord,
+        english: "",
+        section: null,
+        alsoAccepted: { he: [], en: [] },
+      },
     ]);
 
     const family = { ...loaded.state.words[0]!, section: "Family" };
@@ -4524,6 +4529,7 @@ test("words export is read-only, owner-or-token only, and allow-lists word field
         stage: "new",
         due: word.due,
         successes: 0,
+        alsoAccepted: { he: [], en: [] },
         acceptedAnswers: ["thanks"],
       },
       {
@@ -4538,6 +4544,7 @@ test("words export is read-only, owner-or-token only, and allow-lists word field
         stage: "new",
         due: legacy.due,
         successes: 0,
+        alsoAccepted: { he: [], en: [] },
         acceptedAnswers: [],
       },
     ]);

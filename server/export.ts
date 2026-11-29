@@ -16,6 +16,7 @@ const exportedWordFields = [
   "stage",
   "due",
   "successes",
+  "alsoAccepted",
 ] as const;
 
 // `savedAliases` is the raw practice-accepted-answers value. Entries apply only
