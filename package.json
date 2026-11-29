@@ -27,7 +27,8 @@
     "verify:english": "node scripts/verify-english-ui.mjs",
     "verify:credit": "node scripts/verify-credit-ui.mjs",
     "verify:weekstrip": "node scripts/verify-week-strip-ui.mjs",
-    "verify:reset": "node scripts/verify-reset-ui.mjs"
+    "verify:reset": "node scripts/verify-reset-ui.mjs",
+    "verify:forgiving": "npm run build && node scripts/verify-forgiving-ui.mjs"
   },
   "dependencies": {
     "@electric-sql/pglite": "0.5.10",
