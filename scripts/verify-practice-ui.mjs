@@ -242,7 +242,7 @@ try {
   await input().fill("brohter");
   await input().press("Enter");
   await heading("Correct");
-  await text("Small typo, counted.");
+  await text("Accepted. Exact spelling:");
   await text("Remembered. Your next review will be later.");
   await next();
 
@@ -259,11 +259,10 @@ try {
       .count(),
     0,
   );
-  await input().fill("fata");
+  await input().fill("fiu");
   await input().press("Enter");
-  await text("Almost. Check the accents.");
-  assert.equal(await input().inputValue(), "fata");
-  await input().press("Backspace");
+  await text("Not quite. Give it one more try.");
+  await input().fill("fat");
   await page.getByRole("button", { name: "Insert ă", exact: true }).click();
   assert.equal(await input().inputValue(), "fată");
   assert.equal(
@@ -284,12 +283,13 @@ try {
   await text("Not quite. Give it one more try.");
   await input().fill("tata");
   await input().press("Enter");
-  await heading("Almost. Check the accents.");
+  await heading("Correct on the second try");
+  await text("Accepted. Exact spelling:");
   assert.equal(
     await page.locator(".slip-compare mark").first().textContent(),
     "ă",
   );
-  await capture("almost");
+  await capture("accepted-accents");
   await next();
 
   await page
@@ -386,7 +386,7 @@ try {
   assert.equal(await page.evaluate(() => window.__speechTest.current), null);
   axe.report();
   console.log(
-    "Verified forgiving written practice: Hebrew, failed check retry without lost text, one more try before reveal, counted English typos, Romanian accent buttons and accent feedback, double Enter guard, override, hint scheduling, one loop-back pass for missed words, the session summary and persistence. Verified session XP, recovery rewards, stable retry progress, and Romanian speech availability, delayed voices, language, normal/slow playback, stop, errors, examples and reverse-mode concealment with a deterministic speech adapter. Actual audible synthesis was not tested. Captured desktop and phone. No external requests allowed.",
+    "Verified forgiving written practice: Hebrew, failed check retry without lost text, one more try before reveal, counted typos with the exact spelling, Romanian accent buttons, missing accents accepted with the exact spelling, double Enter guard, override, hint scheduling, one loop-back pass for missed words, the session summary and persistence. Verified session XP, recovery rewards, stable retry progress, and Romanian speech availability, delayed voices, language, normal/slow playback, stop, errors, examples and reverse-mode concealment with a deterministic speech adapter. Actual audible synthesis was not tested. Captured desktop and phone. No external requests allowed.",
   );
 } finally {
   await browser.close();

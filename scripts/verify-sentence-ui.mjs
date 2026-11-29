@@ -385,17 +385,19 @@ try {
   assert.equal(await input(page).inputValue(), "mamă");
   await page.unroute("**/api/practice/check");
 
-  // mamă: an accent slip, then the accent key fixes it on the second try.
-  await answer(page, "mama");
+  // mamă: a miss, then the accent key completes it on the second try.
+  // A missing accent alone is correct; verify-forgiving-ui.mjs covers it.
+  await answer(page, "xyz");
   await page
-    .locator(".retry-message", { hasText: "Almost. Check the accents." })
+    .locator(".retry-message", { hasText: "Not quite. Give it one more try." })
     .waitFor();
-  assert.equal(await input(page).inputValue(), "mama");
+  assert.equal(await input(page).inputValue(), "xyz");
   assert.equal(
     await input(page).getAttribute("aria-describedby"),
     "sentence-prompt sentence-gloss practice-retry",
   );
   await capture(page, "sentence-almost");
+  await input(page).fill("mama");
   await input(page).evaluate((field) => field.setSelectionRange(3, 4));
   await button(page, "Insert ă").click();
   assert.equal(
@@ -746,7 +748,7 @@ try {
 
   axe.report();
   console.log(
-    "Verified Sentence mode: the third mode in the switch; sentences load only when chosen and again on a reload that keeps the mode; an unknown stored mode opens Type; the direction link gives way to a note without moving the switch; a fill-in front that hides the answer and has no Listen; the hint is the English gloss (lang en, ltr); a word without an English meaning falls back to its Hebrew meaning (lang he, rtl); after the answer a Hebrew meaning joins the English hint as one quiet rtl line; the retry pass shows each missed word in another sentence and the server grades it; each finished card is one stored turn, and after a reload a word shows its next sentence; a refused check shows the server message; accent slip, accent key at the caret, second-try correct, first-try correct with the filled sentence, translation and Listen speaking the whole sentence; two misses with the text selected, a reveal with Esc, the 400ms guard on Enter and →, the retry pass and the summary; scheduling matches Type for the same ratings and words without a sentence stay untouched; an empty section offers Type and Type picks up its word; another form of the word gets Check the form; the filled word is bold and announced as the answer; the summary's Type link is 44px on a phone; no horizontal scroll at 320; a stalled load offers Type and fails after 15 seconds with a plain message; Try again keeps the footer in place at 1280 and 390; a return to Practice shows the round without a new load; a left swipe goes on on a phone. Captured desktop 1280 and phone 390. No external requests allowed.",
+    "Verified Sentence mode: the third mode in the switch; sentences load only when chosen and again on a reload that keeps the mode; an unknown stored mode opens Type; the direction link gives way to a note without moving the switch; a fill-in front that hides the answer and has no Listen; the hint is the English gloss (lang en, ltr); a word without an English meaning falls back to its Hebrew meaning (lang he, rtl); after the answer a Hebrew meaning joins the English hint as one quiet rtl line; the retry pass shows each missed word in another sentence and the server grades it; each finished card is one stored turn, and after a reload a word shows its next sentence; a refused check shows the server message; a miss, accent key at the caret, second-try correct, first-try correct with the filled sentence, translation and Listen speaking the whole sentence; two misses with the text selected, a reveal with Esc, the 400ms guard on Enter and →, the retry pass and the summary; scheduling matches Type for the same ratings and words without a sentence stay untouched; an empty section offers Type and Type picks up its word; another form of the word gets Check the form; the filled word is bold and announced as the answer; the summary's Type link is 44px on a phone; no horizontal scroll at 320; a stalled load offers Type and fails after 15 seconds with a plain message; Try again keeps the footer in place at 1280 and 390; a return to Practice shows the round without a new load; a left swipe goes on on a phone. Captured desktop 1280 and phone 390. No external requests allowed.",
   );
 } finally {
   axe.print();

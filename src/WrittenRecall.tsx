@@ -87,10 +87,16 @@ export function WrittenRecall({
         {!done ? (
           <AnswerForm
             written={written}
-            label={
-              reverse
-                ? "Your answer in Romanian"
-                : "Your answer in English or Hebrew"
+            label={reverse ? "Your answer in Romanian" : "Your answer"}
+            hint={
+              reverse ? undefined : (
+                <>
+                  Answer in Hebrew or English
+                  <span className="answer-hint-he" lang="he" dir="rtl">
+                    בעברית או באנגלית
+                  </span>
+                </>
+              )
             }
             romanian={reverse}
             autoFocus={autoFocus}
