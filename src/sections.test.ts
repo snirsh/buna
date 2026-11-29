@@ -16,7 +16,13 @@ import {
 const today = "2026-11-20";
 function word(romanian: string, section: string | null, due = today): Word {
   return {
-    ...createWord({ romanian, meaning: romanian, english: romanian, example: "", connection: "" }),
+    ...createWord({
+      romanian,
+      meaning: romanian,
+      english: romanian,
+      example: "",
+      connection: "",
+    }),
     section,
     due,
   };

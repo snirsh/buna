@@ -1,39 +1,186 @@
 [
-{"key":"mamă","ro":"O {mamă} cântă copilului ei.","en":"A mother sings to her child."},
-{"key":"mamă","ro":"Sora mea este {mamă} de doi ani.","en":"My sister has been a mother for two years."},
-{"key":"mamă","ro":"Vecina noastră a devenit {mamă} ieri.","en":"Our neighbour became a mother yesterday."},
-{"key":"pisică","ro":"Vecinul are o {pisică} gri.","en":"The neighbour has a grey cat."},
-{"key":"pisică","ro":"O {pisică} stă la fereastră.","en":"A cat sits at the window."},
-{"key":"pisică","ro":"Fiica mea vrea o {pisică} mică.","en":"My daughter wants a small cat."},
-{"key":"a avea","ro":"Mâine vom {avea} oaspeți.","en":"Tomorrow we will have guests."},
-{"key":"a avea","ro":"Poți {avea} încredere în ea.","en":"You can trust her."},
-{"key":"a avea","ro":"Copiii vor {avea} un examen vineri.","en":"The children will have an exam on Friday."},
-{"key":"frate","ro":"Maria are un {frate} mic.","en":"Maria has a little brother."},
-{"key":"frate","ro":"Am un singur {frate}.","en":"I have only one brother."},
-{"key":"frate","ro":"Un {frate} bun ajută mereu.","en":"A good brother always helps."},
-{"key":"fată","ro":"O {fată} cântă la pian.","en":"A girl plays the piano."},
-{"key":"fată","ro":"Vecinii au o {fată} de cinci ani.","en":"The neighbours have a five-year-old daughter."},
-{"key":"fată","ro":"Prietena mea are o {fată} veselă.","en":"My friend has a cheerful daughter."},
-{"key":"tată","ro":"Fratele meu este {tată} de anul trecut.","en":"My brother has been a father since last year."},
-{"key":"tată","ro":"Un {tată} citește o poveste.","en":"A father reads a story."},
-{"key":"tată","ro":"Colegul meu devine {tată} în martie.","en":"My colleague becomes a father in March."},
-{"key":"bunic","ro":"Am un {bunic} care cântă.","en":"I have a grandfather who sings."},
-{"key":"bunic","ro":"Un {bunic} se plimbă în parc.","en":"A grandfather walks in the park."},
-{"key":"bunic","ro":"Vecinul nostru este {bunic} acum.","en":"Our neighbour is a grandfather now."},
-{"key":"luni","ro":"{Luni} lucrez acasă.","en":"On Monday I work from home."},
-{"key":"ploaia","ro":"{Ploaia} a început seara.","en":"The rain started in the evening."},
-{"key":"bucătăria","ro":"{Bucătăria} noastră este luminoasă.","en":"Our kitchen is bright."},
-{"key":"uneori","ro":"{Uneori} gătesc pentru prieteni.","en":"Sometimes I cook for friends."},
-{"key":"a alerga","ro":"Ei vor {alerga} în parc.","en":"They will run in the park."},
-{"key":"a citi","ro":"Poți {citi} acest mesaj?","en":"Can you read this message?"},
-{"key":"alb / albă","ro":"Pisica vecinei este {albă}.","en":"The neighbour's cat is white."},
-{"key":"alb / albă","ro":"Am un câine {alb}.","en":"I have a white dog."},
-{"key":"a mânca – mănânc","ro":"Seara {mănânc} supă.","en":"In the evening I eat soup."},
-{"key":"mai","meaning":"more; still","ro":"Vrei {mai} mult ceai?","en":"Do you want more tea?"},
-{"key":"mai","meaning":"מאי","ro":"Plecăm în vacanță în {mai}.","en":"We go on holiday in May."},
-{"key":"el / ea","ro":"{Ea} lucrează la spital.","en":"She works at the hospital."},
-{"key":"el / ea","ro":"{El} este profesor.","en":"He is a teacher."},
-{"key":"mare / mic","ro":"Câinele nostru este {mic}.","en":"Our dog is small."},
-{"key":"mare / mic","ro":"Ei au o casă {mare}.","en":"They have a big house."},
-{"key":"azi / astăzi","ro":"{Astăzi} merg la piață.","en":"Today I go to the market.","also":["azi"]}
+  {
+    "key": "mamă",
+    "ro": "O {mamă} cântă copilului ei.",
+    "en": "A mother sings to her child."
+  },
+  {
+    "key": "mamă",
+    "ro": "Sora mea este {mamă} de doi ani.",
+    "en": "My sister has been a mother for two years."
+  },
+  {
+    "key": "mamă",
+    "ro": "Vecina noastră a devenit {mamă} ieri.",
+    "en": "Our neighbour became a mother yesterday."
+  },
+  {
+    "key": "pisică",
+    "ro": "Vecinul are o {pisică} gri.",
+    "en": "The neighbour has a grey cat."
+  },
+  {
+    "key": "pisică",
+    "ro": "O {pisică} stă la fereastră.",
+    "en": "A cat sits at the window."
+  },
+  {
+    "key": "pisică",
+    "ro": "Fiica mea vrea o {pisică} mică.",
+    "en": "My daughter wants a small cat."
+  },
+  {
+    "key": "a avea",
+    "ro": "Mâine vom {avea} oaspeți.",
+    "en": "Tomorrow we will have guests."
+  },
+  {
+    "key": "a avea",
+    "ro": "Poți {avea} încredere în ea.",
+    "en": "You can trust her."
+  },
+  {
+    "key": "a avea",
+    "ro": "Copiii vor {avea} un examen vineri.",
+    "en": "The children will have an exam on Friday."
+  },
+  {
+    "key": "frate",
+    "ro": "Maria are un {frate} mic.",
+    "en": "Maria has a little brother."
+  },
+  {
+    "key": "frate",
+    "ro": "Am un singur {frate}.",
+    "en": "I have only one brother."
+  },
+  {
+    "key": "frate",
+    "ro": "Un {frate} bun ajută mereu.",
+    "en": "A good brother always helps."
+  },
+  {
+    "key": "fată",
+    "ro": "O {fată} cântă la pian.",
+    "en": "A girl plays the piano."
+  },
+  {
+    "key": "fată",
+    "ro": "Vecinii au o {fată} de cinci ani.",
+    "en": "The neighbours have a five-year-old daughter."
+  },
+  {
+    "key": "fată",
+    "ro": "Prietena mea are o {fată} veselă.",
+    "en": "My friend has a cheerful daughter."
+  },
+  {
+    "key": "tată",
+    "ro": "Fratele meu este {tată} de anul trecut.",
+    "en": "My brother has been a father since last year."
+  },
+  {
+    "key": "tată",
+    "ro": "Un {tată} citește o poveste.",
+    "en": "A father reads a story."
+  },
+  {
+    "key": "tată",
+    "ro": "Colegul meu devine {tată} în martie.",
+    "en": "My colleague becomes a father in March."
+  },
+  {
+    "key": "bunic",
+    "ro": "Am un {bunic} care cântă.",
+    "en": "I have a grandfather who sings."
+  },
+  {
+    "key": "bunic",
+    "ro": "Un {bunic} se plimbă în parc.",
+    "en": "A grandfather walks in the park."
+  },
+  {
+    "key": "bunic",
+    "ro": "Vecinul nostru este {bunic} acum.",
+    "en": "Our neighbour is a grandfather now."
+  },
+  {
+    "key": "luni",
+    "ro": "{Luni} lucrez acasă.",
+    "en": "On Monday I work from home."
+  },
+  {
+    "key": "ploaia",
+    "ro": "{Ploaia} a început seara.",
+    "en": "The rain started in the evening."
+  },
+  {
+    "key": "bucătăria",
+    "ro": "{Bucătăria} noastră este luminoasă.",
+    "en": "Our kitchen is bright."
+  },
+  {
+    "key": "uneori",
+    "ro": "{Uneori} gătesc pentru prieteni.",
+    "en": "Sometimes I cook for friends."
+  },
+  {
+    "key": "a alerga",
+    "ro": "Ei vor {alerga} în parc.",
+    "en": "They will run in the park."
+  },
+  {
+    "key": "a citi",
+    "ro": "Poți {citi} acest mesaj?",
+    "en": "Can you read this message?"
+  },
+  {
+    "key": "alb / albă",
+    "ro": "Pisica vecinei este {albă}.",
+    "en": "The neighbour's cat is white."
+  },
+  {
+    "key": "alb / albă",
+    "ro": "Am un câine {alb}.",
+    "en": "I have a white dog."
+  },
+  {
+    "key": "a mânca – mănânc",
+    "ro": "Seara {mănânc} supă.",
+    "en": "In the evening I eat soup."
+  },
+  {
+    "key": "mai",
+    "meaning": "more; still",
+    "ro": "Vrei {mai} mult ceai?",
+    "en": "Do you want more tea?"
+  },
+  {
+    "key": "mai",
+    "meaning": "מאי",
+    "ro": "Plecăm în vacanță în {mai}.",
+    "en": "We go on holiday in May."
+  },
+  {
+    "key": "el / ea",
+    "ro": "{Ea} lucrează la spital.",
+    "en": "She works at the hospital."
+  },
+  { "key": "el / ea", "ro": "{El} este profesor.", "en": "He is a teacher." },
+  {
+    "key": "mare / mic",
+    "ro": "Câinele nostru este {mic}.",
+    "en": "Our dog is small."
+  },
+  {
+    "key": "mare / mic",
+    "ro": "Ei au o casă {mare}.",
+    "en": "They have a big house."
+  },
+  {
+    "key": "azi / astăzi",
+    "ro": "{Astăzi} merg la piață.",
+    "en": "Today I go to the market.",
+    "also": ["azi"]
+  }
 ]

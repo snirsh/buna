@@ -178,7 +178,13 @@ test("practice shuffles only due words, keeps each once, and preserves the vocab
 
 test("forgotten words come back once after the first pass, then the session ends", () => {
   const words = ["unu", "doi", "trei"].map((romanian) =>
-    createWord({ romanian, meaning: romanian, english: romanian, example: "", connection: "" }),
+    createWord({
+      romanian,
+      meaning: romanian,
+      english: romanian,
+      example: "",
+      connection: "",
+    }),
   );
   let session = startPracticeSession(words, () => 0.999);
   const order = () =>
@@ -237,7 +243,13 @@ test("rounds cap a large backlog at ten due words without changing the vocabular
 
 test("session XP follows recall, help, and recovery with no reward after completion", () => {
   const words = ["unu", "doi", "trei", "patru", "cinci"].map((romanian) =>
-    createWord({ romanian, meaning: romanian, english: romanian, example: "", connection: "" }),
+    createWord({
+      romanian,
+      meaning: romanian,
+      english: romanian,
+      example: "",
+      connection: "",
+    }),
   );
   let session = startPracticeSession(words, () => 0.999);
   assert.deepEqual(scorePracticeSession(session), {
@@ -364,7 +376,13 @@ test("going over a section anyway takes earliest due first, includes future word
 
 test("a Flip round of Again, Almost and Got it matches the same typed ratings", () => {
   const words = ["unu", "doi", "trei", "patru"].map((romanian) =>
-    createWord({ romanian, meaning: romanian, english: romanian, example: "", connection: "" }),
+    createWord({
+      romanian,
+      meaning: romanian,
+      english: romanian,
+      example: "",
+      connection: "",
+    }),
   );
   const grades = ["gotIt", "again", "almost", "gotIt", "again"] as const;
   const ratings = ["easy", "forgot", "difficult", "easy", "forgot"] as const;
