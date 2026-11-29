@@ -145,7 +145,13 @@ test("vocabulary imports reject lesson plans, future meetings, and missing sourc
 
 function studied(romanian: string, overrides: Partial<Word> = {}): Word {
   return {
-    ...createWord({ romanian, meaning: romanian, english: romanian, example: "", connection: "" }),
+    ...createWord({
+      romanian,
+      meaning: romanian,
+      english: romanian,
+      example: "",
+      connection: "",
+    }),
     source: "lesson",
     stage: "learning",
     successes: 2,
@@ -226,10 +232,7 @@ test("backfill: a word override beats its meeting, the earliest meeting wins, an
     withoutSection(result.state.words),
     withoutSection(state.words),
   );
-  assert.deepEqual(
-    { ...result.state, words: [] },
-    { ...state, words: [] },
-  );
+  assert.deepEqual({ ...result.state, words: [] }, { ...state, words: [] });
   const replay = assignSections(result.state, ledger, input);
   assert.equal(replay.assigned, 0);
   assert.equal(replay.alreadySet, 5);
@@ -267,7 +270,13 @@ test("backfill works from word overrides alone and rejects unusable inputs", () 
 const bookletFixture = {
   note: "tiny made-up fixture",
   sections: [
-    { he: "ימים, חודשים ושעות", en: "Days, months & time", order: 1, count: 2, plan: "x" },
+    {
+      he: "ימים, חודשים ושעות",
+      en: "Days, months & time",
+      order: 1,
+      count: 2,
+      plan: "x",
+    },
     {
       he: "התמצאות בעיר, תחבורה והנחיות",
       en: "Getting around town, transport & directions",
@@ -341,7 +350,11 @@ test("Hebrew labels fill only empty sections", () => {
     ["ימים, חודשים ושעות", "Picked by hand", "תוכניות לעתיד", null],
   );
   assert.deepEqual(
-    { assigned: result.assigned, alreadySet: result.alreadySet, unsorted: result.unsorted },
+    {
+      assigned: result.assigned,
+      alreadySet: result.alreadySet,
+      unsorted: result.unsorted,
+    },
     { assigned: 2, alreadySet: 1, unsorted: 1 },
   );
   assert.deepEqual(result.bySection, {

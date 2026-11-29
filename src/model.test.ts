@@ -145,6 +145,7 @@ test("a saved word from before sections parses as Unsorted and round-trips uncha
     ...legacy,
     english: "",
     section: null,
+    alsoAccepted: { he: [], en: [] },
   });
   const again = stateSchema.parse(JSON.parse(JSON.stringify(restored)));
   assert.deepEqual(again, restored);
@@ -189,11 +190,50 @@ test("a word saved before glosses parses with an empty English meaning", () => {
     section: null,
   };
   const restored = stateSchema.parse({ ...initialState, words: [legacy] });
-  assert.deepEqual(restored.words[0], { ...legacy, english: "" });
+  assert.deepEqual(restored.words[0], {
+    ...legacy,
+    english: "",
+    alsoAccepted: { he: [], en: [] },
+  });
   assert.deepEqual(
     stateSchema.parse(JSON.parse(JSON.stringify(restored))),
     restored,
   );
+});
+
+test("other accepted answers default to none, trim, and must be in their language", () => {
+  const fields = {
+    romanian: "apă",
+    meaning: "מים",
+    english: "water",
+    example: "",
+    connection: "",
+  };
+  assert.deepEqual(createWord(fields).alsoAccepted, { he: [], en: [] });
+  assert.deepEqual(
+    createWord({
+      ...fields,
+      alsoAccepted: { he: [" מַיִם "], en: [" H2O water "] },
+    }).alsoAccepted,
+    { he: ["מַיִם"], en: ["H2O water"] },
+  );
+  for (const [alsoAccepted, valid] of [
+    [{ he: ["מים"], en: ["water"] }, true],
+    [{ he: ["water"], en: [] }, false],
+    [{ he: [], en: ["מים"] }, false],
+    [{ he: [], en: ["2"] }, false],
+    [{ he: ["  "], en: [] }, false],
+    [{ he: [], en: ["w".repeat(501)] }, false],
+    [{ he: Array.from({ length: 51 }, () => "מים"), en: [] }, false],
+  ] as const)
+    assert.equal(
+      stateSchema.safeParse({
+        ...initialState,
+        words: [{ ...initialState.words[0], alsoAccepted }],
+      }).success,
+      valid,
+      JSON.stringify(alsoAccepted).slice(0, 60),
+    );
 });
 
 test("createWord trims the English meaning and refuses a missing or Hebrew one", () => {
