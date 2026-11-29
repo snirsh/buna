@@ -399,6 +399,27 @@ test("a backup includes the study events and study days", async () => {
   }
 });
 
+test("a read-only backup of a database without the study tables records them empty", async () => {
+  const f = await openStore();
+  try {
+    await f.store.db.exec("DROP TABLE study_events; DROP TABLE study_days;");
+    const file = await backupDatabase(f.store, join(f.dir, "backups"));
+    const { tables } = z
+      .object({
+        tables: z.object({
+          study_events: z.array(z.unknown()),
+          study_days: z.array(z.unknown()),
+          users: z.array(z.unknown()).min(1),
+        }),
+      })
+      .parse(JSON.parse(await readFile(file, "utf8")));
+    assert.deepEqual(tables.study_events, []);
+    assert.deepEqual(tables.study_days, []);
+  } finally {
+    await f.close();
+  }
+});
+
 test("POST /api/study/events records a student's attempt and reset", async () => {
   const f = await fixture();
   try {

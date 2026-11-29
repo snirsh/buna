@@ -122,7 +122,7 @@ This copies the room; it does not change Google Meet access settings. Verify tho
 
 ## Study progress
 
-`Store.open` creates the `study_events` and `study_days` tables. Private backups and imports include both tables, and old backups import them empty.
+`Store.open` creates the `study_events` and `study_days` tables. Private backups and imports include both tables, and old backups import them empty. A read-only backup (`Store.connect`, no DDL) of a database that does not yet have those tables records them as empty arrays, so `npm run backup` still succeeds before the new `Store.open` has been run.
 
 `study_events` stores each student practice attempt as a new row. The app never updates or deletes a row. A progress reset appends a marker row with `reset_at` set. Progress reads count only the attempts after the student's latest marker.
 

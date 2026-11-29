@@ -19,11 +19,36 @@ const tables = [
   "study_days",
 ];
 
+/** Added after existing databases were already in use. A read-only backup of a
+ * database that has not yet run the new Store.open records these as []. */
+const optionalTables = new Set(["study_events", "study_days"]);
+
+async function presentTables(store: Store, names: string[]) {
+  if (names.length === 0) return new Set<string>();
+  const found = await store.db.query(
+    `SELECT c.relname AS name
+       FROM pg_catalog.pg_class AS c
+       JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace
+      WHERE n.nspname = current_schema()
+        AND c.relkind = 'r'
+        AND c.relname = ANY($1)`,
+    [names],
+  );
+  return new Set(
+    found.rows.map((row) => {
+      const name = (row as { name: string }).name;
+      return name;
+    }),
+  );
+}
+
 /**
  * Writes the tables above to a new private JSON file in `directory`, read in
  * one repeatable-read transaction, and returns its path. One-use password
- * reset links are left out. Throws, writing no file, when a table cannot be
- * read.
+ * reset links are left out. Throws, writing no file, when a required table
+ * cannot be read. If `study_events` or `study_days` is missing, it is recorded
+ * as an empty array so a backup taken before Store.open creates them still
+ * succeeds and stays read-only.
  */
 export async function backupDatabase(
   store: Store,
@@ -37,8 +62,14 @@ export async function backupDatabase(
   const snapshot: Record<string, unknown[]> = {};
   await store.db.transaction(async () => {
     await store.db.query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ");
-    for (const table of tables)
+    const optionalPresent = await presentTables(store, [...optionalTables]);
+    for (const table of tables) {
+      if (optionalTables.has(table) && !optionalPresent.has(table)) {
+        snapshot[table] = [];
+        continue;
+      }
       snapshot[table] = (await store.db.query(`SELECT * FROM ${table}`)).rows;
+    }
   });
   await writeFile(
     output,
