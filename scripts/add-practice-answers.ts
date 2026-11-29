@@ -21,7 +21,8 @@ requirePrivatePath(path, fileURLToPath(new URL("..", import.meta.url)));
 const fill = answerFillSchema.parse(JSON.parse(await readFile(path, "utf8")));
 const apply = mode === "--apply";
 const config = configuration();
-const store = await Store.open(config.databasePath, config.databaseUrl);
+// Connect, not open, so the buna-keeper role can run without DDL rights.
+const store = await Store.connect(config.databasePath, config.databaseUrl);
 try {
   const backup = apply ? await backupDatabase(store) : null;
   const report = await store.db.transaction(async () => {
