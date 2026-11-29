@@ -148,7 +148,10 @@ async function capture(page, name) {
 async function type(page, mode, prompt, text, expected, note) {
   const feedback = page.locator(".practice-feedback h3");
   const retry = page.locator("#practice-retry");
-  const before = await retry.textContent().catch(() => null);
+  // Read without waiting: the retry message exists only after a miss.
+  const before = await page.evaluate(
+    () => document.querySelector("#practice-retry")?.textContent ?? null,
+  );
   await input(page).fill(text);
   await input(page).press("Enter");
   await page.waitForFunction(
