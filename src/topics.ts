@@ -94,6 +94,10 @@ export function topicFileProblems(file: TopicPackFile): string[] {
     const assignment = normalizeTopicAssignment(row);
     if (!assignment.wordKey)
       problems.push(`${row.id} has an empty word key.`);
+    if (assignment.wordKey.length > 200)
+      problems.push(
+        `${row.id} has a word key longer than 200 characters after normalisation.`,
+      );
     if (seenIds.has(assignment.id))
       problems.push(`Duplicate id ${assignment.id}.`);
     seenIds.add(assignment.id);

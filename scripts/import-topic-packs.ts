@@ -41,8 +41,10 @@ const assignments = parsed.assignments.map((row) =>
 const execute = promisify(execFile);
 async function backupFirst(): Promise<string> {
   const script = fileURLToPath(new URL("./backup.ts", import.meta.url));
+  // backup.ts reads DATABASE_URL. The import may be aimed at the keeper URL
+  // instead, so the snapshot has to use that same target.
   const { stdout } = await execute(process.execPath, [script], {
-    env: process.env,
+    env: url ? { ...process.env, DATABASE_URL: url } : process.env,
   });
   const saved = stdout.match(/saved to (.+)\n/u);
   if (!saved)

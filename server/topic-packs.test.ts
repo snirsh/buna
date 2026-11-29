@@ -212,6 +212,141 @@ test("the import previews, backs up before inserting missing ids, and never rewr
     assert.match(refused.stderr, /breaks the topic-pack rules/);
     assert.equal((await stored()).length, 4);
     assert.match((await run(file, "--force")).stderr, /Usage:/);
+    const long = join(directory, "long.json");
+    await writeFile(
+      long,
+      JSON.stringify({
+        assignments: [
+          {
+            id: "long-key",
+            wordKey: `${"a/".repeat(67)}a`,
+            sphere: "health",
+          },
+        ],
+      }),
+    );
+    const backupsBefore = (await readdir(backups)).length;
+    const grown = await run(long, "--apply");
+    assert.equal(grown.exitCode, 1);
+    assert.match(grown.stderr, /longer than 200 characters/);
+    assert.equal((await readdir(backups)).length, backupsBefore);
+    assert.equal((await stored()).length, 4);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("an apply backs up the keeper database when DATABASE_URL points elsewhere", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "buna-topic-backup-target-"));
+  const file = join(directory, "packs.json");
+  const record = join(directory, "backup-env.json");
+  const backupFile = join(directory, "keeper-backup.json");
+  const decoy = join(directory, "decoy");
+  await writeFile(file, JSON.stringify(fixture));
+  await writeFile(
+    join(directory, "register.mjs"),
+    `import { register } from "node:module";
+await register(new URL("./loader.mjs", import.meta.url), import.meta.url);
+`,
+  );
+  await writeFile(
+    join(directory, "loader.mjs"),
+    `const stub = (name) => new URL("./" + name, import.meta.url).href;
+export async function resolve(specifier, context, nextResolve) {
+  if (specifier === "node:child_process" || specifier === "child_process")
+    return { shortCircuit: true, url: stub("child-process-stub.mjs") };
+  if (specifier === "pg")
+    return { shortCircuit: true, url: stub("pg-stub.mjs") };
+  return nextResolve(specifier, context);
+}
+`,
+  );
+  await writeFile(
+    join(directory, "child-process-stub.mjs"),
+    `import { writeFileSync } from "node:fs";
+import { promisify } from "node:util";
+function execFile(command, args, options, callback) {
+  const done = typeof options === "function" ? options : callback;
+  const settings = typeof options === "function" ? {} : options ?? {};
+  writeFileSync(
+    process.env.BACKUP_ENV_RECORD,
+    JSON.stringify({
+      databaseUrl: settings.env?.DATABASE_URL ?? null,
+      databasePath: settings.env?.DATABASE_PATH ?? null,
+    }),
+  );
+  done(null, "Private database backup saved to " + process.env.FAKE_BACKUP_FILE + "\\n", "");
+}
+execFile[promisify.custom] = (command, args, options) =>
+  new Promise((resolve, reject) => {
+    execFile(command, args, options, (error, stdout, stderr) => {
+      if (error) reject(error);
+      else resolve({ stdout, stderr });
+    });
+  });
+export { execFile };
+`,
+  );
+  await writeFile(
+    join(directory, "pg-stub.mjs"),
+    `const rows = [];
+function answer(sql, values = []) {
+  if (sql.includes("INSERT INTO word_topics")) {
+    for (const row of JSON.parse(values[0]))
+      rows.push({ id: row.id, word_key: row.word_key, sphere: row.sphere });
+    return { rows: [], rowCount: JSON.parse(values[0]).length };
+  }
+  if (sql.includes("FROM word_topics"))
+    return { rows: rows.map((row) => ({ ...row })), rowCount: rows.length };
+  return { rows: [], rowCount: 0 };
+}
+class Pool {
+  constructor(options) {
+    this.connectionString = options.connectionString;
+  }
+  on() {}
+  query(sql, values) {
+    return Promise.resolve(answer(sql, values));
+  }
+  connect() {
+    return Promise.resolve({
+      query: (sql, values) => Promise.resolve(answer(sql, values)),
+      release() {},
+    });
+  }
+  end() {
+    return Promise.resolve();
+  }
+}
+export { Pool };
+`,
+  );
+  const script = fileURLToPath(
+    new URL("../scripts/import-topic-packs.ts", import.meta.url),
+  );
+  const keeper = "postgres://keeper.example/keeper";
+  const application = "postgres://app.example/app";
+  try {
+    const done = await execute(process.execPath, [script, "--apply"], {
+      env: {
+        ...process.env,
+        NODE_OPTIONS: `--import ${join(directory, "register.mjs")}`,
+        BUNA_KEEPER_DATABASE_URL: keeper,
+        DATABASE_URL: application,
+        DATABASE_PATH: decoy,
+        TOPIC_PACKS_PATH: file,
+        BACKUP_ENV_RECORD: record,
+        FAKE_BACKUP_FILE: backupFile,
+      },
+    });
+    assert.equal(done.stderr, "");
+    const report = JSON.parse(done.stdout);
+    assert.equal(report.inserted, 3);
+    assert.equal(report.backup, backupFile);
+    assert.deepEqual(JSON.parse(await readFile(record, "utf8")), {
+      databaseUrl: keeper,
+      databasePath: decoy,
+    });
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

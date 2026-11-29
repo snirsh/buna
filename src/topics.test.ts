@@ -210,3 +210,17 @@ test("the fixture is three invented assignments and has no file problems", async
     ],
   );
 });
+
+test("a word key that grows past 200 characters during normalisation is refused", () => {
+  const spelling = `${"a/".repeat(67)}a`;
+  assert.ok(spelling.length <= 200);
+  const [problem] = topicFileProblems(
+    topicPackFileSchema.parse({
+      assignments: [{ id: "long-key", wordKey: spelling, sphere: "health" }],
+    }),
+  );
+  assert.equal(
+    problem,
+    "long-key has a word key longer than 200 characters after normalisation.",
+  );
+});

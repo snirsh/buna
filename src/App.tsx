@@ -1330,7 +1330,10 @@ export default function App({
             section={section}
             onSection={chooseSection}
             onTopicCoverage={() => topic && showTopics(topic)}
-            onAllWords={() => go("practice")}
+            onAllWords={() => {
+              chooseSection(null);
+              go("practice");
+            }}
             onRate={(word, rating) => {
               commit({
                 ...state,
