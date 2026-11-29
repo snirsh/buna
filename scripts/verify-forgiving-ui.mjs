@@ -195,10 +195,61 @@ async function next(page) {
 const correct = "Correct";
 const second = "Correct on the second try";
 const refused = "Not quite. Give it one more try.";
+const nextSteps = {
+  easy: "Remembered. Your next review will be later.",
+  second: "Second try counts. Review again tomorrow.",
+  accents: "Correct apart from the accents. Review again tomorrow.",
+  spelling: "Correct with a typo. Review again tomorrow.",
+};
+const unmarked = (text) =>
+  text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+
+async function checkNextStep(page, mode, text, verdict, accepted) {
+  const match = accepted?.replace(/^Accepted\. Exact spelling: /u, "");
+  const kind =
+    verdict === second
+      ? "second"
+      : match === undefined
+        ? "easy"
+        : unmarked(text) === unmarked(match)
+          ? "accents"
+          : "spelling";
+  const line = (
+    await page.locator(".practice-next p").first().textContent()
+  ).trim();
+  results.at(-1).nextStep = line;
+  assert.equal(line, nextSteps[kind], `${mode}: ${text} rates ${kind}`);
+  return kind === "easy" ? "easy" : "difficult";
+}
+
+async function checkSaved(context, mode, before, rated) {
+  const find = (state, prompt) =>
+    state.words.find((word) =>
+      [word.romanian, word.meaning, word.english].includes(prompt),
+    );
+  const target = before.reviewCount + Object.keys(rated).length;
+  let after = before;
+  for (let tries = 0; after.reviewCount < target; tries++) {
+    assert.ok(tries < 50, `${mode}: ${target} reviews saved`);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    after = (await (await context.request.get(origin + "/api/state")).json())
+      .state;
+  }
+  for (const [prompt, rating] of Object.entries(rated))
+    assert.equal(
+      find(after, prompt).successes,
+      rating === "easy" ? find(before, prompt).successes + 1 : 0,
+      `${mode}: ${prompt} is saved as ${rating}`,
+    );
+}
+
+const savedState = async (context) =>
+  (await (await context.request.get(origin + "/api/state")).json()).state;
 
 /** Plays a round, answering each card by its prompt from `plan`. */
 async function round(page, mode, plan, captures = {}) {
   const left = new Set(Object.keys(plan));
+  const rated = {};
   while (left.size) {
     await input(page)
       .waitFor()
@@ -213,8 +264,9 @@ async function round(page, mode, plan, captures = {}) {
     const steps = plan[prompt];
     assert.ok(steps, `${mode}: a plan for ${prompt}`);
     left.delete(prompt);
+    let line = null;
     for (const [text, expected, note, accepted] of steps) {
-      const line = await type(page, mode, prompt, text, expected, note);
+      line = await type(page, mode, prompt, text, expected, note);
       if (accepted !== undefined)
         assert.equal(
           line,
@@ -222,9 +274,12 @@ async function round(page, mode, plan, captures = {}) {
           `${mode}: ${text} shows the exact spelling`,
         );
     }
+    const [text, verdict] = steps.at(-1);
+    rated[prompt] = await checkNextStep(page, mode, text, verdict, line);
     if (captures[prompt]) await capture(page, captures[prompt]);
     await next(page);
   }
+  return rated;
 }
 
 const servers = [];
@@ -245,7 +300,8 @@ try {
       /practice-answer-hint/,
     );
     await capture(page, "type-meaning-before");
-    await round(
+    const before = await savedState(context);
+    const rated = await round(
       page,
       "Type meaning",
       {
@@ -254,7 +310,7 @@ try {
           ["אִמָּא", second, "Hebrew with niqqud"],
         ],
         pisică: [["the cat", correct, "an English article"]],
-        "a avea": [["שיש", correct, "a Hebrew answer"]],
+        "a avea": [["שֶׁיֵּשׁ", correct, "a Hebrew answer with niqqud"]],
         frate: [
           [
             "brohter",
@@ -272,6 +328,7 @@ try {
       },
       { frate: "type-meaning-typo", tată: "type-meaning-hebrew" },
     );
+    await checkSaved(context, "Type meaning", before, rated);
     const video = page.video();
     await context.close();
     await rename(
@@ -327,7 +384,8 @@ try {
       .locator(".written-recall h2", { hasText: /^[a-z ]+$/ })
       .waitFor();
     await capture(page, "type-romanian-before");
-    await round(
+    const before = await savedState(context);
+    const rated = await round(
       page,
       "Type Romanian",
       {
@@ -358,6 +416,7 @@ try {
       },
       { mother: "type-romanian-accents", cat: "type-romanian-typo" },
     );
+    await checkSaved(context, "Type Romanian", before, rated);
     await context.close();
   }
   await stop(servers.pop());
@@ -376,6 +435,7 @@ try {
           ?.textContent === "mother",
     );
     await capture(page, "sentence-before");
+    const before = await savedState(context);
     const prompt = await page.locator("#sentence-prompt").textContent();
     const entry = data.find(
       ({ ro }) => ro.replace(/\{[^{}]+\}/u, "blank") === prompt,
@@ -393,7 +453,10 @@ try {
       "no diacritics",
     );
     assert.equal(line, `Accepted. Exact spelling: ${blank.toLowerCase()}`);
+    const rating = await checkNextStep(page, "Sentence", bare, correct, line);
     await capture(page, "sentence-accents");
+    await next(page);
+    await checkSaved(context, "Sentence", before, { mother: rating });
     await context.close();
   }
   await stop(servers.pop());
@@ -405,16 +468,17 @@ try {
     JSON.stringify({ origin, results }, null, 2),
   );
   console.table(
-    results.map(({ mode, prompt, input, verdict, note }) => ({
+    results.map(({ mode, prompt, input, verdict, note, nextStep }) => ({
       mode,
       prompt,
       input,
       verdict,
       note,
+      nextStep,
     })),
   );
   console.log(
-    `Verified forgiving answers: ${results.length} typed answers across Type meaning, Type Romanian and Sentence, including ${results.filter(({ verdict }) => verdict === refused).length} refusals. axe at 1280 and 390 with no serious or critical violations; 44px targets at 390. Output: ${output}`,
+    `Verified forgiving answers: ${results.length} typed answers across Type meaning, Type Romanian and Sentence, including ${results.filter(({ verdict }) => verdict === refused).length} refusals. Accepted slips rate Difficult and exact answers Easy, in the next step and in /api/state. axe at 1280 and 390 with no serious or critical violations; 44px targets at 390. Output: ${output}`,
   );
 } finally {
   axe.print();

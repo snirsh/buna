@@ -6,6 +6,7 @@ import {
   buildPracticeQueue,
   checkPracticeAnswer,
   markDifferences,
+  ratingFor,
   ratingReschedules,
   startPracticeSession,
   scorePracticeSession,
@@ -126,6 +127,51 @@ test("Romanian answers missing accents or with a small slip are correct and name
   assert.equal(
     checkPracticeAnswer({ answer: "tată", expected: "mamă" }).verdict,
     "incorrect",
+  );
+});
+
+function rate(
+  answer: string,
+  expected: string,
+  { hint = false, miss = false, overridden = false } = {},
+) {
+  const result = checkPracticeAnswer({ answer, expected });
+  const missed = checkPracticeAnswer({ answer: "x", expected });
+  return ratingFor(
+    {
+      kind: "done",
+      text: answer,
+      miss: miss ? { text: "x", result: missed } : null,
+      result,
+      overridden,
+    },
+    hint,
+  );
+}
+
+test("an accepted answer with a slip rates Difficult, an exact one Easy", () => {
+  assert.equal(rate("mamă", "mamă"), "easy");
+  assert.equal(rate("mama", "mamă"), "difficult");
+  assert.equal(rate("pisca", "pisică"), "difficult");
+  assert.equal(rate("brohter", "brother"), "difficult");
+  assert.equal(rate("mama", "mamă", { hint: true }), "difficult");
+  assert.equal(rate("mama", "mamă", { miss: true }), "difficult");
+  assert.equal(rate("mamă", "mamă", { hint: true }), "difficult");
+  assert.equal(rate("mamă", "mamă", { miss: true }), "difficult");
+  assert.equal(rate("tată", "mamă"), "forgot");
+});
+
+test("niqqud, Hebrew final letters and a leading ה still rate Easy", () => {
+  assert.equal(rate("אִמָּא", "אמא"), "easy");
+  assert.equal(rate("שלומ", "שלום"), "easy");
+  assert.equal(rate("הגשם", "גשם"), "easy");
+});
+
+test("an answer marked correct rates Easy, or Difficult after a hint", () => {
+  assert.equal(rate("kitten", "kitty cat", { overridden: true }), "easy");
+  assert.equal(
+    rate("kitten", "kitty cat", { overridden: true, hint: true }),
+    "difficult",
   );
 });
 
