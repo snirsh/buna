@@ -51,6 +51,10 @@ function nextStep(
       return "Correct with a hint. Review again tomorrow.";
     if (isCorrect(done) && done.miss)
       return "Second try counts. Review again tomorrow.";
+    if (done.result?.verdict === "correct" && done.result.slip === "accents")
+      return "Correct apart from the accents. Review again tomorrow.";
+    if (done.result?.verdict === "correct" && done.result.slip === "spelling")
+      return "Correct with a typo. Review again tomorrow.";
     return "A little more practice. Review again tomorrow.";
   }
   return again

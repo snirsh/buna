@@ -42,7 +42,7 @@ export function isCorrect(done: Done) {
 export function ratingFor(done: Done, hintUsed: boolean): Rating {
   if (done.overridden) return hintUsed ? "difficult" : "easy";
   if (done.result?.verdict === "correct")
-    return hintUsed || done.miss ? "difficult" : "easy";
+    return hintUsed || done.miss || done.result.slip ? "difficult" : "easy";
   if (done.result?.verdict === "close") return "difficult";
   return "forgot";
 }
