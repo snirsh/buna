@@ -31,6 +31,24 @@ export type Duration = z.infer<typeof durationSchema>;
 /** A subject label such as "Family". Words without one show as Unsorted. */
 export const sectionLabelSchema = z.string().trim().min(1).max(40);
 
+export const hebrewLetter = /[א-תיִ-ﭏ]/u;
+
+/** More answers that Type meaning accepts for the word, by language. */
+export const alsoAcceptedSchema = z.object({
+  he: z
+    .array(
+      z
+        .string()
+        .trim()
+        .min(1)
+        .max(500)
+        .regex(hebrewLetter, "Write the Hebrew answer in Hebrew letters."),
+    )
+    .max(50),
+  en: z.array(englishGlossSchema.max(500)).max(50),
+});
+export type AlsoAccepted = z.infer<typeof alsoAcceptedSchema>;
+
 const wordSchema = z.object({
   id: wordId,
   romanian: z.string().trim().min(1),
@@ -46,6 +64,7 @@ const wordSchema = z.object({
   successes: z.number().int().nonnegative(),
   // Optional and additive: words saved before sections existed parse to null.
   section: sectionLabelSchema.nullable().default(null),
+  alsoAccepted: alsoAcceptedSchema.default({ he: [], en: [] }),
 });
 export type Word = z.infer<typeof wordSchema>;
 
@@ -138,6 +157,7 @@ export const initialState: AppState = stateSchema.parse({
       romanian: "împreună",
       meaning: "together",
       english: "together",
+      alsoAccepted: { he: ["ביחד"], en: [] },
       example: "Învățăm împreună.",
       source: "lesson",
       reviewedByTeacher: true,
@@ -150,6 +170,7 @@ export const initialState: AppState = stateSchema.parse({
       romanian: "a învăța",
       meaning: "to learn",
       english: "to learn",
+      alsoAccepted: { he: ["ללמוד"], en: [] },
       example: "Învăț limba română.",
       source: "lesson",
       reviewedByTeacher: true,
@@ -162,6 +183,7 @@ export const initialState: AppState = stateSchema.parse({
       romanian: "o întrebare",
       meaning: "a question",
       english: "a question",
+      alsoAccepted: { he: ["שאלה"], en: [] },
       example: "Am o întrebare.",
       source: "self",
       reviewedByTeacher: false,
@@ -174,6 +196,7 @@ export const initialState: AppState = stateSchema.parse({
       romanian: "mâine",
       meaning: "tomorrow",
       english: "tomorrow",
+      alsoAccepted: { he: ["מחר"], en: [] },
       example: "Mâine avem o lecție.",
       source: "lesson",
       reviewedByTeacher: true,
@@ -186,6 +209,7 @@ export const initialState: AppState = stateSchema.parse({
       romanian: "uneori",
       meaning: "sometimes",
       english: "sometimes",
+      alsoAccepted: { he: ["לפעמים"], en: [] },
       example: "",
       source: "self",
       reviewedByTeacher: false,
@@ -198,6 +222,7 @@ export const initialState: AppState = stateSchema.parse({
       romanian: "dimineață",
       meaning: "morning",
       english: "morning",
+      alsoAccepted: { he: ["בוקר"], en: [] },
       example: "",
       source: "lesson",
       reviewedByTeacher: true,
@@ -210,6 +235,7 @@ export const initialState: AppState = stateSchema.parse({
       romanian: "încet",
       meaning: "slowly",
       english: "slowly",
+      alsoAccepted: { he: ["לאט"], en: [] },
       example: "Vorbesc încet.",
       source: "lesson",
       reviewedByTeacher: true,
@@ -222,6 +248,7 @@ export const initialState: AppState = stateSchema.parse({
       romanian: "astăzi",
       meaning: "today",
       english: "today",
+      alsoAccepted: { he: ["היום"], en: [] },
       example: "",
       source: "self",
       reviewedByTeacher: false,
@@ -412,6 +439,7 @@ export function createWord(fields: {
   example: string;
   connection: string;
   section?: string | null;
+  alsoAccepted?: AlsoAccepted;
 }): Word {
   return newWordSchema.parse({
     ...fields,

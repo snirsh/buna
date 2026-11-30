@@ -989,7 +989,12 @@ test("word sections survive saves from older clients, clear on explicit null, an
       .run(JSON.stringify({ ...initial.state, words: [legacyWord] }));
     const loaded = await read();
     assert.deepEqual(loaded.state.words, [
-      { ...legacyWord, english: "", section: null },
+      {
+        ...legacyWord,
+        english: "",
+        section: null,
+        alsoAccepted: { he: [], en: [] },
+      },
     ]);
 
     const family = { ...loaded.state.words[0]!, section: "Family" };
@@ -3633,6 +3638,94 @@ test("written practice is private, checks Hebrew aliases without changing progre
   }
 });
 
+test("typed checks accept Hebrew or English, typos and missing accents, and refuse another word's answer", async () => {
+  const f = await fixture();
+  try {
+    const owner = await f.claim(f.config.ownerEmail, "student");
+    const word = (romanian: string, meaning: string, english: string) =>
+      createWord({ romanian, meaning, english, example: "", connection: "" });
+    const mother = {
+        ...word("mamă", "אמא", "mother"),
+        alsoAccepted: { he: ["אימא"], en: ["mom"] },
+      },
+      house = word("casă", "בית", "house"),
+      horse = word("cal", "סוס", "horse"),
+      daughter = word("fată", "בת", "daughter"),
+      face = word("față", "פנים", "face");
+    const current = await f.app.store.workspace();
+    await f.app.store.save(
+      { ...current.state, words: [mother, house, horse, daughter, face] },
+      current.revision,
+    );
+    const verdict = async (
+      target: typeof house,
+      answer: string,
+      direction: "meaning" | "romanian" = "meaning",
+    ) => {
+      const response = await f.call(
+        "/api/practice/check",
+        "POST",
+        {
+          wordId: target.id,
+          direction,
+          prompt: direction === "meaning" ? target.romanian : target.meaning,
+          answer,
+        },
+        owner,
+      );
+      assert.equal(response.status, 200, answer);
+      return practiceResultSchema.parse(await response.json());
+    };
+    for (const answer of [
+      "אמא",
+      "אִמָּא",
+      "mother",
+      "the Mothre",
+      "mom",
+      "אימא",
+    ])
+      assert.equal((await verdict(mother, answer)).verdict, "correct", answer);
+    assert.equal((await verdict(house, "hous")).slip, "spelling");
+    assert.equal(
+      (await verdict(house, "horse")).verdict,
+      "incorrect",
+      "another word's answer is not a typo",
+    );
+    assert.deepEqual(await verdict(daughter, "fata", "romanian"), {
+      verdict: "correct",
+      slip: "accents",
+      expected: "fată",
+      match: "fată",
+    });
+    assert.equal(
+      (await verdict(daughter, "față", "romanian")).verdict,
+      "incorrect",
+      "another word's spelling is not a missing accent",
+    );
+    assert.deepEqual(await verdict(house, "csaă", "romanian"), {
+      verdict: "correct",
+      slip: "spelling",
+      expected: "casă",
+      match: "casă",
+    });
+    const saved = await f.app.store.workspace();
+    await f.app.store.save(
+      {
+        ...saved.state,
+        words: saved.state.words.filter((other) => other.id !== horse.id),
+      },
+      saved.revision,
+    );
+    assert.equal(
+      (await verdict(house, "horse")).verdict,
+      "correct",
+      "the other words are read again after a save",
+    );
+  } finally {
+    await f.close();
+  }
+});
+
 test("sentence checks grade the blank with the Romanian matcher, and refuse stale prompts", async () => {
   const f = await fixture();
   try {
@@ -3696,7 +3789,7 @@ test("sentence checks grade the blank with the Romanian matcher, and refuse stal
       match: null,
     });
     assert.deepEqual(await result(mother, "mama"), {
-      verdict: "close",
+      verdict: "correct",
       slip: "accents",
       expected: blank,
       match: "mamă",
@@ -3705,7 +3798,7 @@ test("sentence checks grade the blank with the Romanian matcher, and refuse stal
     const eaten = prompt(eat).blank;
     assert.equal(eaten, "mănânc");
     assert.deepEqual(await result(eat, "mănânk"), {
-      verdict: "close",
+      verdict: "correct",
       slip: "spelling",
       expected: "mănânc",
       match: "mănânc",
@@ -4524,6 +4617,7 @@ test("words export is read-only, owner-or-token only, and allow-lists word field
         stage: "new",
         due: word.due,
         successes: 0,
+        alsoAccepted: { he: [], en: [] },
         acceptedAnswers: ["thanks"],
       },
       {
@@ -4538,6 +4632,7 @@ test("words export is read-only, owner-or-token only, and allow-lists word field
         stage: "new",
         due: legacy.due,
         successes: 0,
+        alsoAccepted: { he: [], en: [] },
         acceptedAnswers: [],
       },
     ]);

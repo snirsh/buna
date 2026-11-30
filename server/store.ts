@@ -6,7 +6,8 @@ import {
   timingSafeEqual,
 } from "node:crypto";
 import { z } from "zod";
-import { stateSchema, type AppState } from "../src/model.ts";
+import { stateSchema, type AppState, type Rating } from "../src/model.ts";
+import type { PracticeMode } from "../src/practice-input.ts";
 import { sentenceFileSchema, type SentenceEntry } from "../src/sentences.ts";
 import {
   diffById,
@@ -54,6 +55,36 @@ const workspaceSchema = z.object({
   body: z.string(),
   revision: z.coerce.number(),
 });
+export const studyAttemptSchema = z.object({
+  id: z.uuid(),
+  wordId: z.string().min(1).max(200),
+  exerciseType: z.enum(["type", "flip", "sentence"] satisfies PracticeMode[]),
+  correct: z.boolean(),
+  rating: z.enum(["easy", "difficult", "forgot"] satisfies Rating[]),
+  slip: z.enum(["none", "accent", "typo"]),
+  lessonKey: z.string().min(1).max(200).optional(),
+});
+export type StudyAttempt = z.infer<typeof studyAttemptSchema>;
+export const studyDaySchema = z.object({
+  date: z.iso.date(),
+  xp: z.number().int().min(0),
+  wordsDone: z.number().int().min(0),
+  goalMinutes: z.number().int().min(1).max(1440).optional(),
+});
+export type StudyDay = z.infer<typeof studyDaySchema>;
+/** What a study write did. A teacher's call writes nothing. */
+export type StudyWrite = {
+  status: "recorded" | "duplicate" | "teacher-skipped";
+};
+const storedAttemptSchema = studyAttemptSchema
+  .extend({
+    ts: z.coerce.number(),
+    correct: z.union([z.literal(0), z.literal(1)]).transform((x) => x === 1),
+    lessonKey: z.string().nullable(),
+  })
+  .transform(({ lessonKey, ...attempt }) =>
+    lessonKey === null ? attempt : { ...attempt, lessonKey },
+  );
 export class Store {
   db: Database;
   private constructor(db: Database) {
@@ -89,6 +120,8 @@ export class Store {
       CREATE TABLE IF NOT EXISTS password_resets(hash TEXT PRIMARY KEY,email TEXT NOT NULL REFERENCES users(email) ON DELETE CASCADE,expires BIGINT NOT NULL);
       CREATE UNIQUE INDEX IF NOT EXISTS one_reset_per_email ON password_resets(email);
       CREATE TABLE IF NOT EXISTS practice_sentences(key TEXT NOT NULL,ro TEXT NOT NULL,en TEXT NOT NULL,also TEXT NOT NULL DEFAULT '[]',meaning TEXT,position INTEGER NOT NULL,PRIMARY KEY(key,ro));
+      CREATE TABLE IF NOT EXISTS study_events(id TEXT PRIMARY KEY,user_email TEXT NOT NULL REFERENCES users(email),word_id TEXT,ts BIGINT NOT NULL,exercise_type TEXT,correct INTEGER,rating TEXT,slip TEXT,lesson_key TEXT,reset_at BIGINT,CHECK((reset_at IS NULL AND word_id IS NOT NULL AND exercise_type IS NOT NULL AND correct IS NOT NULL AND rating IS NOT NULL AND slip IS NOT NULL) OR (reset_at IS NOT NULL AND word_id IS NULL AND exercise_type IS NULL AND correct IS NULL AND rating IS NULL AND slip IS NULL)));
+      CREATE TABLE IF NOT EXISTS study_days(user_email TEXT NOT NULL REFERENCES users(email),date TEXT NOT NULL,xp INTEGER NOT NULL DEFAULT 0,goal_minutes INTEGER NOT NULL DEFAULT 30,words_done INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(user_email,date));
     `);
         await db.exec(`
       CREATE TABLE IF NOT EXISTS writing_prompts(id TEXT PRIMARY KEY,task TEXT NOT NULL,sphere TEXT NOT NULL,register TEXT NOT NULL,prompt TEXT NOT NULL,support_points TEXT NOT NULL,min_words INTEGER NOT NULL,max_words INTEGER NOT NULL,source TEXT NOT NULL,teacher_checked BOOLEAN NOT NULL);
@@ -477,6 +510,66 @@ export class Store {
         phraseIdentity,
       ),
     };
+  }
+  /** Appends a student's attempt. A retry with the same id writes nothing. */
+  async recordStudyAttempt(
+    actor: Actor,
+    attempt: StudyAttempt,
+    now = Date.now(),
+  ): Promise<StudyWrite> {
+    if (actor.role !== "student") return { status: "teacher-skipped" };
+    const written = await this.db
+      .prepare(
+        "INSERT INTO study_events(id,user_email,word_id,ts,exercise_type,correct,rating,slip,lesson_key) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING",
+      )
+      .run(
+        attempt.id,
+        actor.email,
+        attempt.wordId,
+        now,
+        attempt.exerciseType,
+        attempt.correct ? 1 : 0,
+        attempt.rating,
+        attempt.slip,
+        attempt.lessonKey ?? null,
+      );
+    return { status: written.changes === 1 ? "recorded" : "duplicate" };
+  }
+  /** Appends a reset marker that hides every earlier attempt. Deletes nothing. */
+  async resetStudyProgress(
+    actor: Actor,
+    id: string,
+    now = Date.now(),
+  ): Promise<StudyWrite> {
+    if (actor.role !== "student") return { status: "teacher-skipped" };
+    const written = await this.db.query(
+      "INSERT INTO study_events(id,user_email,ts,reset_at) VALUES($1,$2,$3,$3) ON CONFLICT(id) DO NOTHING",
+      [id, actor.email, now],
+    );
+    return { status: written.changes === 1 ? "recorded" : "duplicate" };
+  }
+  /** The email's attempts after its latest reset, oldest first. */
+  async studyAttempts(
+    email: string,
+  ): Promise<(StudyAttempt & { ts: number })[]> {
+    const { rows } = await this.db.query(
+      `SELECT id,word_id AS "wordId",ts,exercise_type AS "exerciseType",correct,rating,slip,lesson_key AS "lessonKey"
+      FROM study_events e WHERE user_email=$1 AND reset_at IS NULL
+      AND NOT EXISTS (SELECT 1 FROM study_events r WHERE r.user_email=$1 AND r.reset_at>=e.ts)
+      ORDER BY ts,id`,
+      [email],
+    );
+    return z.array(storedAttemptSchema).parse(rows);
+  }
+  /** Replaces the day's totals, keeping the stored goal when none is given. */
+  async upsertStudyDay(actor: Actor, day: StudyDay): Promise<StudyWrite> {
+    if (actor.role !== "student") return { status: "teacher-skipped" };
+    await this.db.query(
+      `INSERT INTO study_days(user_email,date,xp,words_done,goal_minutes) VALUES($1,$2,$3,$4,COALESCE($5,30))
+      ON CONFLICT(user_email,date) DO UPDATE SET xp=excluded.xp,words_done=excluded.words_done,goal_minutes=COALESCE($5,study_days.goal_minutes)`,
+      [actor.email, day.date, day.xp, day.wordsDone, day.goalMinutes ?? null],
+    );
+    return { status: "recorded" };
   }
   async close() {
     await this.db.close();

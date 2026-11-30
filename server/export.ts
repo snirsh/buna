@@ -1,6 +1,6 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import type { AppState } from "../src/model.ts";
-import { practiceAliasesSchema } from "../src/practice.ts";
+import { aliasAnswers, practiceAliasesSchema } from "../src/practice.ts";
 
 // Allow-list: only these word fields ever leave the server through the export.
 // New fields added to the word schema stay private until listed here.
@@ -16,6 +16,7 @@ const exportedWordFields = [
   "stage",
   "due",
   "successes",
+  "alsoAccepted",
 ] as const;
 
 // `savedAliases` is the raw practice-accepted-answers value. Entries apply only
@@ -32,16 +33,10 @@ export function exportWords(
   } catch {
     aliases = {};
   }
-  const words = state.words.map((word) => {
-    const entry = aliases[word.id];
-    return {
-      ...Object.fromEntries(exportedWordFields.map((key) => [key, word[key]])),
-      acceptedAnswers:
-        entry?.romanian === word.romanian && entry.meaning === word.meaning
-          ? [...entry.answers]
-          : [],
-    };
-  });
+  const words = state.words.map((word) => ({
+    ...Object.fromEntries(exportedWordFields.map((key) => [key, word[key]])),
+    acceptedAnswers: aliasAnswers(word, aliases),
+  }));
   return { revision, count: words.length, words };
 }
 

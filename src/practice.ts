@@ -1,5 +1,11 @@
 import { z } from "zod";
-import { todayInIsrael, type Rating, type Word } from "./model.ts";
+import { englishGlossProblem } from "./english.ts";
+import {
+  hebrewLetter,
+  todayInIsrael,
+  type Rating,
+  type Word,
+} from "./model.ts";
 
 export const practiceResultSchema = z.object({
   verdict: z.enum(["correct", "close", "incorrect"]),
@@ -18,52 +24,161 @@ export const practiceAliasesSchema = z.record(
   }),
 );
 
-export { normalize as normalizeAnswer };
+export type PracticeAliases = z.infer<typeof practiceAliasesSchema>;
 
-function normalize(value: string) {
-  return value
-    .normalize("NFC")
-    .toLocaleLowerCase("ro")
-    .replaceAll("ş", "ș")
-    .replaceAll("ţ", "ț")
-    .replace(/[\u0591-\u05c7]/gu, "")
-    .replace(/[’‘]/gu, "'")
-    .replace(/\bi'm\b/gu, "i am")
-    .replace(/\byou're\b/gu, "you are")
-    .replace(/\bwe're\b/gu, "we are")
-    .replace(/\bthey're\b/gu, "they are")
-    .replace(/\bhe's\b/gu, "he is")
-    .replace(/\bshe's\b/gu, "she is")
-    .replace(/[.,!?;:…"״]/gu, " ")
-    .replace(/\s+/gu, " ")
-    .trim()
-    .replace(/^(?:it is |it's )?(?:a |an |the )/u, "")
-    .replace(/^to /u, "");
+export type Miss = { text: string; result: PracticeResult };
+export type Done = {
+  kind: "done";
+  text: string;
+  miss: Miss | null;
+  result: PracticeResult | null;
+  overridden: boolean;
+};
+
+export function isCorrect(done: Done) {
+  return done.overridden || done.result?.verdict === "correct";
 }
 
+export function ratingFor(done: Done, hintUsed: boolean): Rating {
+  if (done.overridden) return hintUsed ? "difficult" : "easy";
+  if (done.result?.verdict === "correct")
+    return hintUsed || done.miss || done.result.slip ? "difficult" : "easy";
+  if (done.result?.verdict === "close") return "difficult";
+  return "forgot";
+}
+
+export { normalize as normalizeAnswer, fold as foldAnswer };
+
+const hebrewFinals: Record<string, string> = {
+  ך: "כ",
+  ם: "מ",
+  ן: "נ",
+  ף: "פ",
+  ץ: "צ",
+};
+
+/** The answer as shown back: case, punctuation and filler words ignored. */
+function normalize(value: string) {
+  return (
+    value
+      .normalize("NFC")
+      .toLowerCase()
+      .replaceAll("ş", "ș")
+      .replaceAll("ţ", "ț")
+      // Maqaf and the verse marks join or end words; the rest are niqqud.
+      .replace(/[־׀׃׆]/gu, " ")
+      .replace(/[֑-ׇ]/gu, "")
+      .replace(/[’‘`´]/gu, "'")
+      .replace(/\bi'm\b/gu, "i am")
+      .replace(/\byou're\b/gu, "you are")
+      .replace(/\bwe're\b/gu, "we are")
+      .replace(/\bthey're\b/gu, "they are")
+      .replace(/\bhe's\b/gu, "he is")
+      .replace(/\bshe's\b/gu, "she is")
+      .replace(/(?<=[א-ת])"(?=[א-ת])/gu, "")
+      .replace(/['׳״]/gu, "")
+      .replace(/(\d),(?=\d)/gu, "$1.")
+      .replace(/(?<!\d)\.|\.(?!\d)/gu, " ")
+      .replace(/(?<!\p{L})[-‐‑]|[-‐‑](?!\p{L})/gu, " ")
+      .replace(/[,!?;:…"“”„«»()[\]/\\‒–—―]/gu, " ")
+      .replace(/\s+/gu, " ")
+      .trim()
+      .replace(/^(?:it is )?(?:a |an |the )/u, "")
+      .replace(/^to /u, "")
+  );
+}
+
+const hasMarks = (text: string) => /\p{M}/u.test(text.normalize("NFD"));
+
+/**
+ * The comparison key of a normalized answer: Romanian accents optional,
+ * Hebrew final letters as their plain form and a leading ה article optional.
+ */
+function fold(normalized: string) {
+  return normalized
+    .replace(/[-‐‑]/gu, " ")
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .normalize("NFC")
+    .replace(/[ךםןףץ]/gu, (letter) => hebrewFinals[letter] ?? letter)
+    .replace(/^ה(?=[א-ת]{2})/u, "");
+}
+
+const pronoun = /^(?:i|he|she|it|we|you|they|el|ea|ei|ele)$/iu;
+const pronounPhrase = /^(?:i|he|she|it|we|you|they|el|ea|ei|ele)\s+(.+)$/iu;
+
+/** Splits on `separators` outside parentheses and never inside a number. */
+function splitTopLevel(text: string, separators: string) {
+  if (!Array.from(separators).some((separator) => text.includes(separator)))
+    return [text.trim()].filter(Boolean);
+  const letters = Array.from(text);
+  const parts: string[] = [];
+  let depth = 0,
+    current = "";
+  letters.forEach((letter, index) => {
+    if (letter === "(") depth++;
+    if (letter === ")") depth = Math.max(0, depth - 1);
+    const decimal =
+      letter === "," &&
+      /\d/u.test(letters[index - 1] ?? "") &&
+      /\d/u.test(letters[index + 1] ?? "");
+    if (depth === 0 && separators.includes(letter) && !decimal) {
+      parts.push(current);
+      current = "";
+    } else current += letter;
+  });
+  return [...parts, current].map((part) => part.trim()).filter(Boolean);
+}
+
+/**
+ * "he / she has" shares the final verb, so the bare pronoun becomes "he has";
+ * a bare pronoun is never an answer of its own next to such a phrase.
+ * "sister / sisters" and "el / ea" have no shared phrase and stay as written.
+ */
+function sharePhrase(options: string[]) {
+  if (options.length < 2) return options;
+  const shared = options
+    .map((option) => pronounPhrase.exec(option)?.[1])
+    .filter(Boolean)
+    .at(-1);
+  return options.map((option) =>
+    shared && pronoun.test(option) ? `${option} ${shared}` : option,
+  );
+}
+
+/**
+ * Whether a split-off alternative can stand alone: a number, or at least two
+ * letters. A stray letter ("a", "ה") left by a split is never an answer.
+ */
+const standsAlone = (text: string) =>
+  /\p{N}/u.test(text) || Array.from(text.replace(/\P{L}/gu, "")).length >= 2;
+
+/** Every spelling an entry accepts, normalized, whole entry first. */
 function alternatives(expected: string) {
-  const values = [expected, expected.replace(/\([^)]*\)/gu, "")];
-  return values
-    .flatMap((value) =>
-      value.split(/[;\n]/u).flatMap((part) => {
-        const options = part.split("/").map((option) => option.trim());
-        // "he / she has" shares the final verb, unlike "sister / sisters".
-        const last = options.at(-1) ?? "";
-        const shared =
-          /^(?:i|he|she|it|we|you|they|el|ea|ei|ele)\s+(.+)$/iu.exec(last)?.[1];
-        return [
-          part,
-          ...options.map((option) =>
-            shared &&
-            /^(?:i|he|she|it|we|you|they|el|ea|ei|ele)$/iu.test(option)
-              ? `${option} ${shared}`
-              : option,
-          ),
-        ];
-      }),
-    )
-    .map(normalize)
-    .filter(Boolean);
+  const whole = expected.includes("(")
+    ? [expected, expected.replace(/\([^)]*\)/gu, " ")]
+    : [expected];
+  const parts = whole.flatMap((value) =>
+    sharePhrase(splitTopLevel(value, ";\n,")).flatMap((part) => [
+      part,
+      ...sharePhrase(splitTopLevel(part, "/")),
+    ]),
+  );
+  const [first, ...rest] = whole.map(normalize);
+  return [
+    ...new Set([
+      first ?? "",
+      ...[...rest, ...parts.map(normalize)].filter(standsAlone),
+    ]),
+  ].filter(Boolean);
+}
+
+/**
+ * The comparison keys of every alternative the answers accept, the same
+ * expansion the matcher uses: "mother / mom" yields keys for both.
+ */
+export function answerKeys(answers: readonly string[]) {
+  return new Set(answers.flatMap(alternatives).map(fold));
 }
 
 // Short words and function words differ by one letter from other real words.
@@ -116,27 +231,81 @@ function distance(answer: string, target: string) {
   return editTable(a, b)[a.length]![b.length]!;
 }
 
+/** Typos allowed in one word: none up to 3 letters, 1 up to 6, then 2. */
 function allowedEdits(target: string) {
   const length = Array.from(target).length;
-  if (exactWords.has(target)) return 0;
-  return length >= 9 ? 2 : length >= 4 ? 1 : 0;
+  if (exactWords.has(target) || /\d/u.test(target)) return 0;
+  return length >= 7 ? 2 : length >= 4 ? 1 : 0;
 }
 
-function withinTolerance(answer: string, target: string) {
+/** The edits from a folded answer to a folded target, or null past the limit. */
+function typoDistance(answer: string, target: string) {
   const answerWords = answer.split(" "),
     targetWords = target.split(" ");
-  if (answerWords.length !== targetWords.length) return false;
-  return targetWords.every((word, index) => {
+  if (answerWords.length !== targetWords.length) return null;
+  let total = 0;
+  for (const [index, word] of targetWords.entries()) {
     const typed = answerWords[index] ?? "";
-    if (typed === word) return true;
-    if (typed === `${word}s` || word === `${typed}s`) return false;
-    const allowed = allowedEdits(word);
-    return allowed > 0 && distance(typed, word) <= allowed;
-  });
+    if (typed === word) continue;
+    if (typed === `${word}s` || word === `${typed}s`) return null;
+    const edits = distance(typed, word);
+    if (edits > allowedEdits(word)) return null;
+    total += edits;
+  }
+  return total;
 }
 
-const withoutAccents = (text: string) =>
-  text.normalize("NFD").replace(/\p{M}/gu, "").normalize("NFC");
+/** Other words' answers in one direction, for telling a typo from a word. */
+export type AnswerIndex = {
+  display: ReadonlyMap<string, ReadonlySet<string>>;
+  folded: ReadonlyMap<string, ReadonlySet<string>>;
+  candidates: readonly { wordId: string; folded: string; length: number }[];
+};
+
+export function buildAnswerIndex(
+  entries: readonly { wordId: string; answers: readonly string[] }[],
+): AnswerIndex {
+  const display = new Map<string, Set<string>>(),
+    folded = new Map<string, Set<string>>(),
+    candidates: AnswerIndex["candidates"][number][] = [];
+  const add = (map: Map<string, Set<string>>, key: string, id: string) => {
+    const ids = map.get(key) ?? new Set();
+    map.set(key, ids.add(id));
+  };
+  for (const { wordId, answers } of entries)
+    for (const choice of new Set(answers.flatMap(alternatives))) {
+      const key = fold(choice);
+      add(display, choice, wordId);
+      if (!folded.has(key) || !folded.get(key)!.has(wordId))
+        candidates.push({
+          wordId,
+          folded: key,
+          length: Array.from(key).length,
+        });
+      add(folded, key, wordId);
+    }
+  return { display, folded, candidates };
+}
+
+const otherWord = (
+  map: ReadonlyMap<string, ReadonlySet<string>>,
+  key: string,
+  wordId: string,
+) => [...(map.get(key) ?? [])].some((id) => id !== wordId);
+
+function nearerOtherWord(
+  { index, wordId }: { index: AnswerIndex; wordId: string },
+  key: string,
+  edits: number,
+) {
+  const length = Array.from(key).length;
+  return index.candidates.some(
+    (candidate) =>
+      candidate.wordId !== wordId &&
+      Math.abs(candidate.length - length) < edits &&
+      distance(key, candidate.folded) < edits,
+  );
+}
 
 export function markDifferences(
   answer: string,
@@ -186,41 +355,83 @@ export function markDifferences(
   return segments;
 }
 
+/**
+ * The one lenient matcher of every typed answer, Romanian, Hebrew or
+ * English. An answer that differs only in accents is correct with the
+ * `accents` slip, a small typo is correct with `spelling`, and `match` names
+ * the saved spelling. With `others`, an answer that is another word's answer
+ * (or nearer to one than to this word) is incorrect, not a typo.
+ */
 export function checkPracticeAnswer({
   answer,
   expected,
   accepted = [],
-  romanian = false,
+  others,
 }: {
   answer: string;
   expected: string;
-  accepted?: string[];
-  romanian?: boolean;
+  accepted?: readonly string[];
+  others?: { index: AnswerIndex; wordId: string };
 }): PracticeResult {
   const value = normalize(answer);
-  const choices = [
-    ...alternatives(expected),
-    ...accepted.flatMap(alternatives),
-  ];
   const result = (
     verdict: PracticeResult["verdict"],
     slip: PracticeResult["slip"] = null,
     match: string | null = null,
   ): PracticeResult => ({ verdict, slip, expected, match });
   if (!value) return result("incorrect");
+  const choices = [...new Set([expected, ...accepted].flatMap(alternatives))];
   if (choices.includes(value)) return result("correct");
-  if (romanian) {
-    const bare = withoutAccents(value);
-    const accents = choices.find((choice) => withoutAccents(choice) === bare);
-    if (accents) return result("close", "accents", accents);
-    const spelling = choices.find((choice) =>
-      withinTolerance(bare, withoutAccents(choice)),
-    );
-    if (spelling) return result("close", "spelling", spelling);
+  if (others && otherWord(others.index.display, value, others.wordId))
     return result("incorrect");
+  const key = fold(value);
+  const same = choices.find((choice) => fold(choice) === key);
+  if (same)
+    return hasMarks(value) || hasMarks(same)
+      ? result("correct", "accents", same)
+      : result("correct");
+  if (others && otherWord(others.index.folded, key, others.wordId))
+    return result("incorrect");
+  let nearest: { choice: string; edits: number } | null = null;
+  for (const choice of choices) {
+    const edits = typoDistance(key, fold(choice));
+    if (edits !== null && (!nearest || edits < nearest.edits))
+      nearest = { choice, edits };
   }
-  const typo = choices.find((choice) => withinTolerance(value, choice));
-  return typo ? result("correct", "spelling", typo) : result("incorrect");
+  if (!nearest || (others && nearerOtherWord(others, key, nearest.edits)))
+    return result("incorrect");
+  return result("correct", "spelling", nearest.choice);
+}
+
+/** The private alias entry of a word, while it still matches its text. */
+export function aliasAnswers(
+  word: Pick<Word, "id" | "romanian" | "meaning">,
+  aliases: PracticeAliases,
+): string[] {
+  const entry = aliases[word.id];
+  return entry?.romanian === word.romanian && entry.meaning === word.meaning
+    ? [...entry.answers]
+    : [];
+}
+
+/** Every answer Type meaning accepts for a word, in Hebrew or English. */
+export function meaningAnswers(word: Word, aliases: PracticeAliases) {
+  return [
+    word.meaning,
+    word.english,
+    ...aliasAnswers(word, aliases),
+    ...word.alsoAccepted.he,
+    ...word.alsoAccepted.en,
+  ].filter((answer) => answer.trim());
+}
+
+/** Whether Type meaning accepts some Hebrew and some English answer. */
+export function answerLanguages(word: Word, aliases: PracticeAliases) {
+  const answers = meaningAnswers(word, aliases);
+  return {
+    he: answers.some((answer) => hebrewLetter.test(answer)),
+    en: answers.some((answer) => englishGlossProblem(answer) === null),
+  };
 }
 
 export function buildPracticeQueue({

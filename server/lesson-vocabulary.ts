@@ -177,9 +177,7 @@ export type SectionAssignmentInput = z.infer<typeof sectionAssignmentInput>;
 
 /** The parts of `lesson-vocabulary-source:<documentId>` this reads. */
 export const vocabularyLedger = z.object({
-  meetings: z.array(
-    z.object({ tabId: z.string().min(1), date: z.iso.date() }),
-  ),
+  meetings: z.array(z.object({ tabId: z.string().min(1), date: z.iso.date() })),
   sources: z.array(
     z.object({ wordId: z.string().min(1), tabId: z.string().min(1) }),
   ),

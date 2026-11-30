@@ -15,15 +15,16 @@ import { ApiError, type Actor } from "./store.ts";
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-const preservedWordFields = ["section", "english"] as const;
+const preservedWordFields = ["section", "english", "alsoAccepted"] as const;
 
 /**
  * A browser still running an older bundle drops word keys it does not know,
  * and its next save would clear them on every word. For each incoming word
  * with no own key for one of these fields, keep the stored value. An explicit
- * value from a current client (`null`, `""` or text) is respected. A stored
- * English meaning belongs to the stored text, so a re-worded word loses it
- * and the gloss gate asks for a new one.
+ * value from a current client (`null`, `""`, text or a list) is respected. A
+ * stored English meaning belongs to the stored text, so a re-worded word loses
+ * it and the gloss gate asks for a new one. The other accepted answers are
+ * synonyms of the meaning and stay with the word through a re-wording.
  */
 export function preserveStoredWordFields(
   rawWords: unknown,

@@ -242,8 +242,8 @@ try {
   await input().fill("brohter");
   await input().press("Enter");
   await heading("Correct");
-  await text("Small typo, counted.");
-  await text("Remembered. Your next review will be later.");
+  await text("Accepted. Exact spelling:");
+  await text("Correct with a typo. Review again tomorrow.");
   await next();
 
   await heading("fată");
@@ -259,11 +259,10 @@ try {
       .count(),
     0,
   );
-  await input().fill("fata");
+  await input().fill("fiu");
   await input().press("Enter");
-  await text("Almost. Check the accents.");
-  assert.equal(await input().inputValue(), "fata");
-  await input().press("Backspace");
+  await text("Not quite. Give it one more try.");
+  await input().fill("fat");
   await page.getByRole("button", { name: "Insert ă", exact: true }).click();
   assert.equal(await input().inputValue(), "fată");
   assert.equal(
@@ -284,12 +283,13 @@ try {
   await text("Not quite. Give it one more try.");
   await input().fill("tata");
   await input().press("Enter");
-  await heading("Almost. Check the accents.");
+  await heading("Correct on the second try");
+  await text("Accepted. Exact spelling:");
   assert.equal(
     await page.locator(".slip-compare mark").first().textContent(),
     "ă",
   );
-  await capture("almost");
+  await capture("accepted-accents");
   await next();
 
   await page
@@ -342,10 +342,10 @@ try {
   await text("1 word brought back");
   await page
     .getByLabel("Round rewards")
-    .getByText("45 XP", { exact: true })
+    .getByText("40 XP", { exact: true })
     .waitFor();
   await text(
-    "You practiced 7 words. 3 remembered, 3 return tomorrow and 1 comes back later today.",
+    "You practiced 7 words. 2 remembered, 4 return tomorrow and 1 comes back later today.",
   );
   await page.getByText("Shared space · Saved", { exact: true }).waitFor();
   await capture("summary");
@@ -353,7 +353,7 @@ try {
   assert.equal(after.state.reviewCount, before.state.reviewCount + 9);
   assert.deepEqual(
     after.state.words.slice(0, 7).map((word) => word.successes),
-    [1, 1, 0, 1, 0, 0, 0],
+    [1, 1, 0, 0, 0, 0, 0],
   );
   // The preview's Unsorted words are not due and stay untouched.
   assert.deepEqual(after.state.words.slice(7), before.state.words.slice(7));
@@ -386,7 +386,7 @@ try {
   assert.equal(await page.evaluate(() => window.__speechTest.current), null);
   axe.report();
   console.log(
-    "Verified forgiving written practice: Hebrew, failed check retry without lost text, one more try before reveal, counted English typos, Romanian accent buttons and accent feedback, double Enter guard, override, hint scheduling, one loop-back pass for missed words, the session summary and persistence. Verified session XP, recovery rewards, stable retry progress, and Romanian speech availability, delayed voices, language, normal/slow playback, stop, errors, examples and reverse-mode concealment with a deterministic speech adapter. Actual audible synthesis was not tested. Captured desktop and phone. No external requests allowed.",
+    "Verified forgiving written practice: Hebrew, failed check retry without lost text, one more try before reveal, counted typos with the exact spelling, Romanian accent buttons, missing accents accepted with the exact spelling, double Enter guard, override, hint scheduling, one loop-back pass for missed words, the session summary and persistence. Verified session XP, recovery rewards, stable retry progress, and Romanian speech availability, delayed voices, language, normal/slow playback, stop, errors, examples and reverse-mode concealment with a deterministic speech adapter. Actual audible synthesis was not tested. Captured desktop and phone. No external requests allowed.",
   );
 } finally {
   await browser.close();

@@ -1,36 +1,24 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowRight, Check } from "lucide-react";
-import { markDifferences, type PracticeResult } from "./practice";
+import { hebrewText } from "./hebrew";
+import {
+  isCorrect,
+  markDifferences,
+  ratingFor,
+  type Done,
+  type Miss,
+  type PracticeResult,
+} from "./practice";
 import type { Rating } from "./model";
 import type { PracticeMode } from "./practice-input";
 import { usePracticeKeys } from "./practice-gestures";
 
-type Miss = { text: string; result: PracticeResult };
-export type Done = {
-  kind: "done";
-  text: string;
-  miss: Miss | null;
-  result: PracticeResult | null;
-  overridden: boolean;
-};
 type Attempt =
   | { kind: "answering"; text: string; miss: Miss | null; error: string }
   | { kind: "checking"; text: string; miss: Miss | null }
   | Done;
 
 const accentLetters = ["ă", "â", "î", "ș", "ț"];
-
-export function isCorrect(done: Done) {
-  return done.overridden || done.result?.verdict === "correct";
-}
-
-function ratingFor(done: Done, hintUsed: boolean): Rating {
-  if (done.overridden) return hintUsed ? "difficult" : "easy";
-  if (done.result?.verdict === "correct")
-    return hintUsed || done.miss ? "difficult" : "easy";
-  if (done.result?.verdict === "close") return "difficult";
-  return "forgot";
-}
 
 const almostHeadings = {
   accents: "Almost. Check the accents.",
@@ -63,6 +51,10 @@ function nextStep(
       return "Correct with a hint. Review again tomorrow.";
     if (isCorrect(done) && done.miss)
       return "Second try counts. Review again tomorrow.";
+    if (done.result?.verdict === "correct" && done.result.slip === "accents")
+      return "Correct apart from the accents. Review again tomorrow.";
+    if (done.result?.verdict === "correct" && done.result.slip === "spelling")
+      return "Correct with a typo. Review again tomorrow.";
     return "A little more practice. Review again tomorrow.";
   }
   return again
@@ -209,12 +201,15 @@ export type WrittenAttempt = ReturnType<typeof useWrittenAttempt>;
 export function AnswerForm({
   written: { attempt, input, miss, unchanged, edit, check, insert, giveUp },
   label,
+  hint,
   romanian,
   autoFocus,
   describedBy,
 }: {
   written: WrittenAttempt;
   label: string;
+  /** A short line under the label, read with the field. */
+  hint?: ReactNode;
   /** The answer is Romanian: `lang="ro"` and the accent keys. */
   romanian: boolean;
   autoFocus: boolean;
@@ -222,8 +217,9 @@ export function AnswerForm({
   describedBy?: string;
 }) {
   const description =
-    [describedBy, miss && "practice-retry"].filter(Boolean).join(" ") ||
-    undefined;
+    [describedBy, hint && "practice-answer-hint", miss && "practice-retry"]
+      .filter(Boolean)
+      .join(" ") || undefined;
   return (
     <form
       className={`written-answer${miss ? " written-answer-miss" : ""}`}
@@ -233,6 +229,11 @@ export function AnswerForm({
       }}
     >
       <label htmlFor="practice-answer">{label}</label>
+      {hint && (
+        <p id="practice-answer-hint" className="answer-hint">
+          {hint}
+        </p>
+      )}
       <input
         id="practice-answer"
         ref={input}
@@ -330,13 +331,29 @@ export function Verdict({ done, romanian }: { done: Done; romanian: boolean }) {
         </p>
       )}
       {slip && (
-        <p className="slip-compare" lang={romanian ? "ro" : undefined}>
-          <span dir="auto">{done.text.trim()}</span>
-          <ArrowRight size={15} aria-hidden="true" />
-          <span className="sr-only">
-            {slip.slip === "form" ? "the form that fits" : "saved spelling"}
-          </span>
-          <span dir="auto">
+        <p
+          className={`slip-compare${correct ? " slip-accepted" : ""}`}
+          lang={romanian ? "ro" : undefined}
+        >
+          {correct ? (
+            <>
+              <span className="slip-note">Accepted. Exact spelling:</span>{" "}
+            </>
+          ) : (
+            <>
+              <span dir="auto">{done.text.trim()}</span>
+              <ArrowRight size={15} aria-hidden="true" />
+              <span className="sr-only">
+                {slip.slip === "form" ? "the form that fits" : "saved spelling"}
+              </span>
+            </>
+          )}
+          <span
+            dir="auto"
+            lang={
+              !romanian && hebrewText.test(slip.match ?? "") ? "he" : undefined
+            }
+          >
             {markDifferences(done.text, slip.match ?? "").map((part, index) =>
               part.changed ? (
                 <mark key={index}>{part.text}</mark>
@@ -345,8 +362,14 @@ export function Verdict({ done, romanian }: { done: Done; romanian: boolean }) {
               ),
             )}
           </span>
-          {!romanian && correct && (
-            <span className="slip-note">Small typo, counted.</span>
+          {correct && (
+            <span className="sr-only">
+              . Different letters:{" "}
+              {markDifferences(done.text, slip.match ?? "")
+                .filter((part) => part.changed)
+                .map((part) => part.text)
+                .join(", ")}
+            </span>
           )}
         </p>
       )}

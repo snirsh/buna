@@ -8,7 +8,12 @@ import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { z } from "zod";
 import { stateSchema, durationSchema, type AppState } from "../src/model.ts";
-import { Store, ApiError, type Actor } from "./store.ts";
+import {
+  Store,
+  ApiError,
+  studyAttemptSchema,
+  type Actor,
+} from "./store.ts";
 import {
   Calendar,
   incomingWarningSchema,
@@ -26,7 +31,13 @@ import {
 } from "./policy.ts";
 import { blankScores, submissionMatchesPrompt } from "../src/writing.ts";
 import { bearerMatches, exportWords } from "./export.ts";
-import { checkPracticeAnswer, practiceAliasesSchema } from "../src/practice.ts";
+import {
+  buildAnswerIndex,
+  checkPracticeAnswer,
+  meaningAnswers,
+  practiceAliasesSchema,
+  type AnswerIndex,
+} from "../src/practice.ts";
 import { checkSentenceAnswer, sentencesFor } from "../src/sentences.ts";
 import { sentenceLoader } from "./sentences.ts";
 export type Config = CalendarConfig & {
@@ -129,6 +140,10 @@ const bookingSchema = z.object({
   requestId: z.uuid(),
   acknowledgedWarnings: z.array(incomingWarningSchema).default([]),
 });
+const studyEventSchema = z.discriminatedUnion("kind", [
+  studyAttemptSchema.extend({ kind: z.literal("attempt") }),
+  z.object({ kind: z.literal("reset"), id: z.uuid() }),
+]);
 async function body(request: IncomingMessage): Promise<unknown> {
   if (!request.headers["content-type"]?.startsWith("application/json"))
     throw new ApiError(415, "Send JSON.");
@@ -280,6 +295,20 @@ async function requireWritingPrompts(
 export async function createApplication(config: Config) {
   const store = await Store.open(config.databasePath, config.databaseUrl);
   const sentences = sentenceLoader(store);
+  // Every word's answers in one direction, rebuilt when the workspace or the
+  // private aliases change, so a check compares against them cheaply.
+  const answerIndexes = new Map<string, { key: string; index: AnswerIndex }>();
+  function answerIndex(
+    direction: "meaning" | "romanian",
+    key: string,
+    build: () => { wordId: string; answers: string[] }[],
+  ) {
+    const cached = answerIndexes.get(direction);
+    if (cached?.key === key) return cached.index;
+    const index = buildAnswerIndex(build());
+    answerIndexes.set(direction, { key, index });
+    return index;
+  }
   let calendar: Calendar;
   try {
     calendar = new Calendar(store, config);
@@ -496,14 +525,22 @@ export async function createApplication(config: Config) {
               answer: z.string().trim().min(1).max(500),
             })
             .parse(await body(request));
-          const word = (await store.workspace()).state.words.find(
-            (word) => word.id === input.wordId,
-          );
+          const { state, revision } = await store.workspace();
+          const word = state.words.find((word) => word.id === input.wordId);
           if (!word)
             throw new ApiError(
               404,
               "This word was removed. Reload your vocabulary.",
             );
+          const romanianIndex = () => ({
+            index: answerIndex("romanian", String(revision), () =>
+              state.words.map(({ id, romanian }) => ({
+                wordId: id,
+                answers: [romanian],
+              })),
+            ),
+            wordId: word.id,
+          });
           if (input.direction === "sentence") {
             // Practice rotates a word's sentences, so any current one is a valid prompt.
             const { index } = await sentences();
@@ -518,7 +555,12 @@ export async function createApplication(config: Config) {
             return json(
               response,
               200,
-              checkSentenceAnswer(input.answer, sentence, word.romanian),
+              checkSentenceAnswer(
+                input.answer,
+                sentence,
+                word.romanian,
+                romanianIndex(),
+              ),
             );
           }
           const reverse = input.direction === "romanian";
@@ -527,24 +569,40 @@ export async function createApplication(config: Config) {
               409,
               "This word changed. Reload practice before checking it.",
             );
+          if (reverse)
+            return json(
+              response,
+              200,
+              checkPracticeAnswer({
+                answer: input.answer,
+                expected: word.romanian,
+                others: romanianIndex(),
+              }),
+            );
           const saved = await store.getSecret("practice-accepted-answers");
           const aliases = saved
             ? practiceAliasesSchema.parse(JSON.parse(saved))
             : {};
-          const entry = aliases[word.id];
+          const [, ...accepted] = meaningAnswers(word, aliases);
           return json(
             response,
             200,
             checkPracticeAnswer({
               answer: input.answer,
-              expected: reverse ? word.romanian : word.meaning,
-              romanian: reverse,
-              accepted:
-                !reverse &&
-                entry?.romanian === word.romanian &&
-                entry.meaning === word.meaning
-                  ? entry.answers
-                  : [],
+              expected: word.meaning,
+              accepted,
+              others: {
+                index: answerIndex(
+                  "meaning",
+                  `${revision}|${saved ?? ""}`,
+                  () =>
+                    state.words.map((other) => ({
+                      wordId: other.id,
+                      answers: meaningAnswers(other, aliases),
+                    })),
+                ),
+                wordId: word.id,
+              },
             }),
           );
         }
@@ -570,6 +628,16 @@ export async function createApplication(config: Config) {
             ...(gzip ? { "Content-Encoding": "gzip" } : {}),
           });
           return response.end(gzip ? loaded.gzip : loaded.body);
+        }
+        if (url.pathname === "/api/study/events" && method === "POST") {
+          const input = studyEventSchema.parse(await body(request));
+          return json(
+            response,
+            200,
+            input.kind === "reset"
+              ? await store.resetStudyProgress(actor, input.id)
+              : await store.recordStudyAttempt(actor, input),
+          );
         }
         if (url.pathname === "/api/logout" && method === "POST") {
           await store.logout(token);

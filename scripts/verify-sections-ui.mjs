@@ -199,6 +199,7 @@ async function chooseWithKeyboard(select, label) {
   // Hebrew has no key events to type with in Playwright (it inserts text), so
   // those names are chosen with selectOption (by value) after the focus checks.
   // So Hebrew type-ahead itself is not proven here; the Latin names are.
+  // oxlint-disable-next-line no-control-regex -- \x00-\x7f is the ASCII range, matched on purpose
   if (/[^\x00-\x7f]/u.test(label)) await select.selectOption({ value: label });
   else await page.keyboard.type(label);
   assert.equal(await select.inputValue(), label);

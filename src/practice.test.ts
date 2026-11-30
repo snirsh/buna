@@ -6,6 +6,7 @@ import {
   buildPracticeQueue,
   checkPracticeAnswer,
   markDifferences,
+  ratingFor,
   ratingReschedules,
   startPracticeSession,
   scorePracticeSession,
@@ -101,28 +102,76 @@ test("different words stay wrong even when they are one letter apart", () => {
     );
 });
 
-test("Romanian answers missing accents or with a small slip are almost, not correct", () => {
+test("Romanian answers missing accents or with a small slip are correct and name the saved spelling", () => {
+  assert.deepEqual(checkPracticeAnswer({ answer: "sora", expected: "soră" }), {
+    verdict: "correct",
+    slip: "accents",
+    expected: "soră",
+    match: "soră",
+  });
   assert.deepEqual(
-    checkPracticeAnswer({ answer: "sora", expected: "soră", romanian: true }),
-    { verdict: "close", slip: "accents", expected: "soră", match: "soră" },
-  );
-  assert.deepEqual(
-    checkPracticeAnswer({
-      answer: "fratle",
+    checkPracticeAnswer({ answer: "fratle", expected: "frate" }),
+    {
+      verdict: "correct",
+      slip: "spelling",
       expected: "frate",
-      romanian: true,
-    }),
-    { verdict: "close", slip: "spelling", expected: "frate", match: "frate" },
+      match: "frate",
+    },
   );
+  assert.deepEqual(checkPracticeAnswer({ answer: "soră", expected: "soră" }), {
+    verdict: "correct",
+    slip: null,
+    expected: "soră",
+    match: null,
+  });
   assert.equal(
-    checkPracticeAnswer({ answer: "soră", expected: "soră", romanian: true })
-      .verdict,
-    "correct",
-  );
-  assert.equal(
-    checkPracticeAnswer({ answer: "tată", expected: "mamă", romanian: true })
-      .verdict,
+    checkPracticeAnswer({ answer: "tată", expected: "mamă" }).verdict,
     "incorrect",
+  );
+});
+
+function rate(
+  answer: string,
+  expected: string,
+  { hint = false, miss = false, overridden = false } = {},
+) {
+  const result = checkPracticeAnswer({ answer, expected });
+  const missed = checkPracticeAnswer({ answer: "x", expected });
+  return ratingFor(
+    {
+      kind: "done",
+      text: answer,
+      miss: miss ? { text: "x", result: missed } : null,
+      result,
+      overridden,
+    },
+    hint,
+  );
+}
+
+test("an accepted answer with a slip rates Difficult, an exact one Easy", () => {
+  assert.equal(rate("mamă", "mamă"), "easy");
+  assert.equal(rate("mama", "mamă"), "difficult");
+  assert.equal(rate("pisca", "pisică"), "difficult");
+  assert.equal(rate("brohter", "brother"), "difficult");
+  assert.equal(rate("mama", "mamă", { hint: true }), "difficult");
+  assert.equal(rate("mama", "mamă", { miss: true }), "difficult");
+  assert.equal(rate("mamă", "mamă", { hint: true }), "difficult");
+  assert.equal(rate("mamă", "mamă", { miss: true }), "difficult");
+  assert.equal(rate("tată", "mamă"), "forgot");
+});
+
+test("niqqud, Hebrew final letters and a leading ה still rate Easy", () => {
+  assert.equal(rate("אִמָּא", "אמא"), "easy");
+  assert.equal(rate("שלומ", "שלום"), "easy");
+  assert.equal(rate("הגשם", "גשם"), "easy");
+});
+
+test("an answer marked correct rates Easy, or Difficult after a hint", () => {
+  assert.equal(rate("kitten", "kitty cat", { overridden: true }), "easy");
+  assert.equal(
+    rate("kitten", "kitty cat", { overridden: true, hint: true }),
+    "difficult",
   );
 });
 
@@ -178,7 +227,13 @@ test("practice shuffles only due words, keeps each once, and preserves the vocab
 
 test("forgotten words come back once after the first pass, then the session ends", () => {
   const words = ["unu", "doi", "trei"].map((romanian) =>
-    createWord({ romanian, meaning: romanian, english: romanian, example: "", connection: "" }),
+    createWord({
+      romanian,
+      meaning: romanian,
+      english: romanian,
+      example: "",
+      connection: "",
+    }),
   );
   let session = startPracticeSession(words, () => 0.999);
   const order = () =>
@@ -237,7 +292,13 @@ test("rounds cap a large backlog at ten due words without changing the vocabular
 
 test("session XP follows recall, help, and recovery with no reward after completion", () => {
   const words = ["unu", "doi", "trei", "patru", "cinci"].map((romanian) =>
-    createWord({ romanian, meaning: romanian, english: romanian, example: "", connection: "" }),
+    createWord({
+      romanian,
+      meaning: romanian,
+      english: romanian,
+      example: "",
+      connection: "",
+    }),
   );
   let session = startPracticeSession(words, () => 0.999);
   assert.deepEqual(scorePracticeSession(session), {
@@ -339,7 +400,7 @@ test("going over a section anyway takes earliest due first, includes future word
   assert.equal(queue.length, 14);
   assert.deepEqual(
     queue.map((word) => word.due),
-    [...words.map((word) => word.due)].sort(),
+    words.map((word) => word.due).sort(),
   );
   // word 0 and word 13 share the earliest date; ties keep vocabulary order.
   assert.deepEqual(
@@ -364,7 +425,13 @@ test("going over a section anyway takes earliest due first, includes future word
 
 test("a Flip round of Again, Almost and Got it matches the same typed ratings", () => {
   const words = ["unu", "doi", "trei", "patru"].map((romanian) =>
-    createWord({ romanian, meaning: romanian, english: romanian, example: "", connection: "" }),
+    createWord({
+      romanian,
+      meaning: romanian,
+      english: romanian,
+      example: "",
+      connection: "",
+    }),
   );
   const grades = ["gotIt", "again", "almost", "gotIt", "again"] as const;
   const ratings = ["easy", "forgot", "difficult", "easy", "forgot"] as const;
