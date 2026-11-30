@@ -76,10 +76,17 @@ export const topicResponseSchema = z.object({
 });
 
 /** The spelling key the overlay stores. Blank after normalisation is unusable. */
+const normalizedWordKeyLimit = 200;
+
 export function normalizeTopicAssignment(
   assignment: TopicAssignment,
 ): TopicAssignment {
-  return { ...assignment, wordKey: wordKey(assignment.wordKey) };
+  const normalized = wordKey(assignment.wordKey);
+  if (normalized.length > normalizedWordKeyLimit)
+    throw new Error(
+      `${assignment.id} has a word key longer than 200 characters after normalisation.`,
+    );
+  return { ...assignment, wordKey: normalized };
 }
 
 /**
@@ -91,13 +98,17 @@ export function topicFileProblems(file: TopicPackFile): string[] {
   const seenIds = new Set<string>();
   const seenPairs = new Map<string, string>();
   for (const row of file.assignments) {
-    const assignment = normalizeTopicAssignment(row);
+    let assignment: TopicAssignment;
+    try {
+      assignment = normalizeTopicAssignment(row);
+    } catch (error) {
+      problems.push(
+        error instanceof Error ? error.message : "The word key is unusable.",
+      );
+      assignment = { ...row, wordKey: wordKey(row.wordKey) };
+    }
     if (!assignment.wordKey)
       problems.push(`${row.id} has an empty word key.`);
-    if (assignment.wordKey.length > 200)
-      problems.push(
-        `${row.id} has a word key longer than 200 characters after normalisation.`,
-      );
     if (seenIds.has(assignment.id))
       problems.push(`Duplicate id ${assignment.id}.`);
     seenIds.add(assignment.id);

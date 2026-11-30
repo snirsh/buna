@@ -39,12 +39,20 @@ const assignments = parsed.assignments.map((row) =>
 );
 
 const execute = promisify(execFile);
+/** backup.ts reads DATABASE_URL, and refuses a local file on a Vercel build. */
+function backupChildEnv(databaseUrl: string | null): NodeJS.ProcessEnv {
+  if (databaseUrl) return { ...process.env, DATABASE_URL: databaseUrl };
+  const env: NodeJS.ProcessEnv = { ...process.env, DATABASE_URL: "" };
+  delete env.VERCEL;
+  delete env.VERCEL_ENV;
+  delete env.VERCEL_PROJECT_PRODUCTION_URL;
+  if (env.NODE_ENV === "production") env.NODE_ENV = "test";
+  return env;
+}
 async function backupFirst(): Promise<string> {
   const script = fileURLToPath(new URL("./backup.ts", import.meta.url));
-  // backup.ts reads DATABASE_URL. The import may be aimed at the keeper URL
-  // instead, so the snapshot has to use that same target.
   const { stdout } = await execute(process.execPath, [script], {
-    env: url ? { ...process.env, DATABASE_URL: url } : process.env,
+    env: backupChildEnv(url),
   });
   const saved = stdout.match(/saved to (.+)\n/u);
   if (!saved)

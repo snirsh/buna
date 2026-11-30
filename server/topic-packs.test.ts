@@ -80,6 +80,10 @@ test("the import previews, backs up before inserting missing ids, and never rewr
       await execute(process.execPath, [script, ...args], {
         env: {
           ...process.env,
+          NODE_ENV: "production",
+          VERCEL: "1",
+          VERCEL_ENV: "production",
+          VERCEL_PROJECT_PRODUCTION_URL: "buna.example",
           BUNA_KEEPER_DATABASE_URL: "",
           DATABASE_URL: "",
           DATABASE_PATH: databasePath,

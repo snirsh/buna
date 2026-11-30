@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import {
+  normalizeTopicAssignment,
   planTopicImport,
   topicCoverage,
   topicFileProblems,
@@ -222,5 +223,14 @@ test("a word key that grows past 200 characters during normalisation is refused"
   assert.equal(
     problem,
     "long-key has a word key longer than 200 characters after normalisation.",
+  );
+  assert.throws(
+    () =>
+      normalizeTopicAssignment({
+        id: "long-key",
+        wordKey: spelling,
+        sphere: "health",
+      }),
+    /longer than 200 characters after normalisation/,
   );
 });
