@@ -1,7 +1,16 @@
-import { Fragment, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import {
+  Fragment,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from "react";
 import { ArrowRight, Check, ChevronDown, ListChecks } from "lucide-react";
 import { ApiError, request } from "./api";
 import {
+  drillSteps,
   examCheckSchema,
   examDrillSchema,
   examSkills,
@@ -16,15 +25,25 @@ import {
   type ExamSkill,
   type PublicExamItem,
 } from "./exam";
+import { ListeningPanel, Transcript } from "./ListeningPanel";
+import {
+  listeningModeBlurb,
+  listeningModeLabel,
+  type ListeningMode,
+} from "./listening";
 import { markDifferences } from "./practice";
+import { useRomanianVoice } from "./romanian-voice";
 
 const accentLetters = ["ă", "â", "î", "ș", "ț"];
+const listeningModes: ListeningMode[] = ["study", "exam"];
 
 type RoundMark = { id: string; result: ExamCheck };
 
 export function ExamDrills({ onPractice }: { onPractice: () => void }) {
   const [loadId, setLoadId] = useState(0);
-  const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
+  const [status, setStatus] = useState<"loading" | "ready" | "error">(
+    "loading",
+  );
   const [message, setMessage] = useState("");
   const [items, setItems] = useState<PublicExamItem[]>([]);
   const [missedIds, setMissedIds] = useState<string[]>([]);
@@ -32,26 +51,37 @@ export function ExamDrills({ onPractice }: { onPractice: () => void }) {
   const [part, setPart] = useState<ExamPart | null>(null);
   const [grammarPoint, setGrammarPoint] = useState<string | null>(null);
   const [missedOnly, setMissedOnly] = useState(false);
+  const [mode, setMode] = useState<ListeningMode>("study");
   const [queue, setQueue] = useState<PublicExamItem[]>([]);
   const [index, setIndex] = useState(0);
-  const [phase, setPhase] = useState<"answer" | "checking" | "feedback" | "summary">("answer");
-  const [answer, setAnswer] = useState("");
-  const [result, setResult] = useState<ExamCheck | null>(null);
+  const [phase, setPhase] = useState<
+    "answer" | "checking" | "feedback" | "summary"
+  >("answer");
+  const [answers, setAnswers] = useState<Record<string, string>>({});
+  const [results, setResults] = useState<Record<string, ExamCheck>>({});
   const [error, setError] = useState("");
   const [round, setRound] = useState<RoundMark[]>([]);
+  const voice = useRomanianVoice();
   const started = useRef(Date.now());
   const roundToken = useRef(0);
-  const itemOnScreen = useRef<string | undefined>(undefined);
+  const stepOnScreen = useRef<string | undefined>(undefined);
   const submission = useRef(0);
   const latestMissed = useRef(new Map<string, number>());
-  const input = useRef<HTMLInputElement>(null);
+  const fields = useRef(new Map<string, HTMLInputElement>());
+  const lastField = useRef<string | null>(null);
   const title = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
     const controller = new AbortController();
     let cancelled = false;
     setStatus("loading");
-    request("/api/exam/drills", examDrillSchema, undefined, "GET", controller.signal)
+    request(
+      "/api/exam/drills",
+      examDrillSchema,
+      undefined,
+      "GET",
+      controller.signal,
+    )
       .then((data) => {
         if (cancelled) return;
         setItems(data.items);
@@ -74,8 +104,11 @@ export function ExamDrills({ onPractice }: { onPractice: () => void }) {
   }, [loadId]);
 
   useEffect(() => {
-    if (status !== "ready" || items.some((item) => item.skill === skill)) return;
-    const next = examSkills.find((name) => items.some((item) => item.skill === name));
+    if (status !== "ready" || items.some((item) => item.skill === skill))
+      return;
+    const next = examSkills.find((name) =>
+      items.some((item) => item.skill === name),
+    );
     if (next) setSkill(next);
   }, [items, skill, status]);
 
@@ -85,7 +118,8 @@ export function ExamDrills({ onPractice }: { onPractice: () => void }) {
   }, [grammarPoint, points]);
 
   // The queue is fixed when the filters change. A new attempt updates the
-  // missed list without reshuffling the item already on screen.
+  // missed list without reshuffling the step already on screen. Switching the
+  // listening mode starts over, so exam rules cannot be dodged mid-recording.
   useEffect(() => {
     setQueue(
       filterExamItems(items, {
@@ -96,29 +130,25 @@ export function ExamDrills({ onPractice }: { onPractice: () => void }) {
         missedIds: new Set(missedIds),
       }),
     );
-    setIndex(0);
-    setPhase("answer");
-    setAnswer("");
-    setResult(null);
-    setError("");
-    setRound([]);
-    roundToken.current += 1;
-    started.current = Date.now();
+    restart();
     // missedIds is read when a filter changes, not when an attempt lands.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [items, skill, part, grammarPoint, missedOnly]);
+  }, [items, skill, part, grammarPoint, missedOnly, mode]);
 
-  const current = queue[index];
-  itemOnScreen.current = current?.id;
+  const steps = useMemo(() => drillSteps(queue), [queue]);
+  const step = steps[index];
+  stepOnScreen.current = step?.key;
   useEffect(() => {
     started.current = Date.now();
-  }, [current?.id]);
+    lastField.current = null;
+  }, [step?.key]);
   useEffect(() => {
     if (phase === "answer" || phase === "feedback") title.current?.focus();
-  }, [current?.id, phase]);
+  }, [step?.key, phase]);
 
   const skills = useMemo(
-    () => examSkills.filter((name) => items.some((item) => item.skill === name)),
+    () =>
+      examSkills.filter((name) => items.some((item) => item.skill === name)),
     [items],
   );
   const missed = useMemo(() => new Set(missedIds), [missedIds]);
@@ -130,37 +160,49 @@ export function ExamDrills({ onPractice }: { onPractice: () => void }) {
       missed.has(item.id),
   ).length;
 
+  const answerOf = (id: string) => (answers[id] ?? "").trim();
+  const complete = step?.items.every((item) => answerOf(item.id)) ?? false;
+
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (!current || phase !== "answer" || !answer.trim()) return;
+    if (!step || phase !== "answer" || !complete) return;
     setPhase("checking");
     setError("");
     const seconds = Math.min(
       7200,
       Math.max(0, Math.round((Date.now() - started.current) / 1000)),
     );
-    const serial = ++submission.current;
-    const stamp = { token: roundToken.current, itemId: current.id, serial };
+    const stamp = { token: roundToken.current, stepKey: step.key };
     const stillThisRound = () =>
-      stamp.token === roundToken.current && stamp.itemId === itemOnScreen.current;
+      stamp.token === roundToken.current &&
+      stamp.stepKey === stepOnScreen.current;
     try {
-      const graded = await request("/api/exam/attempts", examCheckSchema, {
-        itemId: current.id,
-        answer: answer.trim(),
-        seconds,
-      });
-      if ((latestMissed.current.get(stamp.itemId) ?? 0) > stamp.serial) return;
-      latestMissed.current.set(stamp.itemId, stamp.serial);
-      setMissedIds((ids) =>
-        graded.missed
-          ? ids.includes(stamp.itemId)
-            ? ids
-            : [...ids, stamp.itemId]
-          : ids.filter((id) => id !== stamp.itemId),
+      const marks = await Promise.all(
+        step.items.map(async (item): Promise<RoundMark> => {
+          const serial = ++submission.current;
+          const graded = await request("/api/exam/attempts", examCheckSchema, {
+            itemId: item.id,
+            answer: answerOf(item.id),
+            seconds,
+          });
+          if ((latestMissed.current.get(item.id) ?? 0) <= serial) {
+            latestMissed.current.set(item.id, serial);
+            setMissedIds((ids) =>
+              graded.missed
+                ? ids.includes(item.id)
+                  ? ids
+                  : [...ids, item.id]
+                : ids.filter((id) => id !== item.id),
+            );
+          }
+          return { id: item.id, result: graded };
+        }),
       );
       if (!stillThisRound()) return;
-      setResult(graded);
-      setRound((list) => [...list, { id: stamp.itemId, result: graded }]);
+      setResults(
+        Object.fromEntries(marks.map((mark) => [mark.id, mark.result])),
+      );
+      setRound((list) => [...list, ...marks]);
       setPhase("feedback");
     } catch (caught) {
       if (!stillThisRound()) return;
@@ -173,52 +215,56 @@ export function ExamDrills({ onPractice }: { onPractice: () => void }) {
     }
   }
 
+  function setAnswer(id: string, value: string) {
+    setAnswers((current) => ({ ...current, [id]: value }));
+  }
+
   function insert(letter: string) {
-    const field = input.current;
-    const start = field?.selectionStart ?? answer.length;
+    const typed = step?.items.filter((item) => !isChoice(item)) ?? [];
+    const id =
+      typed.find((item) => item.id === lastField.current)?.id ?? typed[0]?.id;
+    if (!id) return;
+    const field = fields.current.get(id);
+    const value = answers[id] ?? "";
+    const start = field?.selectionStart ?? value.length;
     const end = field?.selectionEnd ?? start;
-    const next = answer.slice(0, start) + letter + answer.slice(end);
-    setAnswer(next);
+    setAnswer(id, value.slice(0, start) + letter + value.slice(end));
     requestAnimationFrame(() => {
       field?.focus();
       field?.setSelectionRange(start + letter.length, start + letter.length);
     });
   }
 
-  function nextItem() {
-    if (index + 1 >= queue.length) {
+  function clearStep() {
+    setPhase("answer");
+    setAnswers({});
+    setResults({});
+    setError("");
+  }
+
+  function restart() {
+    roundToken.current += 1;
+    started.current = Date.now();
+    setIndex(0);
+    clearStep();
+    setRound([]);
+  }
+
+  function nextStep() {
+    if (index + 1 >= steps.length) {
       setPhase("summary");
       return;
     }
     setIndex(index + 1);
-    setPhase("answer");
-    setAnswer("");
-    setResult(null);
-    setError("");
-  }
-
-  function again() {
-    roundToken.current += 1;
-    started.current = Date.now();
-    setIndex(0);
-    setPhase("answer");
-    setAnswer("");
-    setResult(null);
-    setError("");
-    setRound([]);
+    clearStep();
   }
 
   function retryMissed() {
-    const ids = new Set(round.filter((mark) => mark.result.missed).map((mark) => mark.id));
-    roundToken.current += 1;
-    started.current = Date.now();
+    const ids = new Set(
+      round.filter((mark) => mark.result.missed).map((mark) => mark.id),
+    );
     setQueue(items.filter((item) => ids.has(item.id)));
-    setIndex(0);
-    setPhase("answer");
-    setAnswer("");
-    setResult(null);
-    setError("");
-    setRound([]);
+    restart();
   }
 
   if (status === "loading")
@@ -248,7 +294,9 @@ export function ExamDrills({ onPractice }: { onPractice: () => void }) {
         <header className="page-heading">
           <div>
             <h1>Exam drills</h1>
-            <p>Language elements first, then the same player for every item type.</p>
+            <p>
+              Language elements first, then the same player for every item type.
+            </p>
           </div>
         </header>
         <section className="empty panel">
@@ -258,7 +306,11 @@ export function ExamDrills({ onPractice }: { onPractice: () => void }) {
             Language-element items show up here after they are imported. Until
             then, vocabulary practice is ready.
           </p>
-          <button type="button" className="button button-primary" onClick={onPractice}>
+          <button
+            type="button"
+            className="button button-primary"
+            onClick={onPractice}
+          >
             Go to practice
           </button>
         </section>
@@ -266,8 +318,206 @@ export function ExamDrills({ onPractice }: { onPractice: () => void }) {
     );
 
   const earned = round.reduce((sum, mark) => sum + mark.result.score, 0);
-  const correct = round.filter((mark) => mark.result.verdict === "correct").length;
+  const correct = round.filter(
+    (mark) => mark.result.verdict === "correct",
+  ).length;
   const close = round.filter((mark) => mark.result.verdict === "close").length;
+  const answeredIds = new Set(round.map((mark) => mark.id));
+  const roundScripts =
+    mode === "exam"
+      ? steps.filter(
+          (entry) =>
+            entry.script &&
+            entry.items.some((item) => answeredIds.has(item.id)),
+        )
+      : [];
+  const listeningSteps = steps.filter((entry) => entry.script).length;
+
+  function stepBody(): ReactNode {
+    if (!step) return null;
+    const [first] = step.items;
+    const checking = phase === "checking";
+    const typed = step.items.some((item) => !isChoice(item));
+    const accentKeys = typed && (
+      <div className="accent-keys" role="group" aria-label="Romanian letters">
+        {accentLetters.map((letter) => (
+          <button
+            key={letter}
+            type="button"
+            lang="ro"
+            aria-label={`Insert ${letter}`}
+            disabled={checking}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => insert(letter)}
+          >
+            {letter}
+          </button>
+        ))}
+      </div>
+    );
+    const errorLine = error && (
+      <p className="retry-message" role="status">
+        {error}
+      </p>
+    );
+    const checkButton = (
+      <div className="written-answer-actions">
+        <button
+          className="button button-primary"
+          disabled={checking || !complete}
+        >
+          {checking
+            ? "Checking…"
+            : step.items.length > 1
+              ? "Check answers"
+              : "Check"}
+        </button>
+      </div>
+    );
+    const nextButton = (
+      <button
+        type="button"
+        className="button button-primary"
+        onClick={nextStep}
+      >
+        {index + 1 >= steps.length ? "Finish" : "Next"}
+      </button>
+    );
+    const fieldRef = (id: string) => (field: HTMLInputElement | null) => {
+      if (field) fields.current.set(id, field);
+      else fields.current.delete(id);
+    };
+
+    if (!step.script) {
+      const result = results[first.id];
+      return (
+        <>
+          {first.payload.passage && (
+            <div className="drill-passage" lang="ro">
+              {first.payload.passage}
+            </div>
+          )}
+          <Prompt item={first} />
+          {phase === "feedback" && result ? (
+            <ItemFeedback
+              item={first}
+              answer={answerOf(first.id)}
+              result={result}
+              live
+            >
+              {nextButton}
+            </ItemFeedback>
+          ) : (
+            <form
+              className="written-answer"
+              onSubmit={(event) => void submit(event)}
+            >
+              <AnswerControl
+                item={first}
+                id="drill-answer"
+                label="Your answer"
+                choicesLabel="Choices"
+                value={answers[first.id] ?? ""}
+                disabled={checking}
+                autoFocus
+                fieldRef={fieldRef(first.id)}
+                onFocus={() => (lastField.current = first.id)}
+                onChange={(value) => setAnswer(first.id, value)}
+              />
+              {accentKeys}
+              {errorLine}
+              {checkButton}
+            </form>
+          )}
+        </>
+      );
+    }
+
+    const feedback = phase === "feedback";
+    const right = step.items.filter(
+      (item) => results[item.id]?.verdict === "correct",
+    ).length;
+    const questions = (
+      <ol className="drill-questions">
+        {step.items.map((item, position) => {
+          const number = position + 1;
+          const result = results[item.id];
+          return (
+            <li key={item.id}>
+              <span className="drill-letter" aria-hidden="true">
+                {number}.
+              </span>
+              <div>
+                <span className="sr-only">Question {number}. </span>
+                <Prompt item={item} />
+                {feedback && result ? (
+                  <ItemFeedback
+                    item={item}
+                    answer={answerOf(item.id)}
+                    result={result}
+                  />
+                ) : (
+                  <AnswerControl
+                    item={item}
+                    id={`drill-answer-${number}`}
+                    label={`Answer ${number}`}
+                    choicesLabel={`Choices for question ${number}`}
+                    value={answers[item.id] ?? ""}
+                    disabled={checking}
+                    fieldRef={fieldRef(item.id)}
+                    onFocus={() => (lastField.current = item.id)}
+                    onChange={(value) => setAnswer(item.id, value)}
+                  />
+                )}
+              </div>
+            </li>
+          );
+        })}
+      </ol>
+    );
+    return (
+      <ListeningPanel
+        key={`${mode}:${step.key}`}
+        script={step.script}
+        mode={mode}
+        voice={voice}
+        answered={feedback}
+        onStudyMode={() => setMode("study")}
+        actions={
+          feedback ? (
+            <div className="written-answer-actions">{nextButton}</div>
+          ) : null
+        }
+      >
+        {feedback ? (
+          <>
+            <p className="drill-step-score" role="status">
+              {right} of {step.items.length} correct.
+              {step.items.some((item) => results[item.id]?.missed)
+                ? " Missed questions come back for another try."
+                : ""}
+            </p>
+            {questions}
+          </>
+        ) : (
+          <form
+            className="written-answer drill-step-form"
+            onSubmit={(event) => void submit(event)}
+          >
+            {questions}
+            {accentKeys}
+            {errorLine}
+            {!complete && step.items.length > 1 && (
+              <p className="quiet">
+                Answer all {step.items.length} questions to check.
+              </p>
+            )}
+            {checkButton}
+          </form>
+        )}
+      </ListeningPanel>
+    );
+  }
 
   return (
     <>
@@ -295,6 +545,21 @@ export function ExamDrills({ onPractice }: { onPractice: () => void }) {
                 }}
               >
                 {skillLabel[name]}
+              </button>
+            ))}
+          </div>
+        )}
+        {skill === "listening" && (
+          <div className="segmented" role="group" aria-label="Listening mode">
+            {listeningModes.map((name) => (
+              <button
+                type="button"
+                key={name}
+                className={mode === name ? "selected" : ""}
+                aria-pressed={mode === name}
+                onClick={() => setMode(name)}
+              >
+                {listeningModeLabel[name]}
               </button>
             ))}
           </div>
@@ -349,7 +614,9 @@ export function ExamDrills({ onPractice }: { onPractice: () => void }) {
                 id="drill-grammar"
                 aria-label="Grammar point"
                 value={grammarPoint ?? ""}
-                onChange={(event) => setGrammarPoint(event.target.value || null)}
+                onChange={(event) =>
+                  setGrammarPoint(event.target.value || null)
+                }
               >
                 <option value="">All grammar points</option>
                 {points.map((name) => (
@@ -376,29 +643,52 @@ export function ExamDrills({ onPractice }: { onPractice: () => void }) {
             ? `${skillLabel[skill]}, part ${part}. ${partBlurb(skill, part) ?? ""}`
             : `${skillLabel[skill]}. Choose a part or a grammar point.`}
         </p>
+        {skill === "listening" && (
+          <p className="quiet">{listeningModeBlurb[mode]}</p>
+        )}
       </div>
       {phase === "summary" ? (
-        <section className="panel drill-card session-summary" aria-live="polite">
+        <section
+          className="panel drill-card session-summary"
+          aria-live="polite"
+        >
           <h2>Round finished</h2>
           <p>
             {correct} correct
             {close ? `, ${close} almost` : ""}, {round.length - correct - close}{" "}
             missed. {formatPoints(earned)} points on this round.
           </p>
+          {roundScripts.map((entry, position) => (
+            <Transcript
+              key={entry.key}
+              heading={`Transcript ${position + 1}`}
+              script={entry.script ?? ""}
+            />
+          ))}
           <div className="button-row">
             {round.some((mark) => mark.result.missed) && (
-              <button type="button" className="button button-primary" onClick={retryMissed}>
+              <button
+                type="button"
+                className="button button-primary"
+                onClick={retryMissed}
+              >
                 Retry missed
               </button>
             )}
-            <button type="button" className="button button-secondary" onClick={again}>
+            <button
+              type="button"
+              className="button button-secondary"
+              onClick={restart}
+            >
               Start again
             </button>
           </div>
         </section>
-      ) : !current ? (
+      ) : !step ? (
         <section className="empty panel">
-          <h2>{missedOnly ? "Nothing missed here" : "Nothing in this filter"}</h2>
+          <h2>
+            {missedOnly ? "Nothing missed here" : "Nothing in this filter"}
+          </h2>
           <p>
             {missedOnly
               ? "No missed items in this part. Try another part, or turn missed off."
@@ -420,150 +710,173 @@ export function ExamDrills({ onPractice }: { onPractice: () => void }) {
       ) : (
         <article className="panel drill-card">
           <p className="drill-meta">
-            {skillLabel[current.skill]} · Part {current.part} ·{" "}
-            {formatPoints(current.points)} {current.points === 1 ? "point" : "points"}
-            {current.grammarPoint ? ` · ${current.grammarPoint}` : ""}
-            {current.topic ? ` · ${current.topic}` : ""}
-            {queue.length > 1 ? ` · ${index + 1} of ${queue.length}` : ""}
+            {stepMeta(step.items[0], step.items.length)}
+            {step.script
+              ? listeningSteps > 1
+                ? ` · Recording ${steps.slice(0, index + 1).filter((entry) => entry.script).length} of ${listeningSteps}`
+                : ""
+              : steps.length > 1
+                ? ` · ${index + 1} of ${steps.length}`
+                : ""}
           </p>
           <h2 ref={title} tabIndex={-1} lang="ro">
-            {current.payload.instruction}
+            {step.items[0].payload.instruction}
           </h2>
-          {current.payload.passage && (
-            <div className="drill-passage" lang="ro">
-              {current.payload.passage}
-            </div>
-          )}
-          <Prompt item={current} />
-          {phase === "feedback" && result ? (
-            <div className={feedbackClass(result)} role="status">
-              <h3>
-                {result.verdict === "correct" && (
-                  <span className="result-mark" aria-hidden="true">
-                    <Check size={16} strokeWidth={2.4} />
-                  </span>
-                )}
-                {heading(result)}
-              </h3>
-              <p className="submitted-answer">
-                Your answer: <strong lang="ro">{answer.trim()}</strong>
-              </p>
-              {result.verdict === "close" && result.match && (
-                <p className="slip-compare" lang="ro">
-                  <span>{answer.trim()}</span>
-                  <ArrowRight size={15} aria-hidden="true" />
-                  <span className="sr-only">
-                    {result.slip === "form" ? "the form that fits" : "saved spelling"}
-                  </span>
-                  <span>
-                    {markDifferences(answer, result.match).map((piece, pieceIndex) =>
-                      piece.changed ? (
-                        <mark key={pieceIndex}>{piece.text}</mark>
-                      ) : (
-                        <span key={pieceIndex}>{piece.text}</span>
-                      ),
-                    )}
-                  </span>
-                </p>
-              )}
-              {result.verdict !== "correct" && (
-                <p>
-                  Answer: <strong lang="ro">{reveal(current, result)}</strong>
-                </p>
-              )}
-              {result.missed && (
-                <p className="quiet">Counted as missed, so it comes back for another try.</p>
-              )}
-              <button type="button" className="button button-primary" onClick={nextItem}>
-                {index + 1 >= queue.length ? "Finish" : "Next"}
-              </button>
-            </div>
-          ) : (
-            <form className="written-answer" onSubmit={(event) => void submit(event)}>
-              {isChoice(current) ? (
-                <div className="drill-choices" role="group" aria-label="Choices">
-                  {choices(current).map((choice) => (
-                    <button
-                      type="button"
-                      key={choice.letter}
-                      className={`button button-secondary drill-choice ${answer === choice.letter ? "selected" : ""}`}
-                      aria-pressed={answer === choice.letter}
-                      disabled={phase === "checking"}
-                      onClick={() => setAnswer(choice.letter)}
-                    >
-                      <span className="drill-letter">{choice.letter}</span>
-                      <span lang="ro">{choice.text}</span>
-                    </button>
-                  ))}
-                </div>
-              ) : (
-                <>
-                  {current.itemType === "word_bank" && (
-                    <div className="drill-bank" role="group" aria-label="Word bank">
-                      {current.payload.bank.map((word) => (
-                        <button
-                          type="button"
-                          key={word}
-                          className={`button button-secondary ${answer === word ? "selected" : ""}`}
-                          lang="ro"
-                          aria-pressed={answer === word}
-                          disabled={phase === "checking"}
-                          onClick={() => setAnswer(word)}
-                        >
-                          {word}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                  <label htmlFor="drill-answer">Your answer</label>
-                  <input
-                    id="drill-answer"
-                    ref={input}
-                    autoFocus
-                    lang="ro"
-                    value={answer}
-                    maxLength={200}
-                    autoComplete="off"
-                    autoCapitalize="none"
-                    spellCheck={false}
-                    disabled={phase === "checking"}
-                    onChange={(event) => setAnswer(event.target.value)}
-                  />
-                  <div className="accent-keys" role="group" aria-label="Romanian letters">
-                    {accentLetters.map((letter) => (
-                      <button
-                        key={letter}
-                        type="button"
-                        lang="ro"
-                        aria-label={`Insert ${letter}`}
-                        disabled={phase === "checking"}
-                        onMouseDown={(event) => event.preventDefault()}
-                        onClick={() => insert(letter)}
-                      >
-                        {letter}
-                      </button>
-                    ))}
-                  </div>
-                </>
-              )}
-              {error && (
-                <p className="retry-message" role="status">
-                  {error}
-                </p>
-              )}
-              <div className="written-answer-actions">
-                <button
-                  className="button button-primary"
-                  disabled={phase === "checking" || !answer.trim()}
-                >
-                  {phase === "checking" ? "Checking…" : "Check"}
-                </button>
-              </div>
-            </form>
-          )}
+          {stepBody()}
         </article>
       )}
     </>
+  );
+}
+
+function stepMeta(item: PublicExamItem, count: number): string {
+  const each = count > 1 ? " each" : "";
+  return [
+    skillLabel[item.skill],
+    `Part ${item.part}`,
+    `${formatPoints(item.points)} ${item.points === 1 ? "point" : "points"}${each}`,
+    item.grammarPoint,
+    item.topic,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+function AnswerControl({
+  item,
+  id,
+  label,
+  choicesLabel,
+  value,
+  disabled,
+  autoFocus = false,
+  fieldRef,
+  onFocus,
+  onChange,
+}: {
+  item: PublicExamItem;
+  id: string;
+  label: string;
+  choicesLabel: string;
+  value: string;
+  disabled: boolean;
+  autoFocus?: boolean;
+  fieldRef: (field: HTMLInputElement | null) => void;
+  onFocus: () => void;
+  onChange: (value: string) => void;
+}) {
+  if (isChoice(item))
+    return (
+      <div className="drill-choices" role="group" aria-label={choicesLabel}>
+        {choices(item).map((choice) => (
+          <button
+            type="button"
+            key={choice.letter}
+            className={`button button-secondary drill-choice ${value === choice.letter ? "selected" : ""}`}
+            aria-pressed={value === choice.letter}
+            disabled={disabled}
+            onClick={() => onChange(choice.letter)}
+          >
+            <span className="drill-letter">{choice.letter}</span>
+            <span lang="ro">{choice.text}</span>
+          </button>
+        ))}
+      </div>
+    );
+  return (
+    <>
+      {item.itemType === "word_bank" && (
+        <div className="drill-bank" role="group" aria-label="Word bank">
+          {item.payload.bank.map((word) => (
+            <button
+              type="button"
+              key={word}
+              className={`button button-secondary ${value === word ? "selected" : ""}`}
+              lang="ro"
+              aria-pressed={value === word}
+              disabled={disabled}
+              onClick={() => onChange(word)}
+            >
+              {word}
+            </button>
+          ))}
+        </div>
+      )}
+      <label htmlFor={id}>{label}</label>
+      <input
+        id={id}
+        ref={fieldRef}
+        autoFocus={autoFocus}
+        lang="ro"
+        value={value}
+        maxLength={200}
+        autoComplete="off"
+        autoCapitalize="none"
+        spellCheck={false}
+        disabled={disabled}
+        onFocus={onFocus}
+        onChange={(event) => onChange(event.target.value)}
+      />
+    </>
+  );
+}
+
+function ItemFeedback({
+  item,
+  answer,
+  result,
+  live = false,
+  children,
+}: {
+  item: PublicExamItem;
+  answer: string;
+  result: ExamCheck;
+  live?: boolean;
+  children?: ReactNode;
+}) {
+  return (
+    <div className={feedbackClass(result)} role={live ? "status" : undefined}>
+      <h3>
+        {result.verdict === "correct" && (
+          <span className="result-mark" aria-hidden="true">
+            <Check size={16} strokeWidth={2.4} />
+          </span>
+        )}
+        {heading(result)}
+      </h3>
+      <p className="submitted-answer">
+        Your answer: <strong lang="ro">{answer}</strong>
+      </p>
+      {result.verdict === "close" && result.match && (
+        <p className="slip-compare" lang="ro">
+          <span>{answer}</span>
+          <ArrowRight size={15} aria-hidden="true" />
+          <span className="sr-only">
+            {result.slip === "form" ? "the form that fits" : "saved spelling"}
+          </span>
+          <span>
+            {markDifferences(answer, result.match).map((piece, pieceIndex) =>
+              piece.changed ? (
+                <mark key={pieceIndex}>{piece.text}</mark>
+              ) : (
+                <span key={pieceIndex}>{piece.text}</span>
+              ),
+            )}
+          </span>
+        </p>
+      )}
+      {result.verdict !== "correct" && (
+        <p>
+          Answer: <strong lang="ro">{reveal(item, result)}</strong>
+        </p>
+      )}
+      {live && result.missed && (
+        <p className="quiet">
+          Counted as missed, so it comes back for another try.
+        </p>
+      )}
+      {children}
+    </div>
   );
 }
 
@@ -646,11 +959,15 @@ function reveal(item: PublicExamItem, result: ExamCheck): string {
   if (item.itemType === "tf")
     return result.expected === "A" ? "A · adevărat" : "F · fals";
   if (item.itemType === "mc") {
-    const option = item.payload.options.find((choice) => choice.letter === result.expected);
+    const option = item.payload.options.find(
+      (choice) => choice.letter === result.expected,
+    );
     return option ? `${option.letter}. ${option.text}` : result.expected;
   }
   if (item.itemType === "segment_insert") {
-    const option = item.payload.segments.find((choice) => choice.letter === result.expected);
+    const option = item.payload.segments.find(
+      (choice) => choice.letter === result.expected,
+    );
     return option ? `${option.letter}. ${option.text}` : result.expected;
   }
   return result.expected;
