@@ -6,7 +6,7 @@ import { stateSchema } from "../src/model.ts";
 
 const row = z.record(
   z.string().regex(/^[a-z_]+$/),
-  z.union([z.string(), z.number(), z.null()]),
+  z.union([z.string(), z.number(), z.boolean(), z.null()]),
 );
 const snapshotSchema = z.object({
   format: z.literal("buna-postgres-v1"),
@@ -25,6 +25,8 @@ const snapshotSchema = z.object({
     practice_sentences: z.array(row).default([]),
     study_events: z.array(row).default([]),
     study_days: z.array(row).default([]),
+    writing_prompts: z.array(row).default([]),
+    phrase_bank: z.array(row).default([]),
   }),
 });
 const file = process.argv[2];

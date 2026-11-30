@@ -1,5 +1,15 @@
 import { englishGlossProblem, glossProblemCopy } from "../src/english.ts";
-import { sameWordText, type AppState, type Word } from "../src/model.ts";
+import {
+  sameWordText,
+  type AppState,
+  type Homework,
+  type Word,
+} from "../src/model.ts";
+import {
+  isStudentWritingSubmission,
+  rubricComplete,
+  sameWritingMeta,
+} from "../src/writing.ts";
 import { ApiError, type Actor } from "./store.ts";
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -58,6 +68,45 @@ export function preserveStoredWordFieldsInBody(
 }
 
 /**
+ * An older bundle does not send `writing`. Keep the stored rubric so a draft
+ * save cannot wipe a submission's marks. An explicit `writing` value is kept.
+ */
+export function preserveStoredWriting(
+  rawHomework: unknown,
+  current: readonly Homework[],
+): unknown {
+  if (!Array.isArray(rawHomework)) return rawHomework;
+  const stored = new Map<string, Homework>(
+    current.map((task) => [task.id, task]),
+  );
+  return rawHomework.map((task) => {
+    if (!isRecord(task) || typeof task.id !== "string") return task;
+    const old = stored.get(task.id);
+    if (!old?.writing || Object.hasOwn(task, "writing")) return task;
+    return { ...task, writing: old.writing };
+  });
+}
+
+/** Keeps stored word glosses and writing rubrics the incoming body omitted. */
+export function preserveStoredLearningFields(
+  raw: unknown,
+  current: { words: readonly Word[]; homework: readonly Homework[] },
+): unknown {
+  const withWords = preserveStoredWordFieldsInBody(raw, current.words);
+  if (!isRecord(withWords) || !isRecord(withWords.state)) return withWords;
+  return {
+    ...withWords,
+    state: {
+      ...withWords.state,
+      homework: preserveStoredWriting(
+        withWords.state.homework,
+        current.homework,
+      ),
+    },
+  };
+}
+
+/**
  * Refuses a save that adds a word, or changes a word's Romanian, meaning or
  * English, without a usable English meaning. Words the save leaves as they
  * were are not judged, so words stored before glosses existed never block an
@@ -109,6 +158,12 @@ function requirePolicy(ok: boolean) {
   if (!ok)
     throw new ApiError(403, "This change is not permitted for your account.");
 }
+function requireStableWritingLabels(old: Homework, task: Homework) {
+  requirePolicy(task.instructions === old.instructions);
+  requirePolicy(task.title === old.title);
+  requirePolicy(task.minutes === old.minutes);
+  requirePolicy(task.lessonTitle === old.lessonTitle);
+}
 export function authorizeSave(
   actor: Actor,
   previous: AppState,
@@ -130,12 +185,22 @@ export function authorizeSave(
       else if (!sameWordText(old, word)) requirePolicy(!word.reviewedByTeacher);
       else requirePolicy(old.reviewedByTeacher === word.reviewedByTeacher);
     }
-    requirePolicy(previous.homework.length === next.homework.length);
+    requirePolicy(
+      previous.homework.every((task) =>
+        next.homework.some((item) => item.id === task.id),
+      ),
+    );
     for (const task of next.homework) {
       const old = previous.homework.find((x) => x.id === task.id);
-      requirePolicy(!!old);
-      if (!old) continue;
+      if (!old) {
+        requirePolicy(isStudentWritingSubmission(task));
+        continue;
+      }
       requirePolicy(same({ ...old, work: null }, { ...task, work: null }));
+      if (old.writing) {
+        requirePolicy(same(task.work, old.work));
+        continue;
+      }
       requirePolicy(task.work.kind !== "reviewed" || same(task.work, old.work));
       if (old.work.kind === "reviewed")
         requirePolicy(same(task.work, old.work));
@@ -157,6 +222,7 @@ export function authorizeSave(
       const old = previous.homework.find((x) => x.id === task.id);
       if (!old) {
         requirePolicy(task.work.kind === "todo" && task.work.draft === "");
+        requirePolicy(task.writing === undefined);
         continue;
       }
       if (task.work.kind === "reviewed") {
@@ -165,7 +231,17 @@ export function authorizeSave(
         );
         if (old.work.kind !== "todo")
           requirePolicy(task.work.text === old.work.text);
-      } else requirePolicy(same(task.work, old.work));
+        requirePolicy(sameWritingMeta(old.writing, task.writing));
+        if (old.writing) requireStableWritingLabels(old, task);
+        if (task.writing) {
+          requirePolicy(rubricComplete(task.writing.scores));
+          requirePolicy(task.work.feedback.trim().length > 0);
+        }
+      } else {
+        requirePolicy(same(task.work, old.work));
+        requirePolicy(same(old.writing, task.writing));
+        if (old.writing) requireStableWritingLabels(old, task);
+      }
     }
   }
 }

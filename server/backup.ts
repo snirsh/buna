@@ -17,11 +17,18 @@ const tables = [
   "practice_sentences",
   "study_events",
   "study_days",
+  "writing_prompts",
+  "phrase_bank",
 ];
 
 /** Added after existing databases were already in use. A read-only backup of a
  * database that has not yet run the new Store.open records these as []. */
-const optionalTables = new Set(["study_events", "study_days"]);
+const optionalTables = new Set([
+  "study_events",
+  "study_days",
+  "writing_prompts",
+  "phrase_bank",
+]);
 
 async function presentTables(store: Store, names: string[]) {
   if (names.length === 0) return new Set<string>();
@@ -46,9 +53,9 @@ async function presentTables(store: Store, names: string[]) {
  * Writes the tables above to a new private JSON file in `directory`, read in
  * one repeatable-read transaction, and returns its path. One-use password
  * reset links are left out. Throws, writing no file, when a required table
- * cannot be read. If `study_events` or `study_days` is missing, it is recorded
- * as an empty array so a backup taken before Store.open creates them still
- * succeeds and stays read-only.
+ * cannot be read. If a study or writing table is missing, it is recorded as an
+ * empty array so a backup taken before Store.open creates them still succeeds
+ * and stays read-only.
  */
 export async function backupDatabase(
   store: Store,

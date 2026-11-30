@@ -2361,7 +2361,7 @@
 }
 .account-name {
   font-size: 14px;
-  font-weight: 650;
+  font-weight: 600;
 }
 .text-button {
   border: 0;
@@ -4045,5 +4045,188 @@ kbd {
   }
   .sentence-loading {
     min-height: 680px;
+  }
+}
+
+.writing-sources {
+  margin: -8px 0 22px;
+  color: var(--muted);
+  font-size: 14px;
+}
+.writing-sources a {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.writing-layout {
+  display: grid;
+  gap: 18px;
+  max-width: 820px;
+}
+.writing-filters {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+.writing-prompts {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 8px;
+}
+.writing-prompts button {
+  width: 100%;
+  text-align: left;
+  border: 1px solid var(--line);
+  background: white;
+  border-radius: 8px;
+  padding: 12px 14px;
+  display: grid;
+  gap: 4px;
+  min-height: 44px;
+}
+.writing-prompts button span:last-child {
+  color: var(--muted);
+  font-weight: 400;
+  white-space: normal;
+}
+.writing-prompts button.selected {
+  border-color: var(--ink);
+  background: #fff8d6;
+  color: var(--ink);
+}
+.writing-editor {
+  padding: 22px;
+}
+.writing-editor h2 {
+  font-size: 22px;
+  margin-bottom: 8px;
+}
+.writing-prompt {
+  margin: 8px 0 12px;
+}
+.writing-editor fieldset,
+.writing-rubric {
+  border: 0;
+  padding: 0;
+  margin: 16px 0;
+  min-width: 0;
+}
+.writing-editor legend,
+.writing-rubric legend {
+  font-weight: 700;
+  padding: 0;
+  margin-bottom: 8px;
+}
+.writing-points label {
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 12px;
+  font-weight: 500;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+.writing-points input[type="checkbox"] {
+  width: 22px;
+  min-width: 22px;
+  height: 22px;
+  min-height: 22px;
+  margin-top: 1px;
+  padding: 0;
+  accent-color: var(--ink);
+}
+.word-count {
+  margin-top: 8px;
+  font-weight: 600;
+}
+.word-count-short,
+.word-count-long {
+  color: #8a5a12;
+}
+.word-count-ready {
+  color: var(--green);
+}
+.writing-actions {
+  flex-wrap: wrap;
+}
+.writing-bank {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.writing-bank h3 {
+  font-size: 18px;
+  margin-bottom: 12px;
+}
+.phrase-list {
+  list-style: none;
+  padding: 0;
+  margin: 14px 0 0;
+  display: grid;
+  gap: 14px;
+}
+.phrase-ro {
+  margin-top: 4px;
+  font-weight: 600;
+}
+.phrase-gloss,
+.phrase-he {
+  color: var(--muted);
+  font-size: 14px;
+}
+.writing-brief {
+  margin: 8px 0 18px;
+}
+.writing-brief ul {
+  margin: 8px 0 0;
+  padding-left: 1.15em;
+}
+.writing-brief li + li {
+  margin-top: 4px;
+}
+.rubric-row {
+  display: grid;
+  gap: 8px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+.rubric-points {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.rubric-points button {
+  min-width: 44px;
+  min-height: 44px;
+  border: 1px solid #cdd4d8;
+  background: white;
+  border-radius: 6px;
+  font-weight: 600;
+}
+.rubric-points button[aria-pressed="true"] {
+  background: var(--ink);
+  color: white;
+  border-color: var(--ink);
+}
+.rubric-score,
+.rubric-total {
+  font-weight: 600;
+}
+.rubric-total {
+  margin-top: 8px;
+}
+@media (max-width: 540px) {
+  .writing-filters {
+    grid-template-columns: 1fr;
+  }
+  .writing-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .writing-actions .button {
+    width: 100%;
+  }
+  .writing-editor {
+    padding: 16px;
   }
 }

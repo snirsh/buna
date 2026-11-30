@@ -9,6 +9,17 @@ import { z } from "zod";
 import { stateSchema, type AppState, type Rating } from "../src/model.ts";
 import type { PracticeMode } from "../src/practice-input.ts";
 import { sentenceFileSchema, type SentenceEntry } from "../src/sentences.ts";
+import {
+  diffById,
+  phraseIdentity,
+  phraseSchema,
+  promptIdentity,
+  writingPromptSchema,
+  type Phrase,
+  type WritingContent,
+  type WritingImportPlan,
+  type WritingPrompt,
+} from "../src/writing.ts";
 
 export const actorSchema = z.object({
   email: z.email(),
@@ -111,6 +122,10 @@ export class Store {
       CREATE TABLE IF NOT EXISTS practice_sentences(key TEXT NOT NULL,ro TEXT NOT NULL,en TEXT NOT NULL,also TEXT NOT NULL DEFAULT '[]',meaning TEXT,position INTEGER NOT NULL,PRIMARY KEY(key,ro));
       CREATE TABLE IF NOT EXISTS study_events(id TEXT PRIMARY KEY,user_email TEXT NOT NULL REFERENCES users(email),word_id TEXT,ts BIGINT NOT NULL,exercise_type TEXT,correct INTEGER,rating TEXT,slip TEXT,lesson_key TEXT,reset_at BIGINT,CHECK((reset_at IS NULL AND word_id IS NOT NULL AND exercise_type IS NOT NULL AND correct IS NOT NULL AND rating IS NOT NULL AND slip IS NOT NULL) OR (reset_at IS NOT NULL AND word_id IS NULL AND exercise_type IS NULL AND correct IS NULL AND rating IS NULL AND slip IS NULL)));
       CREATE TABLE IF NOT EXISTS study_days(user_email TEXT NOT NULL REFERENCES users(email),date TEXT NOT NULL,xp INTEGER NOT NULL DEFAULT 0,goal_minutes INTEGER NOT NULL DEFAULT 30,words_done INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(user_email,date));
+    `);
+        await db.exec(`
+      CREATE TABLE IF NOT EXISTS writing_prompts(id TEXT PRIMARY KEY,task TEXT NOT NULL,sphere TEXT NOT NULL,register TEXT NOT NULL,prompt TEXT NOT NULL,support_points TEXT NOT NULL,min_words INTEGER NOT NULL,max_words INTEGER NOT NULL,source TEXT NOT NULL,teacher_checked BOOLEAN NOT NULL);
+      CREATE TABLE IF NOT EXISTS phrase_bank(id TEXT PRIMARY KEY,kind TEXT NOT NULL,register TEXT NOT NULL,romanian TEXT NOT NULL,gloss TEXT NOT NULL,hebrew TEXT,tags TEXT NOT NULL);
     `);
         await db
           .prepare("INSERT INTO workspace VALUES(1,?,0) ON CONFLICT DO NOTHING")
@@ -425,6 +440,77 @@ export class Store {
       return seed;
     });
   }
+  async writingPrompts(): Promise<WritingPrompt[]> {
+    const rows = await this.db
+      .prepare(
+        "SELECT id,task,sphere,register,prompt,support_points,min_words,max_words,source,teacher_checked FROM writing_prompts ORDER BY task,sphere,register,id",
+      )
+      .all();
+    return rows.map((row) => writingPromptFromRow(row));
+  }
+  async phraseBank(): Promise<Phrase[]> {
+    const rows = await this.db
+      .prepare(
+        "SELECT id,kind,register,romanian,gloss,hebrew,tags FROM phrase_bank ORDER BY kind,register,id",
+      )
+      .all();
+    return rows.map((row) => phraseFromRow(row));
+  }
+  /** How an add-only import would change the writing tables. Reads only. */
+  async planWritingContent(
+    content: WritingContent,
+  ): Promise<WritingImportPlan> {
+    return this.db.transaction(() => this.diffWritingContent(content));
+  }
+  /**
+   * Inserts prompts and phrases whose ids are missing. An existing id is left
+   * unchanged when the file differs, and nothing is deleted.
+   */
+  async applyWritingContent(
+    content: WritingContent,
+  ): Promise<WritingImportPlan> {
+    return this.db.transaction(async () => {
+      const plan = await this.diffWritingContent(content);
+      const prompts = await this.db.query(
+        `INSERT INTO writing_prompts(id,task,sphere,register,prompt,support_points,min_words,max_words,source,teacher_checked)
+        SELECT id,task,sphere,register,prompt,support_points,min_words,max_words,source,teacher_checked
+        FROM json_to_recordset($1::json) AS x(id TEXT,task TEXT,sphere TEXT,register TEXT,prompt TEXT,support_points TEXT,min_words INTEGER,max_words INTEGER,source TEXT,teacher_checked BOOLEAN)
+        ON CONFLICT(id) DO NOTHING`,
+        [writingPromptRows(content.prompts)],
+      );
+      const phrases = await this.db.query(
+        `INSERT INTO phrase_bank(id,kind,register,romanian,gloss,hebrew,tags)
+        SELECT id,kind,register,romanian,gloss,hebrew,tags
+        FROM json_to_recordset($1::json) AS x(id TEXT,kind TEXT,register TEXT,romanian TEXT,gloss TEXT,hebrew TEXT,tags TEXT)
+        ON CONFLICT(id) DO NOTHING`,
+        [phraseRows(content.phrases)],
+      );
+      if (
+        prompts.changes !== plan.prompts.insert ||
+        phrases.changes !== plan.phrases.insert
+      )
+        throw new Error(
+          "The writing import wrote a different number of rows than it compared. Nothing was saved.",
+        );
+      return plan;
+    });
+  }
+  private async diffWritingContent(
+    content: WritingContent,
+  ): Promise<WritingImportPlan> {
+    return {
+      prompts: diffById(
+        await this.writingPrompts(),
+        content.prompts,
+        promptIdentity,
+      ),
+      phrases: diffById(
+        await this.phraseBank(),
+        content.phrases,
+        phraseIdentity,
+      ),
+    };
+  }
   /** Appends a student's attempt. A retry with the same id writes nothing. */
   async recordStudyAttempt(
     actor: Actor,
@@ -509,3 +595,89 @@ const sentenceRows = (entries: readonly SentenceEntry[]) =>
   );
 const incomingSentences =
   "SELECT key,ro,en,also,meaning,position FROM json_to_recordset($1::json) AS x(key TEXT,ro TEXT,en TEXT,also TEXT,meaning TEXT,position INTEGER)";
+const writingPromptRows = (prompts: readonly WritingPrompt[]) =>
+  JSON.stringify(
+    prompts.map((prompt) => ({
+      id: prompt.id,
+      task: prompt.task,
+      sphere: prompt.sphere,
+      register: prompt.register,
+      prompt: prompt.prompt,
+      support_points: JSON.stringify(prompt.supportPoints),
+      min_words: prompt.minWords,
+      max_words: prompt.maxWords,
+      source: prompt.source,
+      teacher_checked: prompt.teacherChecked,
+    })),
+  );
+const phraseRows = (phrases: readonly Phrase[]) =>
+  JSON.stringify(
+    phrases.map((phrase) => ({
+      id: phrase.id,
+      kind: phrase.kind,
+      register: phrase.register,
+      romanian: phrase.romanian,
+      gloss: phrase.gloss,
+      hebrew: phrase.hebrew ?? null,
+      tags: JSON.stringify(phrase.tags),
+    })),
+  );
+
+function asBoolean(value: unknown): boolean {
+  if (typeof value === "boolean") return value;
+  if (typeof value === "number") return value !== 0;
+  if (typeof value === "string")
+    return value === "t" || value === "true" || value === "1";
+  return false;
+}
+function asJson(value: unknown): unknown {
+  return typeof value === "string" ? JSON.parse(value) : value;
+}
+const promptRowSchema = z.object({
+  id: z.string(),
+  task: z.string(),
+  sphere: z.string(),
+  register: z.string(),
+  prompt: z.string(),
+  support_points: z.unknown(),
+  min_words: z.coerce.number(),
+  max_words: z.coerce.number(),
+  source: z.string(),
+  teacher_checked: z.unknown(),
+});
+function writingPromptFromRow(row: unknown): WritingPrompt {
+  const record = promptRowSchema.parse(row);
+  return writingPromptSchema.parse({
+    id: record.id,
+    task: record.task,
+    sphere: record.sphere,
+    register: record.register,
+    prompt: record.prompt,
+    supportPoints: asJson(record.support_points),
+    minWords: record.min_words,
+    maxWords: record.max_words,
+    source: record.source,
+    teacherChecked: asBoolean(record.teacher_checked),
+  });
+}
+const phraseRowSchema = z.object({
+  id: z.string(),
+  kind: z.string(),
+  register: z.string(),
+  romanian: z.string(),
+  gloss: z.string(),
+  hebrew: z.string().nullable(),
+  tags: z.unknown(),
+});
+function phraseFromRow(row: unknown): Phrase {
+  const record = phraseRowSchema.parse(row);
+  return phraseSchema.parse({
+    id: record.id,
+    kind: record.kind,
+    register: record.register,
+    romanian: record.romanian,
+    gloss: record.gloss,
+    ...(record.hebrew ? { hebrew: record.hebrew } : {}),
+    tags: asJson(record.tags),
+  });
+}

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { englishGlossSchema } from "./english.ts";
+import { writingAttachmentSchema } from "./writing.ts";
 
 export function todayInIsrael(now = new Date()): string {
   return new Intl.DateTimeFormat("en-CA", {
@@ -83,8 +84,13 @@ const homeworkSchema = z.object({
       feedback: z.string(),
     }),
   ]),
+  // Absent on homework saved before B1 writing practice.
+  writing: writingAttachmentSchema.optional(),
 });
 export type Homework = z.infer<typeof homeworkSchema>;
+export function asHomework(value: unknown): Homework {
+  return homeworkSchema.parse(value);
+}
 
 const lessonSchema = z.object({
   id: lessonId,

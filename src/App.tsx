@@ -76,6 +76,7 @@ import {
   Menu,
   MessageCircle,
   Pencil,
+  PenLine,
   Plus,
   Search,
   Settings2,
@@ -102,6 +103,16 @@ import {
   type Word,
 } from "./model";
 import { useTeacherName } from "./teacher-name";
+import { WritingMarks, WritingPractice } from "./WritingPractice";
+import {
+  confirmWritingSave,
+  countWords,
+  flushPendingDraft,
+  rubricComplete,
+  WritingSaveConflict,
+  writingSaveResult,
+  type WritingScores,
+} from "./writing";
 
 import {
   ApiError,
@@ -135,6 +146,7 @@ const navigation: NavigationItem[] = [
   { id: "homework", label: "Homework", icon: ListTodo },
   { id: "vocabulary", label: "Vocabulary", icon: BookOpen },
   { id: "practice", label: "Practice", icon: Headphones },
+  { id: "writing", label: "Writing", icon: PenLine },
 ];
 const weekDates = studyWeekDates(TODAY);
 
@@ -414,6 +426,9 @@ export default function App({
   const [state, setState] = useState(workspace.state);
   const revision = useRef(workspace.revision);
   const saving = useRef(false);
+  const writingSave = useRef(false);
+  const writingGeneration = useRef(0);
+  const saveFailed = useRef(false);
   const dirty = useRef(false);
   const draft = useRef(workspace.state);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -483,10 +498,11 @@ export default function App({
     return () => window.clearTimeout(timer);
   }, [toast]);
 
-  async function persist(next: AppState) {
-    if (saving.current) return;
+  async function persist(next: AppState): Promise<boolean> {
+    if (saving.current) return false;
     saving.current = true;
     dirty.current = true;
+    saveFailed.current = false;
     setSaveStatus("Saving…");
     setSaveError(false);
     try {
@@ -502,40 +518,138 @@ export default function App({
         draft.current = saved.state;
         dirty.current = false;
         setSaveStatus("Shared space · Saved");
-      } else {
-        saveTimer.current = setTimeout(() => void persist(draft.current), 50);
+        return true;
       }
+      saveTimer.current = setTimeout(() => void persist(draft.current), 50);
+      return false;
     } catch (error) {
+      saveFailed.current = true;
       setSaveStatus(
         error instanceof Error
           ? error.message
           : "Your edit has not been saved.",
       );
       setSaveError(true);
+      return false;
     } finally {
       saving.current = false;
     }
   }
-  function commit(next: AppState) {
+  function commit(next: AppState): boolean {
+    if (writingSave.current) {
+      setToast("The letter is still being saved. That edit was not applied.");
+      return false;
+    }
     draft.current = next;
     setState(next);
     dirty.current = true;
     setSaveStatus("Unsaved changes…");
     if (saveTimer.current) clearTimeout(saveTimer.current);
     saveTimer.current = setTimeout(() => void persist(draft.current), 600);
+    return true;
+  }
+  async function submitWriting(task: Homework): Promise<boolean> {
+    if (writingSave.current) return false;
+    writingGeneration.current += 1;
+    writingSave.current = true;
+    setSaveError(false);
+    saveFailed.current = false;
+    try {
+      const settled = await flushPendingDraft({
+        isDirty: () => dirty.current,
+        isSaving: () => saving.current,
+        hasTimer: () => saveTimer.current !== null,
+        clearTimer: () => {
+          if (saveTimer.current) clearTimeout(saveTimer.current);
+          saveTimer.current = null;
+        },
+        hasFailed: () => saveFailed.current,
+        persist: () => persist(draft.current),
+        wait: () => new Promise((resolve) => setTimeout(resolve, 25)),
+      });
+      if (!settled) {
+        setSaveStatus(
+          "This letter is still in the editor. The other edit has not been saved.",
+        );
+        setSaveError(true);
+        return false;
+      }
+      saving.current = true;
+      setSaveStatus("Saving…");
+      const baseline = draft.current;
+      try {
+        const saved = await confirmWritingSave({
+          task,
+          state: baseline,
+          revision: revision.current,
+          put: (next, nextRevision) =>
+            request(
+              "/api/state",
+              workspaceSchema,
+              { state: next, revision: nextRevision },
+              "PUT",
+            ),
+          load: () => request("/api/state", workspaceSchema),
+        });
+        revision.current = saved.revision;
+        const applied = writingSaveResult({
+          baseline,
+          current: draft.current,
+          saved: saved.state,
+          task,
+        });
+        draft.current = applied.state;
+        setState(applied.state);
+        dirty.current = applied.pending;
+        if (applied.pending) {
+          setSaveStatus("Unsaved changes…");
+          if (saveTimer.current) clearTimeout(saveTimer.current);
+          saveTimer.current = setTimeout(() => void persist(draft.current), 50);
+        } else setSaveStatus("Shared space · Saved");
+        return true;
+      } catch (error) {
+        setSaveStatus(
+          error instanceof WritingSaveConflict
+            ? error.message
+            : error instanceof Error
+              ? error.message
+              : "Your letter has not been saved.",
+        );
+        setSaveError(dirty.current);
+        return false;
+      } finally {
+        saving.current = false;
+      }
+    } finally {
+      writingSave.current = false;
+    }
   }
   function receiveWorkspace(next: Workspace) {
-    if (dirty.current || saving.current) {
+    if (dirty.current || saving.current || writingSave.current) {
       setToast("Save or discard your pending learning edit first.");
       return;
     }
+    if (next.revision < revision.current) return;
     revision.current = next.revision;
     draft.current = next.state;
     setState(next.state);
   }
   async function discardEdit() {
+    if (writingSave.current) {
+      setToast("The letter is still being saved.");
+      return;
+    }
+    const generation = writingGeneration.current;
     try {
       const next = await request("/api/state", workspaceSchema);
+      if (writingGeneration.current !== generation) {
+        setToast(
+          writingSave.current
+            ? "The letter is still being saved."
+            : "The letter was saved while this reload was in flight, so the reload was not applied.",
+        );
+        return;
+      }
       revision.current = next.revision;
       draft.current = next.state;
       setState(next.state);
@@ -558,12 +672,19 @@ export default function App({
   }
   useEffect(() => {
     const timer = window.setInterval(() => {
-      if (dirty.current || saving.current || document.hidden) return;
+      if (
+        dirty.current ||
+        saving.current ||
+        writingSave.current ||
+        document.hidden
+      )
+        return;
       void request("/api/state", workspaceSchema)
         .then((next) => {
           if (
             !dirty.current &&
             !saving.current &&
+            !writingSave.current &&
             next.revision > revision.current
           ) {
             revision.current = next.revision;
@@ -782,7 +903,7 @@ export default function App({
             role={role}
             onClose={() => setCapture({ kind: "closed" })}
             onSave={(word) => {
-              commit({
+              const accepted = commit({
                 ...state,
                 words: state.words.some((existing) => existing.id === word.id)
                   ? state.words.map((existing) =>
@@ -790,6 +911,7 @@ export default function App({
                     )
                   : [word, ...state.words],
               });
+              if (!accepted) return;
               setToast(`“${word.romanian}” saved to your vocabulary.`);
               setCapture({ kind: "closed" });
             }}
@@ -1087,7 +1209,7 @@ export default function App({
               window.scrollTo({ top: 0, behavior: "smooth" });
             }}
             onConfirm={(word) => {
-              commit({
+              const accepted = commit({
                 ...state,
                 words: state.words.map((item) =>
                   item.id === word.id
@@ -1095,6 +1217,7 @@ export default function App({
                     : item,
                 ),
               });
+              if (!accepted) return;
               setToast(`Meaning marked as checked by ${teacherName}.`);
             }}
           />
@@ -1119,6 +1242,22 @@ export default function App({
             formOpen={capture.kind !== "closed"}
           />
         )}
+        {view === "writing" && (
+          <WritingPractice
+            onSubmit={async (task) => {
+              const accepted = await submitWriting(task);
+              if (!accepted) {
+                setToast(
+                  "This letter is still in the editor. It has not been submitted.",
+                );
+                return false;
+              }
+              openHomework(task);
+              setToast(`Submitted. ${teacherName} can mark the four criteria.`);
+              return true;
+            }}
+          />
+        )}
         {view === "homework" && (
           <HomeworkView
             initialTaskId={homeworkFocus}
@@ -1139,7 +1278,9 @@ export default function App({
             notify={setToast}
             onHomework={() => go("homework")}
             onWorkspace={receiveWorkspace}
-            canChange={() => !dirty.current && !saving.current}
+            canChange={() =>
+              !dirty.current && !saving.current && !writingSave.current
+            }
           />
         )}
         {view === "settings" && (
@@ -1149,7 +1290,9 @@ export default function App({
               role={role}
               revision={() => revision.current}
               onWorkspace={receiveWorkspace}
-              canChange={() => !dirty.current && !saving.current}
+              canChange={() =>
+                !dirty.current && !saving.current && !writingSave.current
+              }
             />
             <Settings state={state} role={role} />
           </>
@@ -2421,6 +2564,245 @@ function Practice({
   );
 }
 
+function WritingBrief({ task }: { task: Homework }) {
+  if (!task.writing) return null;
+  return (
+    <div className="writing-brief">
+      <p className="quiet">
+        Cover every point · {task.writing.minWords}–{task.writing.maxWords}{" "}
+        words · 10 points
+      </p>
+      <ul>
+        {task.writing.supportPoints.map((point, index) => (
+          <li key={`${task.id}-${index}`}>{point}</li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function StudentDraft({
+  task,
+  teacherName,
+  onPatch,
+  onAddWord,
+  onFilter,
+  notify,
+}: {
+  task: Homework;
+  teacherName: string;
+  onPatch: (task: Homework) => boolean;
+  onAddWord: () => void;
+  onFilter: (filter: Homework["work"]["kind"]) => void;
+  notify: (message: string) => void;
+}) {
+  if (task.work.kind !== "todo") return null;
+  const draft = task.work.draft;
+  return (
+    <>
+      <label>
+        Your draft
+        <textarea
+          rows={6}
+          value={draft}
+          onChange={(event) =>
+            onPatch({
+              ...task,
+              work: { kind: "todo", draft: event.target.value },
+            })
+          }
+          placeholder="Write your answer here. Your draft saves as you type."
+        />
+      </label>
+      <div className="form-actions">
+        <button className="text-link" onClick={onAddWord}>
+          <Icon icon={Plus} size={15} />
+          Keep an unfamiliar word
+        </button>
+        <Button
+          disabled={!draft.trim()}
+          onClick={() => {
+            const text = draft.trim();
+            if (!text) return;
+            if (!onPatch({ ...task, work: { kind: "submitted", text } }))
+              return;
+            onFilter("submitted");
+            notify(`Submitted. ${teacherName} can now review your homework.`);
+          }}
+          icon={ArrowRight}
+        >
+          Submit for review
+        </Button>
+      </div>
+    </>
+  );
+}
+
+function ReviewFeedback({
+  task,
+  role,
+  teacherName,
+  feedback,
+  scores,
+  onFeedback,
+  onPatch,
+  onFilter,
+  notify,
+}: {
+  task: Homework;
+  role: Role;
+  teacherName: string;
+  feedback: string;
+  scores: WritingScores | null;
+  onFeedback: (feedback: string) => void;
+  onPatch: (task: Homework) => boolean;
+  onFilter: (filter: Homework["work"]["kind"]) => void;
+  notify: (message: string) => void;
+}) {
+  if (task.work.kind === "reviewed") {
+    return (
+      <div className="teacher-feedback">
+        <span>
+          <Icon icon={MessageCircle} size={17} />
+          {role === "teacher" ? "Your feedback" : `${teacherName}’s feedback`}
+        </span>
+        <p>{task.work.feedback}</p>
+      </div>
+    );
+  }
+  if (role !== "teacher" || task.work.kind !== "submitted") {
+    return (
+      <p className="quiet">
+        Ready for {teacherName}’s review. No email is sent by this shared space.
+      </p>
+    );
+  }
+  const text = task.work.text;
+  const marked = !task.writing || rubricComplete(scores);
+  const canSave = feedback.trim().length > 0 && marked;
+  return (
+    <>
+      <label>
+        Your feedback
+        <textarea
+          rows={3}
+          value={feedback}
+          onChange={(event) => onFeedback(event.target.value)}
+          placeholder="What went well? What should Snir practice next?"
+        />
+      </label>
+      <div className="form-actions">
+        <Button
+          disabled={!canSave}
+          onClick={() => {
+            if (!canSave) return;
+            if (
+              !onPatch({
+                ...task,
+                ...(task.writing && scores
+                  ? { writing: { ...task.writing, scores } }
+                  : {}),
+                work: { kind: "reviewed", text, feedback: feedback.trim() },
+              })
+            )
+              return;
+            onFilter("reviewed");
+            notify(
+              task.writing
+                ? "Marks and feedback saved for Snir."
+                : "Feedback saved for Snir.",
+            );
+          }}
+          icon={Check}
+        >
+          Save feedback
+        </Button>
+      </div>
+    </>
+  );
+}
+
+function AssignmentBody({
+  task,
+  role,
+  teacherName,
+  feedback,
+  scores,
+  onFeedback,
+  onScores,
+  onPatch,
+  onAddWord,
+  onFilter,
+  notify,
+}: {
+  task: Homework;
+  role: Role;
+  teacherName: string;
+  feedback: string;
+  scores: WritingScores | null;
+  onFeedback: (feedback: string) => void;
+  onScores: (scores: WritingScores | null) => void;
+  onPatch: (task: Homework) => boolean;
+  onAddWord: () => void;
+  onFilter: (filter: Homework["work"]["kind"]) => void;
+  notify: (message: string) => void;
+}) {
+  const marking = task.work.kind === "submitted" && role === "teacher";
+  const shownScores =
+    marking && scores && task.writing ? scores : task.writing?.scores;
+  return (
+    <div className="assignment-body">
+      <p>{task.instructions}</p>
+      <WritingBrief task={task} />
+      {task.work.kind === "todo" && role === "teacher" && (
+        <p className="quiet">
+          Waiting for Snir to submit this assignment. His draft controls are in
+          his learning space.
+        </p>
+      )}
+      {task.work.kind === "todo" && role === "student" && (
+        <StudentDraft
+          task={task}
+          teacherName={teacherName}
+          onPatch={onPatch}
+          onAddWord={onAddWord}
+          onFilter={onFilter}
+          notify={notify}
+        />
+      )}
+      {task.work.kind !== "todo" && (
+        <>
+          <div className="submitted-answer">
+            <span className="quiet">
+              {role === "teacher" ? "Snir’s submission" : "Your submission"}
+              {task.writing ? ` · ${countWords(task.work.text)} words` : ""}
+            </span>
+            <p>{task.work.text}</p>
+          </div>
+          {task.writing && shownScores && (
+            <WritingMarks
+              scores={shownScores}
+              editable={marking}
+              onScores={onScores}
+            />
+          )}
+          <ReviewFeedback
+            task={task}
+            role={role}
+            teacherName={teacherName}
+            feedback={feedback}
+            scores={scores}
+            onFeedback={onFeedback}
+            onPatch={onPatch}
+            onFilter={onFilter}
+            notify={notify}
+          />
+        </>
+      )}
+    </div>
+  );
+}
+
 function HomeworkView({
   initialTaskId,
   tasks,
@@ -2432,7 +2814,7 @@ function HomeworkView({
   initialTaskId: Homework["id"] | null;
   tasks: Homework[];
   role: Role;
-  onChange: (tasks: Homework[]) => void;
+  onChange: (tasks: Homework[]) => boolean;
   notify: (message: string) => void;
   onAddWord: () => void;
 }) {
@@ -2450,9 +2832,12 @@ function HomeworkView({
       null,
   );
   const [feedback, setFeedback] = useState("");
+  const [scores, setScores] = useState<WritingScores | null>(
+    focusedTask?.writing?.scores ?? null,
+  );
   const [adding, setAdding] = useState(false);
-  function patch(task: Homework) {
-    onChange(tasks.map((item) => (item.id === task.id ? task : item)));
+  function patch(task: Homework): boolean {
+    return onChange(tasks.map((item) => (item.id === task.id ? task : item)));
   }
   const filtered = tasks.filter((task) => task.work.kind === filter);
   return (
@@ -2480,18 +2865,21 @@ function HomeworkView({
             const title = String(data.get("title") ?? "").trim();
             const instructions = String(data.get("instructions") ?? "").trim();
             if (!title || !instructions) return;
-            onChange([
-              {
-                id: taskId.parse(crypto.randomUUID()),
-                title,
-                instructions,
-                minutes: 15,
-                due: addDays(TODAY, 1),
-                lessonTitle: "Romanian practice",
-                work: { kind: "todo", draft: "" },
-              },
-              ...tasks,
-            ]);
+            if (
+              !onChange([
+                {
+                  id: taskId.parse(crypto.randomUUID()),
+                  title,
+                  instructions,
+                  minutes: 15,
+                  due: addDays(TODAY, 1),
+                  lessonTitle: "Romanian practice",
+                  work: { kind: "todo", draft: "" },
+                },
+                ...tasks,
+              ])
+            )
+              return;
             setAdding(false);
             setFilter("todo");
             notify("Homework added to your shared workspace.");
@@ -2531,6 +2919,7 @@ function HomeworkView({
             onClick={() => {
               setFilter(tab.id);
               setOpened(null);
+              setScores(null);
             }}
           >
             {tab.label}
@@ -2549,8 +2938,10 @@ function HomeworkView({
             <button
               className="assignment-heading"
               onClick={() => {
-                setOpened(opened === task.id ? null : task.id);
+                const next = opened === task.id ? null : task.id;
+                setOpened(next);
                 setFeedback("");
+                setScores(task.writing ? { ...task.writing.scores } : null);
               }}
               aria-expanded={opened === task.id}
             >
@@ -2570,124 +2961,19 @@ function HomeworkView({
               <Icon icon={ChevronDown} size={20} />
             </button>
             {opened === task.id && (
-              <div className="assignment-body">
-                <p>{task.instructions}</p>
-                {task.work.kind === "todo" && role === "teacher" ? (
-                  <p className="quiet">
-                    Waiting for Snir to submit this assignment. His draft
-                    controls are in his learning space.
-                  </p>
-                ) : task.work.kind === "todo" ? (
-                  <>
-                    <label>
-                      Your draft
-                      <textarea
-                        rows={6}
-                        value={task.work.draft}
-                        onChange={(event) =>
-                          patch({
-                            ...task,
-                            work: { kind: "todo", draft: event.target.value },
-                          })
-                        }
-                        placeholder="Write your answer here. Your draft saves as you type."
-                      />
-                    </label>
-                    <div className="form-actions">
-                      <button className="text-link" onClick={onAddWord}>
-                        <Icon icon={Plus} size={15} />
-                        Keep an unfamiliar word
-                      </button>
-                      <Button
-                        disabled={!task.work.draft.trim()}
-                        onClick={() => {
-                          if (
-                            task.work.kind !== "todo" ||
-                            !task.work.draft.trim()
-                          )
-                            return;
-                          patch({
-                            ...task,
-                            work: {
-                              kind: "submitted",
-                              text: task.work.draft.trim(),
-                            },
-                          });
-                          setFilter("submitted");
-                          notify(
-                            `Submitted. ${teacherName} can now review your homework.`,
-                          );
-                        }}
-                        icon={ArrowRight}
-                      >
-                        Submit for review
-                      </Button>
-                    </div>
-                  </>
-                ) : (
-                  <>
-                    <div className="submitted-answer">
-                      <span className="quiet">
-                        {role === "teacher"
-                          ? "Snir’s submission"
-                          : "Your submission"}
-                      </span>
-                      <p>{task.work.text}</p>
-                    </div>
-                    {task.work.kind === "reviewed" ? (
-                      <div className="teacher-feedback">
-                        <span>
-                          <Icon icon={MessageCircle} size={17} />
-                          {role === "teacher"
-                            ? "Your feedback"
-                            : `${teacherName}’s feedback`}
-                        </span>
-                        <p>{task.work.feedback}</p>
-                      </div>
-                    ) : role === "teacher" ? (
-                      <>
-                        <label>
-                          Your feedback
-                          <textarea
-                            rows={3}
-                            value={feedback}
-                            onChange={(event) =>
-                              setFeedback(event.target.value)
-                            }
-                            placeholder="What went well? What should Snir practice next?"
-                          />
-                        </label>
-                        <div className="form-actions">
-                          <Button
-                            disabled={!feedback.trim()}
-                            onClick={() => {
-                              if (task.work.kind !== "submitted") return;
-                              patch({
-                                ...task,
-                                work: {
-                                  kind: "reviewed",
-                                  text: task.work.text,
-                                  feedback: feedback.trim(),
-                                },
-                              });
-                              setFilter("reviewed");
-                              notify("Feedback saved for Snir.");
-                            }}
-                            icon={Check}
-                          >
-                            Save feedback
-                          </Button>
-                        </div>
-                      </>
-                    ) : (
-                      <p className="quiet">
-                        Ready for {teacherName}’s review. No email is sent by
-                        this shared space.
-                      </p>
-                    )}
-                  </>
-                )}
-              </div>
+              <AssignmentBody
+                task={task}
+                role={role}
+                teacherName={teacherName}
+                feedback={feedback}
+                scores={scores}
+                onFeedback={setFeedback}
+                onScores={setScores}
+                onPatch={patch}
+                onAddWord={onAddWord}
+                onFilter={setFilter}
+                notify={notify}
+              />
             )}
           </section>
         ))}

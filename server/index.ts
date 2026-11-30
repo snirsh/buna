@@ -7,8 +7,13 @@ import { readFile } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { z } from "zod";
-import { stateSchema, durationSchema } from "../src/model.ts";
-import { Store, ApiError, studyAttemptSchema, type Actor } from "./store.ts";
+import { stateSchema, durationSchema, type AppState } from "../src/model.ts";
+import {
+  Store,
+  ApiError,
+  studyAttemptSchema,
+  type Actor,
+} from "./store.ts";
 import {
   Calendar,
   incomingWarningSchema,
@@ -20,10 +25,11 @@ import { cancelRequestSchema } from "../src/cancellations.ts";
 import { renderProposalEmail } from "./mail.ts";
 import {
   authorizeSave,
-  preserveStoredWordFieldsInBody,
+  preserveStoredLearningFields,
   requireEnglishGlosses,
   requireEnglishOnImport,
 } from "./policy.ts";
+import { blankScores, submissionMatchesPrompt } from "../src/writing.ts";
 import { bearerMatches, exportWords } from "./export.ts";
 import {
   buildAnswerIndex,
@@ -248,11 +254,43 @@ function owner(actor: Actor) {
   if (actor.role !== "student")
     throw new ApiError(403, "Only Snir can manage this connection.");
 }
-function json(response: ServerResponse, status: number, value: unknown) {
+function json(
+  response: ServerResponse,
+  status: number,
+  value: unknown,
+  headers: Record<string, string> = {},
+) {
   response.writeHead(status, {
     "Content-Type": "application/json; charset=utf-8",
+    ...headers,
   });
   response.end(JSON.stringify(value));
+}
+async function requireWritingPrompts(
+  store: Store,
+  previous: AppState,
+  next: AppState,
+) {
+  const added = next.homework.filter(
+    (task) =>
+      task.writing && !previous.homework.some((old) => old.id === task.id),
+  );
+  if (!added.length) return;
+  const prompts = new Map(
+    (await store.writingPrompts()).map((prompt) => [prompt.id, prompt]),
+  );
+  for (const task of added) {
+    const prompt = task.writing
+      ? prompts.get(task.writing.promptId)
+      : undefined;
+    if (!task.writing || !prompt || !submissionMatchesPrompt(task, prompt))
+      throw new ApiError(
+        400,
+        prompt
+          ? "This submission does not match the saved prompt. Reload Writing and submit it again."
+          : "That writing prompt is not in the app. Reload Writing and choose it again.",
+      );
+  }
 }
 export async function createApplication(config: Config) {
   const store = await Store.open(config.databasePath, config.databaseUrl);
@@ -568,6 +606,16 @@ export async function createApplication(config: Config) {
             }),
           );
         }
+        if (url.pathname === "/api/writing" && method === "GET")
+          return json(
+            response,
+            200,
+            {
+              prompts: await store.writingPrompts(),
+              phrases: await store.phraseBank(),
+            },
+            { "Cache-Control": "no-store" },
+          );
         if (url.pathname === "/api/practice/sentences" && method === "GET") {
           owner(actor);
           const gzip = /\bgzip\b/u.test(
@@ -605,7 +653,7 @@ export async function createApplication(config: Config) {
           const raw = await body(request),
             current = await store.workspace(),
             input = saveSchema.parse(
-              preserveStoredWordFieldsInBody(raw, current.state.words),
+              preserveStoredLearningFields(raw, current.state),
             );
           if (input.revision !== current.revision)
             throw new ApiError(
@@ -614,6 +662,7 @@ export async function createApplication(config: Config) {
             );
           authorizeSave(actor, current.state, input.state);
           requireEnglishGlosses(current.state.words, input.state.words);
+          await requireWritingPrompts(store, current.state, input.state);
           return json(
             response,
             200,
@@ -625,7 +674,7 @@ export async function createApplication(config: Config) {
           const raw = await body(request),
             current = await store.workspace(),
             input = saveSchema.parse(
-              preserveStoredWordFieldsInBody(raw, current.state.words),
+              preserveStoredLearningFields(raw, current.state),
             );
           if (input.revision !== current.revision)
             throw new ApiError(409, "Reload the workspace before importing.");
@@ -639,6 +688,9 @@ export async function createApplication(config: Config) {
             if (!homework.has(task.id))
               homework.set(task.id, {
                 ...task,
+                ...(task.writing
+                  ? { writing: { ...task.writing, scores: blankScores() } }
+                  : {}),
                 work:
                   task.work.kind === "reviewed"
                     ? task.work.text.length
@@ -646,21 +698,20 @@ export async function createApplication(config: Config) {
                       : { kind: "todo", draft: "" }
                     : task.work,
               });
+          const imported = {
+            ...current.state,
+            words: [...words.values()],
+            homework: [...homework.values()],
+            reviewCount: Math.max(
+              current.state.reviewCount,
+              input.state.reviewCount,
+            ),
+          };
+          await requireWritingPrompts(store, current.state, imported);
           return json(
             response,
             200,
-            await store.save(
-              {
-                ...current.state,
-                words: [...words.values()],
-                homework: [...homework.values()],
-                reviewCount: Math.max(
-                  current.state.reviewCount,
-                  input.state.reviewCount,
-                ),
-              },
-              current.revision,
-            ),
+            await store.save(imported, current.revision),
           );
         }
         if (url.pathname === "/api/invite" && method === "POST") {
