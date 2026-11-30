@@ -57,8 +57,9 @@ export function ExamDrills({ onPractice }: { onPractice: () => void }) {
   const [phase, setPhase] = useState<
     "answer" | "checking" | "feedback" | "summary"
   >("answer");
-  const [answers, setAnswers] = useState<Record<string, string>>({});
-  const [results, setResults] = useState<Record<string, ExamCheck>>({});
+  // Maps, because an item id such as "constructor" is also an Object key.
+  const [answers, setAnswers] = useState(() => new Map<string, string>());
+  const [results, setResults] = useState(() => new Map<string, ExamCheck>());
   const [error, setError] = useState("");
   const [round, setRound] = useState<RoundMark[]>([]);
   // A new attempt remounts the listening panel, so its recording can play again.
@@ -67,8 +68,8 @@ export function ExamDrills({ onPractice }: { onPractice: () => void }) {
   const started = useRef(Date.now());
   const roundToken = useRef(0);
   const stepOnScreen = useRef<string | undefined>(undefined);
-  const submission = useRef(0);
-  const latestMissed = useRef(new Map<string, number>());
+  // The attempt each item has in flight. A restart can leave one running.
+  const sending = useRef(new Map<string, Promise<unknown>>());
   const fields = useRef(new Map<string, HTMLInputElement>());
   const lastField = useRef<string | null>(null);
   const title = useRef<HTMLHeadingElement>(null);
@@ -162,7 +163,7 @@ export function ExamDrills({ onPractice }: { onPractice: () => void }) {
       missed.has(item.id),
   ).length;
 
-  const answerOf = (id: string) => (answers[id] ?? "").trim();
+  const answerOf = (id: string) => (answers.get(id) ?? "").trim();
   const complete = step?.items.every((item) => answerOf(item.id)) ?? false;
 
   async function submit(event: FormEvent) {
@@ -178,36 +179,43 @@ export function ExamDrills({ onPractice }: { onPractice: () => void }) {
     const stillThisRound = () =>
       stamp.token === roundToken.current &&
       stamp.stepKey === stepOnScreen.current;
-    // Grades kept from a partly failed Check are not sent again. Every request
-    // settles before Check is offered again, so attempts never overlap.
+    // Grades kept from a partly failed Check are not sent again. An item's
+    // attempt waits for the one a restart left in flight, so the server stores
+    // them in order and its latest attempt is the grade shown here.
     const settled = await Promise.allSettled(
       step.items
-        .filter((item) => !results[item.id])
+        .filter((item) => !results.has(item.id))
         .map(async (item): Promise<RoundMark> => {
-          const serial = ++submission.current;
-          const graded = await request("/api/exam/attempts", examCheckSchema, {
-            itemId: item.id,
-            answer: answerOf(item.id),
-            seconds,
-          });
-          if ((latestMissed.current.get(item.id) ?? 0) <= serial) {
-            latestMissed.current.set(item.id, serial);
-            setMissedIds((ids) =>
-              graded.missed
-                ? ids.includes(item.id)
-                  ? ids
-                  : [...ids, item.id]
-                : ids.filter((id) => id !== item.id),
+          const answer = answerOf(item.id);
+          const send = (sending.current.get(item.id) ?? Promise.resolve())
+            .catch(() => undefined)
+            .then(() =>
+              request("/api/exam/attempts", examCheckSchema, {
+                itemId: item.id,
+                answer,
+                seconds,
+              }),
             );
-          }
+          sending.current.set(item.id, send);
+          const graded = await send.finally(() => {
+            if (sending.current.get(item.id) === send)
+              sending.current.delete(item.id);
+          });
+          setMissedIds((ids) =>
+            graded.missed
+              ? ids.includes(item.id)
+                ? ids
+                : [...ids, item.id]
+              : ids.filter((id) => id !== item.id),
+          );
           return { id: item.id, result: graded };
         }),
     );
     if (!stillThisRound()) return;
-    const graded = { ...results };
+    const graded = new Map(results);
     for (const outcome of settled)
       if (outcome.status === "fulfilled")
-        graded[outcome.value.id] = outcome.value.result;
+        graded.set(outcome.value.id, outcome.value.result);
     setResults(graded);
     const failure = settled.find(
       (outcome): outcome is PromiseRejectedResult =>
@@ -224,17 +232,23 @@ export function ExamDrills({ onPractice }: { onPractice: () => void }) {
     }
     setRound((list) => [
       ...list,
-      ...step.items.map((item) => ({ id: item.id, result: graded[item.id] })),
+      ...step.items.flatMap((item) => {
+        const result = graded.get(item.id);
+        return result ? [{ id: item.id, result }] : [];
+      }),
     ]);
     setPhase("feedback");
   }
 
   /** A changed answer drops any grade kept for it, so it is checked again. */
   function setAnswer(id: string, value: string) {
-    setAnswers((current) => ({ ...current, [id]: value }));
+    const changed = answerOf(id) !== value.trim();
+    setAnswers((current) => new Map(current).set(id, value));
+    if (!changed) return;
     setResults((current) => {
-      if (!(id in current)) return current;
-      const { [id]: _dropped, ...rest } = current;
+      if (!current.has(id)) return current;
+      const rest = new Map(current);
+      rest.delete(id);
       return rest;
     });
   }
@@ -245,7 +259,7 @@ export function ExamDrills({ onPractice }: { onPractice: () => void }) {
       typed.find((item) => item.id === lastField.current)?.id ?? typed[0]?.id;
     if (!id) return;
     const field = fields.current.get(id);
-    const value = answers[id] ?? "";
+    const value = answers.get(id) ?? "";
     const start = field?.selectionStart ?? value.length;
     const end = field?.selectionEnd ?? start;
     setAnswer(id, value.slice(0, start) + letter + value.slice(end));
@@ -257,8 +271,8 @@ export function ExamDrills({ onPractice }: { onPractice: () => void }) {
 
   function clearStep() {
     setPhase("answer");
-    setAnswers({});
-    setResults({});
+    setAnswers(new Map());
+    setResults(new Map());
     setError("");
   }
 
@@ -410,7 +424,7 @@ export function ExamDrills({ onPractice }: { onPractice: () => void }) {
     };
 
     if (!step.script) {
-      const result = results[first.id];
+      const result = results.get(first.id);
       return (
         <>
           {first.payload.passage && (
@@ -438,7 +452,7 @@ export function ExamDrills({ onPractice }: { onPractice: () => void }) {
                 id="drill-answer"
                 label="Your answer"
                 choicesLabel="Choices"
-                value={answers[first.id] ?? ""}
+                value={answers.get(first.id) ?? ""}
                 disabled={checking}
                 autoFocus
                 fieldRef={fieldRef(first.id)}
@@ -456,13 +470,13 @@ export function ExamDrills({ onPractice }: { onPractice: () => void }) {
 
     const feedback = phase === "feedback";
     const right = step.items.filter(
-      (item) => results[item.id]?.verdict === "correct",
+      (item) => results.get(item.id)?.verdict === "correct",
     ).length;
     const questions = (
       <ol className="drill-questions">
         {step.items.map((item, position) => {
           const number = position + 1;
-          const result = results[item.id];
+          const result = results.get(item.id);
           return (
             <li key={item.id}>
               <span className="drill-letter" aria-hidden="true">
@@ -483,7 +497,7 @@ export function ExamDrills({ onPractice }: { onPractice: () => void }) {
                     id={`drill-answer-${number}`}
                     label={`Answer ${number}`}
                     choicesLabel={`Choices for question ${number}`}
-                    value={answers[item.id] ?? ""}
+                    value={answers.get(item.id) ?? ""}
                     disabled={checking}
                     fieldRef={fieldRef(item.id)}
                     onFocus={() => (lastField.current = item.id)}
@@ -514,7 +528,7 @@ export function ExamDrills({ onPractice }: { onPractice: () => void }) {
           <>
             <p className="drill-step-score" role="status">
               {right} of {step.items.length} correct.
-              {step.items.some((item) => results[item.id]?.missed)
+              {step.items.some((item) => results.get(item.id)?.missed)
                 ? " Missed questions come back for another try."
                 : ""}
             </p>

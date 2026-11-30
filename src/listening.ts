@@ -33,14 +33,9 @@ export function parseListeningSpeed(stored: string | null): ListeningSpeed {
   return stored === "slower" ? "slower" : "normal";
 }
 
-export type SpeechChunk = { text: string; speaker: number | null };
-
-// Exam recordings do not announce who is speaking, so a "Name:" prefix is not
-// read aloud and speakers are told apart by pitch. A script is a dialogue only
-// when two different names open lines, so a lone label such as "Atenție:" in
-// narration is still read.
-const turnPattern =
-  /^(\p{Lu}[\p{L}.'’-]*(?:[ \t]+\p{Lu}[\p{L}.'’-]*){0,2})[ \t]*:[ \t]*(\S.*)$/u;
+// Every line is read as written, so a dialogue's "Name:" prefixes are spoken.
+// Plain text cannot tell a speaker's name from a narration label such as
+// "Atenție:", and reading both is right for narration and clear for dialogue.
 const sentenceBreak = /(?<=[.!?…]["'”»)]*)\s+/u;
 const finerBreaks = [/(?<=[,;:–—])\s+/u, /\s+/u];
 
@@ -48,28 +43,13 @@ const finerBreaks = [/(?<=[,;:–—])\s+/u, /\s+/u];
  * The script cut into utterances of at most `maxLength` characters, because
  * Chrome stops reading a long utterance partway through.
  */
-export function speechChunks(script: string, maxLength = 160): SpeechChunk[] {
-  const lines = script
+export function speechChunks(script: string, maxLength = 160): string[] {
+  return script
     .split(/\r?\n/u)
     .map((line) => line.trim())
-    .filter(Boolean);
-  const turns = lines.map((line) => turnPattern.exec(line));
-  const names = new Set(turns.flatMap((turn) => (turn?.[1] ? [turn[1]] : [])));
-  const speakers = new Map<string, number>();
-  const chunks: SpeechChunk[] = [];
-  lines.forEach((line, index) => {
-    const turn = names.size > 1 ? turns[index] : null;
-    const name = turn?.[1];
-    let speaker: number | null = null;
-    if (name) {
-      speaker = speakers.get(name) ?? speakers.size;
-      speakers.set(name, speaker);
-    }
-    for (const sentence of (turn?.[2] ?? line).split(sentenceBreak))
-      for (const text of fit(sentence, maxLength, 0))
-        chunks.push({ text, speaker });
-  });
-  return chunks;
+    .filter(Boolean)
+    .flatMap((line) => line.split(sentenceBreak))
+    .flatMap((sentence) => fit(sentence, maxLength, 0));
 }
 
 function fit(text: string, max: number, level: number): string[] {
@@ -93,10 +73,13 @@ function fit(text: string, max: number, level: number): string[] {
   return chunks;
 }
 
-const pitches = [1, 0.8, 1.2];
-
-export function speakerPitch(speaker: number | null): number {
-  return speaker === null ? 1 : (pitches[speaker % pitches.length] ?? 1);
+/**
+ * How long one chunk may take before its run counts as failed. Some browsers
+ * drop `onend` and `onerror`, and exam mode waits for the recording to end.
+ * Generous: twice a slow reading pace plus ten seconds.
+ */
+export function chunkDeadline(text: string, speed: ListeningSpeed): number {
+  return 10_000 + (text.length * 150) / speechRate[speed];
 }
 
 /** `run` counts plays, so a callback from a cancelled play is ignored. */

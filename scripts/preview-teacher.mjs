@@ -18,6 +18,15 @@ const origin = `http://localhost:${port}`;
 const directory = await mkdtemp(join(tmpdir(), "buna-teacher-preview-"));
 // Runs on every exit, including a failed startup, so no copy of the data stays.
 process.once("exit", () => rmSync(directory, { recursive: true, force: true }));
+// Ctrl+C skips "exit" listeners unless a handler exits, so one is set from the
+// start. Once the store opens, `stop` closes the server, then the store.
+let stop = async () => {};
+for (const signal of ["SIGINT", "SIGTERM"]) {
+  process.once(signal, async () => {
+    await stop();
+    process.exit(0);
+  });
+}
 const config = {
   origin,
   allowedOrigins: [origin],
@@ -35,6 +44,7 @@ const config = {
   databaseUrl: null,
 };
 const app = await createApplication(config);
+stop = () => app.store.close();
 await app.store.upsertPracticeSentences(sentences);
 // Drills show the fake test fixture. PREVIEW_EXAM_CONTENT adds a local folder
 // of exam JSON (such as the gitignored data/exam) for a fuller look.
@@ -275,11 +285,5 @@ server.listen(port, "127.0.0.1", () => {
     `Example lesson and busy period: ${day}. Real Google requests are blocked.`,
   );
 });
-for (const signal of ["SIGINT", "SIGTERM"]) {
-  process.once(signal, () =>
-    server.close(async () => {
-      await app.store.close();
-      process.exit(0);
-    }),
-  );
-}
+stop = () =>
+  new Promise((resolve) => server.close(resolve)).then(() => app.store.close());

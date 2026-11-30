@@ -469,6 +469,29 @@ export function examItemFromRow(row: unknown): ExamItem {
   });
 }
 
+const storedId = z.object({ id: z.string() });
+
+/**
+ * Stored rows as items in exam order. A row that today's rules reject, such as
+ * a listening item stored before listening needed a passage, is left out and
+ * its id listed, so one old row cannot take the rest of the catalog with it.
+ */
+export function readExamRows(rows: readonly unknown[]): {
+  items: ExamItem[];
+  unreadable: string[];
+} {
+  const items: ExamItem[] = [];
+  const unreadable: string[] = [];
+  for (const row of rows) {
+    try {
+      items.push(examItemFromRow(row));
+    } catch {
+      unreadable.push(storedId.safeParse(row).data?.id ?? "(no id)");
+    }
+  }
+  return { items: items.sort(compareExamOrder), unreadable };
+}
+
 export function sameExamItem(a: ExamItem, b: ExamItem): boolean {
   return stable(a) === stable(b);
 }

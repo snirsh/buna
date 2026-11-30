@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomBytes } from "node:crypto";
 import fixture from "./exam-items.fixture.json" with { type: "json" };
-import { examItemSchema, type ExamItem } from "../src/exam.ts";
+import { examItemSchema, examItemToRow, type ExamItem } from "../src/exam.ts";
 import { createApplication, type Config } from "./index.ts";
 import { Store } from "./store.ts";
 
@@ -177,6 +177,52 @@ test("a missed drill stays missed until a later attempt scores the point", async
         strict: false,
       }),
       /no longer available/,
+    );
+  } finally {
+    await f.close();
+  }
+});
+
+test("a stored listening row without a passage stays out of drills and imports", async () => {
+  const f = await store();
+  try {
+    await f.store.addExamItems(items);
+    // Rows saved before listening needed a passage are still in old databases.
+    const legacy = items.find((item) => item.id === "fixture-listen-a-1");
+    assert.ok(legacy?.itemType === "tf");
+    const { passage: _passage, ...payload } = legacy.payload;
+    const row = examItemToRow({ ...legacy, id: "legacy-listen-1", groupId: "legacy-listen-1" });
+    await f.store.db
+      .prepare(
+        "INSERT INTO exam_items(id,group_id,position,skill,part,item_type,topic,grammar_point,payload,answer_key,points,source,teacher_checked,version) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+      )
+      .run(...Object.values({ ...row, payload: JSON.stringify(payload) }));
+
+    const drills = await f.store.examDrills("snir@example.com");
+    assert.deepEqual(
+      drills.items.map((item) => item.id).sort(),
+      items.map((item) => item.id).sort(),
+    );
+    await assert.rejects(
+      f.store.recordExamAttempt({
+        email: "snir@example.com",
+        itemId: "legacy-listen-1",
+        answer: "F",
+        seconds: 1,
+        strict: false,
+      }),
+      /no longer available/,
+    );
+    const fixed = { ...legacy, id: "legacy-listen-1", groupId: "legacy-listen-1" };
+    assert.deepEqual(await f.store.addExamItems([...items, fixed]), {
+      inserted: 0,
+      unchanged: items.length,
+      differed: ["legacy-listen-1"],
+    });
+    assert.equal(
+      examItemSchema.safeParse({ ...fixed, payload }).success,
+      false,
+      "imports still need a passage",
     );
   } finally {
     await f.close();

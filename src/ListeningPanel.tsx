@@ -10,6 +10,7 @@ import {
 import { flushSync } from "react-dom";
 import { RotateCcw, Square, Volume2 } from "lucide-react";
 import {
+  chunkDeadline,
   listeningGate,
   listeningRules,
   listeningSpeedKey,
@@ -18,7 +19,6 @@ import {
   playbackActionLabel,
   playbackControls,
   playbackStatus,
-  speakerPitch,
   speechChunks,
   speechRate,
   stepActionsShown,
@@ -99,21 +99,31 @@ export function ListeningPanel({
   const run = playback.status === "playing" ? playback.run : null;
   const chunk = playback.status === "playing" ? playback.chunk : null;
   useEffect(() => {
-    if (run === null || chunk === null || voice.kind !== "ready") return;
-    const { text, speaker } = chunks[chunk];
+    if (run === null || chunk === null) return;
+    // A voice removed mid-run cannot read this chunk, and exam mode would wait
+    // for an end that never comes.
+    if (voice.kind !== "ready") {
+      dispatch({ type: "fail", run });
+      return;
+    }
+    const text = chunks[chunk];
     const utterance = new SpeechSynthesisUtterance(text);
     utterance.voice = voice.voice;
     utterance.lang = voice.voice.lang;
     utterance.rate = speechRate[speed];
-    utterance.pitch = speakerPitch(speaker);
     utterance.onend = () => dispatch({ type: "spoke", run });
     utterance.onerror = () => dispatch({ type: "fail", run });
     speaking.current = utterance;
+    const watchdog = window.setTimeout(() => {
+      window.speechSynthesis.cancel();
+      dispatch({ type: "fail", run });
+    }, chunkDeadline(text, speed));
     try {
       window.speechSynthesis.speak(utterance);
     } catch {
       dispatch({ type: "fail", run });
     }
+    return () => window.clearTimeout(watchdog);
     // Only a new run or chunk speaks, so a late voiceschanged cannot repeat one.
   }, [run, chunk]);
 

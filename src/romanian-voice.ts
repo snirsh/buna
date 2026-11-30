@@ -5,7 +5,12 @@ export type RomanianVoice =
   | { kind: "unavailable"; reason: "no-speech" | "no-voice" }
   | { kind: "ready"; voice: SpeechSynthesisVoice };
 
-/** A voice on the device first, so the text is not sent to a speech service. */
+/**
+ * A voice on the device first, so the text stays on the device. Without one,
+ * a browser's remote Romanian voice (Chrome's on Windows and Linux) is used,
+ * as word and sentence speech always did, and the browser may send the text
+ * it reads to its own speech service. The app never calls a speech service.
+ */
 export function pickRomanianVoice<
   V extends { lang: string; localService?: boolean },
 >(voices: readonly V[]): V | null {

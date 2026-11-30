@@ -11,7 +11,7 @@ import { chromium } from "playwright";
 // LISTENING_OUTPUT (default .impeccable/review/); keep them out of Git.
 // It runs Playwright's Chromium (`npx playwright install chromium` once), or
 // the browser at CHROME_EXECUTABLE.
-const origin = process.env.ORIGIN ?? "http://localhost:3188";
+const origin = new URL(process.env.ORIGIN ?? "http://localhost:3188").origin;
 const output = process.env.LISTENING_OUTPUT
   ? resolve(process.env.LISTENING_OUTPUT)
   : fileURLToPath(new URL("../.impeccable/review/", import.meta.url));
@@ -231,12 +231,13 @@ try {
   await check.click();
   await s.card.getByText("The server is busy. Try again.").waitFor();
   assert.deepEqual(s.attempts.posted, ["fixture-listen-a-1", "fixture-listen-a-2"]);
+  await s.choose(1, "F");
   await check.click();
   await s.card.getByText("2 of 2 correct.").waitFor();
   assert.deepEqual(
     s.attempts.posted.slice(2),
     ["fixture-listen-a-2"],
-    "a retry sends only the answer that has no grade",
+    "a retry sends only the answer that has no grade, even after its graded choice is pressed again",
   );
   const transcript = s.card.getByRole("region", { name: "Transcript" });
   await transcript.getByText(firstPassage).waitFor();
@@ -265,16 +266,12 @@ try {
   await s.status.filter({ hasText: "Finished." }).waitFor();
   const dialogue = (await s.spoken()).slice(dialogueStart);
   assert.ok(dialogue.length >= 4, "the long turn is read in pieces");
-  for (const line of dialogue) {
+  for (const line of dialogue)
     assert.ok(line.text.length <= 160, `chunk under the limit: ${line.text}`);
-    assert.doesNotMatch(line.text, /^(Testică|Ursuleț):/u, "speaker names are not read");
-  }
-  const reply = dialogue.find((line) => line.text.startsWith("Bună ziua, Testică"));
-  assert.ok(reply, "the second speaker's line is read");
-  assert.notEqual(
-    reply.pitch,
-    dialogue[0].pitch,
-    "the second speaker sounds different",
+  assert.equal(dialogue[0].text, "Testică: Bună ziua!", "a line is read as written");
+  assert.ok(
+    dialogue.some((line) => line.text === "Ursuleț: Bună ziua, Testică!"),
+    "the second speaker's line is read with its name",
   );
   await s.choose(1, "A");
   await s.choose(2, "C");
@@ -411,6 +408,45 @@ try {
     "true",
   );
   await quiet.context.close();
+
+  // Exam mode never waits forever: a voice removed mid-run, or speech that
+  // never reports its end, fails the run so the step can go on.
+  const stuck = await open(roVoice, false);
+  const k = tools(stuck.page);
+  await stuck.page.clock.install();
+  await k.openListening();
+  await stuck.page.getByRole("button", { name: "Exam", exact: true }).click();
+  await stuck.page.evaluate(() => (window.__speech.held = true));
+  await k.button("Play recording").click();
+  await k.status.filter({ hasText: "Playing…" }).waitFor();
+  await stuck.page.evaluate(() => {
+    window.speechSynthesis.getVoices = () => [];
+    window.speechSynthesis.dispatchEvent(new Event("voiceschanged"));
+  });
+  await stuck.page.getByText("Exam mode cannot run without a Romanian voice.", { exact: false }).waitFor();
+  const voiceGone = (await k.spoken()).length;
+  await stuck.page.evaluate(() => window.__speech.release());
+  await stuck.page.evaluate((voices) => {
+    window.speechSynthesis.getVoices = () => voices;
+    window.speechSynthesis.dispatchEvent(new Event("voiceschanged"));
+  }, roVoice);
+  await k.status.filter({ hasText: "The recording stopped early." }).waitFor();
+  assert.equal((await k.spoken()).length, voiceGone, "no chunk is read without the voice");
+  await k.choose(1, "F");
+  await k.choose(2, "A");
+  await k.button("Check answers").waitFor();
+
+  const stuckParts = stuck.page.getByRole("group", { name: "Part" });
+  for (const name of [/^A\s*\d/, /^All/]) await stuckParts.getByRole("button", { name }).click();
+  await stuck.page.evaluate(() => (window.__speech.held = true));
+  await k.button("Play recording").click();
+  await k.status.filter({ hasText: "Playing…" }).waitFor();
+  await stuck.page.clock.fastForward("01:00");
+  await k.status.filter({ hasText: "The recording stopped early." }).waitFor();
+  await k.choose(1, "F");
+  await k.choose(2, "A");
+  await k.button("Check answers").waitFor();
+  await stuck.context.close();
 
   if (videoPath) {
     const target = join(output, "listening-flow.webm");

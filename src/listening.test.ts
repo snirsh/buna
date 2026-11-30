@@ -2,12 +2,12 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fixture from "../server/exam-items.fixture.json" with { type: "json" };
 import {
+  chunkDeadline,
   listeningGate,
   nextPlayback,
   parseListeningSpeed,
   playbackControls,
   playbackStatus,
-  speakerPitch,
   speechChunks,
   speechRate,
   stepActionsShown,
@@ -41,70 +41,43 @@ test("a script is read one sentence at a time", () => {
     speechChunks(
       "Ana merge la piață. Cumpără mere! Vine acasă? Da… „Bine.” Gata.",
     ),
-    [
-      { text: "Ana merge la piață.", speaker: null },
-      { text: "Cumpără mere!", speaker: null },
-      { text: "Vine acasă?", speaker: null },
-      { text: "Da…", speaker: null },
-      { text: "„Bine.”", speaker: null },
-      { text: "Gata.", speaker: null },
-    ],
+    ["Ana merge la piață.", "Cumpără mere!", "Vine acasă?", "Da…", "„Bine.”", "Gata."],
   );
 });
 
-test("dialogue turns drop the speaker names and number speakers by first line", () => {
+test("dialogue names and narration labels are read as written, line by line", () => {
   assert.deepEqual(
     speechChunks(
       "Ana: Bună ziua!\nDomnul Popescu: Bună ziua, Ana. Ce faci?\nApoi pleacă.\nAna: Bine.",
     ),
-    [
-      { text: "Bună ziua!", speaker: 0 },
-      { text: "Bună ziua, Ana.", speaker: 1 },
-      { text: "Ce faci?", speaker: 1 },
-      { text: "Apoi pleacă.", speaker: null },
-      { text: "Bine.", speaker: 0 },
-    ],
+    ["Ana: Bună ziua!", "Domnul Popescu: Bună ziua, Ana.", "Ce faci?", "Apoi pleacă.", "Ana: Bine."],
+  );
+  assert.deepEqual(
+    speechChunks("Atenție: Trenul pleacă.\nNotă: Ușile se închid."),
+    ["Atenție: Trenul pleacă.", "Notă: Ușile se închid."],
   );
   const chunks = speechChunks(dialogue);
-  assert.deepEqual(
-    chunks.filter((chunk) => chunk.speaker === 1).map((chunk) => chunk.text),
-    ["Bună ziua, Testică!", "Un borcan costă trei lei de test."],
-  );
-  assert.deepEqual(
-    new Set(chunks.map((chunk) => chunk.speaker)),
-    new Set([0, 1]),
-  );
-  assert.equal(chunks[0]?.text, "Bună ziua!");
-  assert.equal(chunks.at(-1)?.text, "Atunci vând zece borcane.");
-  for (const chunk of chunks)
-    assert.doesNotMatch(chunk.text, /Testică:|Ursuleț:/u);
-});
-
-test("a lone label in narration is still read aloud", () => {
-  assert.deepEqual(speechChunks("Atenție: trenul pleacă.\nAna vine mâine."), [
-    { text: "Atenție: trenul pleacă.", speaker: null },
-    { text: "Ana vine mâine.", speaker: null },
-  ]);
+  assert.equal(chunks[0], "Testică: Bună ziua!");
+  assert.ok(chunks.includes("Ursuleț: Bună ziua, Testică!"));
+  assert.equal(chunks.at(-1), "Testică: Atunci vând zece borcane.");
 });
 
 test("a long sentence breaks at commas, then at spaces, and never past the limit", () => {
   const chunks = speechChunks(dialogue);
-  const start = chunks.findIndex((chunk) =>
-    chunk.text.startsWith("Am inventat"),
-  );
-  const end = chunks.findIndex((chunk) => chunk.text.endsWith("strice totul."));
+  const start = chunks.findIndex((chunk) => chunk.startsWith("Am inventat"));
+  const end = chunks.findIndex((chunk) => chunk.endsWith("strice totul."));
   const long = chunks.slice(start, end + 1);
   assert.ok(start > 0 && long.length > 1, "the 196-character sentence is cut");
-  for (const chunk of long.slice(0, -1)) assert.match(chunk.text, /,$/u);
-  for (const chunk of chunks) assert.ok(chunk.text.length <= 160, chunk.text);
+  for (const chunk of long.slice(0, -1)) assert.match(chunk, /,$/u);
+  for (const chunk of chunks) assert.ok(chunk.length <= 160, chunk);
 
   const tight = speechChunks(
     "Testică bea ceai albastru în fiecare zi de test.",
     12,
   );
-  for (const chunk of tight) assert.ok(chunk.text.length <= 12, chunk.text);
+  for (const chunk of tight) assert.ok(chunk.length <= 12, chunk);
   for (const chunk of tight)
-    for (const word of words(chunk.text))
+    for (const word of words(chunk))
       assert.ok(
         words("Testică bea ceai albastru în fiecare zi de test.").includes(
           word,
@@ -114,26 +87,25 @@ test("a long sentence breaks at commas, then at spaces, and never past the limit
 });
 
 test("every word is spoken once, in order, and no chunk is empty", () => {
-  const names = /^(Testică|Ursuleț): /gmu;
   for (const [script, limit] of [
     [dialogue, 160],
     [dialogue, 30],
     ["\n\n   Ana vine.   \n\n  Pleacă , apoi revine.\n", 160],
   ] as const) {
     const chunks = speechChunks(script, limit);
-    for (const chunk of chunks) assert.notEqual(chunk.text.trim(), "");
-    assert.deepEqual(
-      chunks.flatMap((chunk) => words(chunk.text)),
-      words(script.replace(names, "")),
-    );
+    for (const chunk of chunks) assert.notEqual(chunk.trim(), "");
+    assert.deepEqual(chunks.flatMap(words), words(script));
   }
   assert.deepEqual(speechChunks("\n  \n"), []);
 });
 
-test("speakers sound different and narration keeps the normal pitch", () => {
-  assert.equal(speakerPitch(null), 1);
-  assert.equal(new Set([0, 1, 2].map(speakerPitch)).size, 3);
-  assert.equal(speakerPitch(3), speakerPitch(0));
+test("a chunk gives up only well after a slow reading of it would end", () => {
+  const longest = "a".repeat(160);
+  // A slow reader manages about ten characters a second.
+  assert.ok(chunkDeadline(longest, "slower") >= (160 / 10 / speechRate.slower) * 1000 * 2);
+  assert.ok(chunkDeadline("Da.", "normal") >= 10_000);
+  assert.ok(chunkDeadline(longest, "slower") > chunkDeadline(longest, "normal"));
+  assert.ok(chunkDeadline(longest, "normal") > chunkDeadline("Da.", "normal"));
 });
 
 test("the speed choice defaults to normal and slower is slower", () => {
