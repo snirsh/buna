@@ -11,9 +11,25 @@ export const practiceModes = [
 ] as const;
 export type PracticeMode = (typeof practiceModes)[number]["value"];
 
+export const practiceModeStorageKey = "buna-practice-mode";
+
 /** A stored mode, or `type` for anything this version does not know. */
 export function parsePracticeMode(stored: string | null): PracticeMode {
   return practiceModes.find((mode) => mode.value === stored)?.value ?? "type";
+}
+
+/** Remember the mode so Practice remounts with it. Storage may be unavailable. */
+export function writePracticeMode(
+  mode: PracticeMode,
+  storage: Pick<Storage, "setItem"> | null = typeof localStorage === "undefined"
+    ? null
+    : localStorage,
+): void {
+  try {
+    storage?.setItem(practiceModeStorageKey, mode);
+  } catch {
+    // Private browsing can block storage; the caller can still navigate.
+  }
 }
 export type FlipGrade = "again" | "almost" | "gotIt";
 /** Flip: the card shows its front or its meaning. Type: answering or feedback. */

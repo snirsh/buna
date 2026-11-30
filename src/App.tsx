@@ -16,7 +16,9 @@ import {
   flipRatings,
   gradeLabels,
   parsePracticeMode,
+  practiceModeStorageKey,
   practiceModes,
+  writePracticeMode,
   type FlipGrade,
   type PracticeMode,
 } from "./practice-input";
@@ -462,6 +464,9 @@ export default function App({
   );
   const [topicLoad, setTopicLoad] = useState<TopicLoad>({ kind: "loading" });
   const navView = view === "vocab" ? "practice" : view;
+  const [vocabReady, setVocabReady] = useState(false);
+  const [vocabFlushFailed, setVocabFlushFailed] = useState(false);
+  const [vocabFlushToken, setVocabFlushToken] = useState(0);
   const visibleNavigation = navigation.filter((item) =>
     canOpenView(role, item.id),
   );
@@ -523,6 +528,36 @@ export default function App({
     const timer = window.setTimeout(() => setToast(null), 6500);
     return () => window.clearTimeout(timer);
   }, [toast]);
+  useEffect(() => {
+    if (view !== "vocab" || role !== "student") {
+      setVocabReady(false);
+      setVocabFlushFailed(false);
+      return;
+    }
+    let cancelled = false;
+    setVocabReady(false);
+    setVocabFlushFailed(false);
+    void (async () => {
+      const settled = await flushPendingDraft({
+        isDirty: () => dirty.current,
+        isSaving: () => saving.current,
+        hasTimer: () => saveTimer.current !== null,
+        clearTimer: () => {
+          if (saveTimer.current) clearTimeout(saveTimer.current);
+          saveTimer.current = null;
+        },
+        hasFailed: () => saveFailed.current,
+        persist: () => persist(draft.current),
+        wait: () => new Promise((resolve) => setTimeout(resolve, 25)),
+      });
+      if (cancelled) return;
+      setVocabReady(settled);
+      setVocabFlushFailed(!settled);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [view, role, vocabFlushToken]);
 
   async function persist(next: AppState): Promise<boolean> {
     if (saving.current) return false;
@@ -740,6 +775,10 @@ export default function App({
     if (next !== "topics") setPack(null);
     setCapture({ kind: "closed" });
     window.scrollTo({ top: 0 });
+  }
+  function goTypePractice() {
+    writePracticeMode("type");
+    go("practice");
   }
   function showTopics(next: TopicId | null) {
     if (!canOpenView(role, "topics")) return;
@@ -1305,8 +1344,35 @@ export default function App({
         {view === "drills" && role === "student" && (
           <ExamDrills onPractice={() => go("practice")} />
         )}
-        {view === "vocab" && role === "student" && (
-          <VocabDrills onPractice={() => go("practice")} />
+        {view === "vocab" && role === "student" && !vocabReady && !vocabFlushFailed && (
+          <p className="quiet" role="status">
+            Loading tap practice…
+          </p>
+        )}
+        {view === "vocab" && role === "student" && vocabFlushFailed && (
+          <section className="empty panel vocab-empty">
+            <h2>Tap practice could not load</h2>
+            <p>Your latest words have not been saved yet.</p>
+            <div className="button-row">
+              <button
+                type="button"
+                className="button button-primary"
+                onClick={() => setVocabFlushToken((token) => token + 1)}
+              >
+                Try again
+              </button>
+              <button
+                type="button"
+                className="button button-secondary"
+                onClick={goTypePractice}
+              >
+                Back to Type practice
+              </button>
+            </div>
+          </section>
+        )}
+        {view === "vocab" && role === "student" && vocabReady && (
+          <VocabDrills onPractice={goTypePractice} />
         )}
         {view === "topics" && (
           <Topics
@@ -2091,10 +2157,11 @@ function sessionSentence(outcomes: PracticeSession["outcomes"]) {
   return `You practiced ${total} ${total === 1 ? "word" : "words"}. ${list.charAt(0).toUpperCase()}${list.slice(1)}.`;
 }
 
-const practiceModeKey = "buna-practice-mode";
 function readPracticeMode(): PracticeMode {
   try {
-    return parsePracticeMode(window.localStorage.getItem(practiceModeKey));
+    return parsePracticeMode(
+      window.localStorage.getItem(practiceModeStorageKey),
+    );
   } catch {
     return "type";
   }
@@ -2182,11 +2249,7 @@ function Practice({
   }
   function chooseMode(next: PracticeMode) {
     setMode(next);
-    try {
-      window.localStorage.setItem(practiceModeKey, next);
-    } catch {
-      // Storage can be unavailable in private browsing; the choice still applies.
-    }
+    writePracticeMode(next);
     // Type and Flip share a round; Sentence has its own scope, so crossing
     // into or out of it starts a new round. Answers given so far are saved.
     if ((next === "sentence") === (mode === "sentence")) return;

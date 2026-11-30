@@ -4389,7 +4389,7 @@ kbd {
   min-width: 44px;
   justify-content: center;
 }
-.drill-card .practice-feedback h3:focus {
+.drill-card .practice-feedback h3:focus:not(:focus-visible) {
   outline: none;
 }
 @media (max-width: 540px) {

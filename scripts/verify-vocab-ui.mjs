@@ -224,6 +224,42 @@ try {
     "the nav shows Practice as active on Tap practice",
   );
 
+  // Returning from Tap practice opens Type, even if Flip was the saved mode.
+  await seedPage.evaluate(() =>
+    localStorage.setItem("buna-practice-mode", "flip"),
+  );
+  await seedPage.getByRole("button", { name: "Go to Type practice" }).click();
+  await seedPage.waitForFunction(() => location.hash === "#/practice");
+  await seedPage.locator(".practice-mode").waitFor();
+  assert.equal(
+    await seedPage
+      .locator(".practice-mode button", { hasText: /^Type$/ })
+      .getAttribute("aria-pressed"),
+    "true",
+    "Go to Type practice selects Type mode",
+  );
+  // Ordinary Practice navigation still keeps the student's saved mode.
+  await seedPage.locator(".practice-mode button", { hasText: /^Flip$/ }).click();
+  assert.equal(
+    await seedPage
+      .locator(".practice-mode button", { hasText: /^Flip$/ })
+      .getAttribute("aria-pressed"),
+    "true",
+  );
+  await seedPage.goto(origin + "/#/today");
+  await seedPage.locator('.desktop-nav a[href="#/practice"]').click();
+  await seedPage.waitForFunction(() => location.hash === "#/practice");
+  await seedPage.locator(".practice-mode").waitFor();
+  assert.equal(
+    await seedPage
+      .locator(".practice-mode button", { hasText: /^Flip$/ })
+      .getAttribute("aria-pressed"),
+    "true",
+    "the Practice nav keeps Flip selected",
+  );
+  await seedPage.goto(origin + "/#/vocab");
+  await seedPage.getByRole("heading", { name: "Not enough words yet" }).waitFor();
+
   // 2. Replace the word list with invented words through the student session.
   const shared = await (await seedContext.request.get(origin + "/api/state")).json();
   const due = shared.state.words[0].due;
