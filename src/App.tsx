@@ -446,7 +446,7 @@ export default function App({
 
   useEffect(() => {
     const change = () => {
-      if (/^#\/review\//.test(window.location.hash)) return;
+      if (window.location.hash.startsWith("#/review/")) return;
       const next = resolveView(role, window.location.hash);
       const eventId = lessonEventFromHash(window.location.hash);
       if (next === "lessons" && eventId) {

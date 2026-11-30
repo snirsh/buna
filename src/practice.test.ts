@@ -400,7 +400,7 @@ test("going over a section anyway takes earliest due first, includes future word
   assert.equal(queue.length, 14);
   assert.deepEqual(
     queue.map((word) => word.due),
-    [...words.map((word) => word.due)].sort(),
+    words.map((word) => word.due).sort(),
   );
   // word 0 and word 13 share the earliest date; ties keep vocabulary order.
   assert.deepEqual(
