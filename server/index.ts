@@ -41,6 +41,7 @@ import {
 import { examCheckSchema, examDrillSchema } from "../src/exam.ts";
 import { checkSentenceAnswer, sentencesFor } from "../src/sentences.ts";
 import { sentenceLoader } from "./sentences.ts";
+import { topicResponseSchema } from "../src/topics.ts";
 export type Config = CalendarConfig & {
   allowedOrigins: string[];
   databasePath: string;
@@ -647,6 +648,17 @@ export async function createApplication(config: Config) {
                 strict: input.strict ?? false,
               }),
             ),
+          );
+        }
+        if (url.pathname === "/api/topics" && method === "GET") {
+          if (actor.role !== "student")
+            throw new ApiError(403, "Topic packs are in Snir's learning space.");
+          return json(
+            response,
+            200,
+            topicResponseSchema.parse({
+              assignments: await store.wordTopics(),
+            }),
           );
         }
         if (url.pathname === "/api/practice/sentences" && method === "GET") {

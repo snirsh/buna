@@ -4368,3 +4368,191 @@ kbd {
     max-width: none;
   }
 }
+
+.topic-names {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
+  text-align: start;
+}
+.topic-hebrew,
+.topic-word-gloss,
+.topic-weak {
+  font-family: "Figtree", "Liberation Sans", sans-serif;
+}
+.topic-hebrew {
+  width: fit-content;
+  max-width: 100%;
+  letter-spacing: 0;
+  text-align: start;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.topic-card .topic-hebrew,
+.topic-practice-names .topic-hebrew {
+  font-size: 22px;
+}
+.page-heading .topic-hebrew {
+  font-size: 38px;
+  line-height: 1.15;
+}
+.topic-english {
+  font-weight: 600;
+}
+.topic-romanian,
+.topic-practice-done,
+.topic-counts {
+  color: var(--muted);
+}
+.topic-romanian {
+  font-size: 14px;
+}
+.topic-kicker {
+  margin: 0 0 8px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.topic-weak {
+  margin: 0 0 16px;
+  padding: 14px 18px;
+  background: #fbf2d2;
+  border: 1px solid #e7d48a;
+  border-radius: 6px;
+}
+.topic-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 16px;
+  margin-top: 18px;
+}
+.topic-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+  padding: 18px;
+  text-align: start;
+  white-space: normal;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  color: inherit;
+}
+.topic-card:hover {
+  border-color: #b8c2c8;
+}
+.topic-meter {
+  display: flex;
+  width: 100%;
+  height: 8px;
+  overflow: hidden;
+  border-radius: 4px;
+  background: #e0e4e6;
+}
+.topic-meter > span {
+  display: block;
+  height: 100%;
+}
+.topic-meter .known {
+  background: #28624c;
+}
+.topic-meter .learning {
+  background: #32677f;
+}
+.topic-meter .fresh {
+  background: #f1d044;
+}
+.topic-counts,
+.topic-practice-done {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  font-size: 13px;
+}
+.topic-detail-stats {
+  max-width: 640px;
+  margin-bottom: 16px;
+}
+.topic-actions {
+  display: flex;
+  margin-bottom: 8px;
+}
+.topic-detail-stats p {
+  margin-top: 8px;
+}
+.topic-detail-stats p span + span::before {
+  content: " · ";
+}
+.topic-group {
+  margin-top: 28px;
+}
+.topic-words {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.topic-words li {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.5fr) auto;
+  gap: 8px 16px;
+  align-items: baseline;
+  padding: 12px 14px;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.topic-word-ro {
+  font-weight: 600;
+}
+.topic-word-gloss {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+}
+.topic-word-gloss bdi {
+  width: fit-content;
+  max-width: 100%;
+  text-align: start;
+}
+.topic-word-english,
+.topic-words small {
+  color: var(--muted);
+  font-size: 13px;
+}
+.topic-practice-bar {
+  margin-bottom: 16px;
+}
+.topic-practice-names {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  margin: 4px 0 8px;
+}
+.topic-practice-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+.topic-status {
+  margin: 12px 0;
+}
+@media (max-width: 700px) {
+  .page-heading .topic-hebrew {
+    font-size: 31px;
+  }
+  .topic-grid {
+    grid-template-columns: 1fr;
+  }
+  .topic-words li {
+    grid-template-columns: 1fr;
+    gap: 2px;
+  }
+}

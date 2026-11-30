@@ -1,0 +1,7 @@
+{
+  "assignments": [
+    { "id": "fixture-family-mama", "wordKey": "mamă", "sphere": "family" },
+    { "id": "fixture-family-tata", "wordKey": "tată", "sphere": "family" },
+    { "id": "fixture-food-paine", "wordKey": "pâine", "sphere": "food" }
+  ]
+}

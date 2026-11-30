@@ -33,6 +33,12 @@ import {
   type ExamImportReport,
   type ExamItem,
 } from "../src/exam.ts";
+import {
+  planTopicImport,
+  topicAssignmentSchema,
+  type TopicAssignment,
+  type TopicImportPlan,
+} from "../src/topics.ts";
 
 export const actorSchema = z.object({
   email: z.email(),
@@ -143,6 +149,12 @@ export class Store {
       CREATE INDEX IF NOT EXISTS exam_items_group ON exam_items(group_id,position);
       CREATE TABLE IF NOT EXISTS exam_attempts(id TEXT PRIMARY KEY,user_email TEXT NOT NULL,item_id TEXT NOT NULL,mock_id TEXT,answer TEXT NOT NULL,score TEXT NOT NULL,seconds INTEGER NOT NULL,strict INTEGER NOT NULL,attempted_at BIGINT NOT NULL);
       CREATE INDEX IF NOT EXISTS exam_attempts_user_item ON exam_attempts(user_email,item_id,attempted_at);
+    `);
+        // Separate statement: topic labels overlay the synced word list and
+        // must not be folded into a word-row migration.
+        await db.exec(`
+      CREATE TABLE IF NOT EXISTS word_topics(id TEXT PRIMARY KEY,word_key TEXT NOT NULL,sphere TEXT NOT NULL);
+      CREATE UNIQUE INDEX IF NOT EXISTS word_topics_word_sphere ON word_topics(word_key,sphere);
     `);
         await db
           .prepare("INSERT INTO workspace VALUES(1,?,0) ON CONFLICT DO NOTHING")
@@ -711,6 +723,91 @@ export class Store {
         Date.now(),
       );
     return result;
+  }
+
+  /** A restore must refuse a database that already holds accounts or topic rows. */
+  async blocksBackupImport(): Promise<boolean> {
+    const current = await this.workspace();
+    const users = await this.db.query("SELECT email FROM users LIMIT 1");
+    const topics = await this.db.query("SELECT id FROM word_topics LIMIT 1");
+    return (
+      current.revision !== 0 ||
+      current.state.words.length > 0 ||
+      current.state.homework.length > 0 ||
+      users.rows.length > 0 ||
+      topics.rows.length > 0 ||
+      Boolean(await this.getSecret("postgres-backup-imported"))
+    );
+  }
+  /** Topic labels for existing spellings. The word rows themselves are untouched. */
+  async wordTopics(): Promise<TopicAssignment[]> {
+    const rows = z
+      .array(
+        z.object({
+          id: z.string(),
+          word_key: z.string(),
+          sphere: z.string(),
+        }),
+      )
+      .parse(
+        await this.db
+          .prepare(
+            "SELECT id, word_key, sphere FROM word_topics ORDER BY id",
+          )
+          .all(),
+      );
+    return rows.map((row) =>
+      topicAssignmentSchema.parse({
+        id: row.id,
+        wordKey: row.word_key,
+        sphere: row.sphere,
+      }),
+    );
+  }
+  /** How an add-only import of `entries` would change `word_topics`. Writes nothing. */
+  async compareTopicAssignments(
+    entries: readonly TopicAssignment[],
+  ): Promise<TopicImportPlan> {
+    return planTopicImport(await this.wordTopics(), entries);
+  }
+  /**
+   * Inserts exactly these rows. Refuses if any id or spelling pair is already
+   * present, and never updates or deletes.
+   */
+  async insertTopicAssignments(
+    entries: readonly TopicAssignment[],
+  ): Promise<number> {
+    if (!entries.length) return 0;
+    return this.db.transaction(async () => {
+      const plan = planTopicImport(await this.wordTopics(), entries);
+      if (
+        plan.insert.length !== entries.length ||
+        plan.differed.length > 0 ||
+        plan.conflicts.length > 0 ||
+        plan.unchanged > 0
+      )
+        throw new Error(
+          "Topic assignments changed before the insert. Nothing was saved.",
+        );
+      const written = await this.db.query(
+        `INSERT INTO word_topics(id, word_key, sphere)
+        SELECT id, word_key, sphere FROM json_to_recordset($1::json) AS x(id TEXT, word_key TEXT, sphere TEXT)`,
+        [
+          JSON.stringify(
+            plan.insert.map((row) => ({
+              id: row.id,
+              word_key: row.wordKey,
+              sphere: row.sphere,
+            })),
+          ),
+        ],
+      );
+      if (written.changes !== entries.length)
+        throw new Error(
+          `The insert wrote ${written.changes} rows, not ${entries.length}. Nothing was saved.`,
+        );
+      return written.changes;
+    });
   }
   async close() {
     await this.db.close();

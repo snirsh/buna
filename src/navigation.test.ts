@@ -1,6 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { accountRoute, canOpenView, resolveView } from "./navigation.ts";
+import {
+  accountRoute,
+  canOpenView,
+  canonicalHash,
+  packFromHash,
+  resolveView,
+  topicFromHash,
+} from "./navigation.ts";
 
 test("Teacher can open only Today, Lessons, and Homework", () => {
   for (const view of ["today", "lessons", "homework"] as const) {
@@ -12,20 +19,42 @@ test("Teacher can open only Today, Lessons, and Homework", () => {
     "#/vocabulary",
     "#/writing",
     "#/drills",
+    "#/topics",
+    "#/topics?pack=family",
     "#/settings",
     "#/unknown",
   ]) {
     assert.equal(resolveView("teacher", hash), "today");
+    assert.equal(canonicalHash("teacher", hash), "#/today");
   }
 });
 
-test("Snir retains vocabulary, practice, and account settings", () => {
+test("Snir retains vocabulary, topics, practice, and account settings", () => {
   assert.equal(resolveView("student", "#/vocabulary"), "vocabulary");
+  assert.equal(resolveView("student", "#/topics"), "topics");
   assert.equal(resolveView("student", "#/practice"), "practice");
   assert.equal(resolveView("student", "#/writing"), "writing");
   assert.equal(resolveView("student", "#/drills"), "drills");
   assert.equal(resolveView("student", "#/settings"), "settings");
   assert.equal(resolveView("student", "#/unknown"), "today");
+  assert.equal(topicFromHash("#/practice?topic=health"), "health");
+  assert.equal(topicFromHash("#/practice?topic=nope"), null);
+  assert.equal(topicFromHash("#/topics?pack=health"), null);
+  assert.equal(packFromHash("#/topics?pack=food"), "food");
+  assert.equal(packFromHash("#/topics?pack=nope"), null);
+  assert.equal(
+    canonicalHash("student", "#/practice?topic=city&x=1"),
+    "#/practice?topic=city",
+  );
+  assert.equal(canonicalHash("student", "#/practice?topic=nope"), "#/practice");
+  assert.equal(
+    canonicalHash("student", "#/topics?pack=weather"),
+    "#/topics?pack=weather",
+  );
+  assert.equal(
+    canonicalHash("student", "#/lessons?event=source%2Blesson"),
+    "#/lessons?event=source%2Blesson",
+  );
 });
 
 test("Calendar management links open Lessons for either participant", async () => {

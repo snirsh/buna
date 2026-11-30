@@ -223,6 +223,7 @@ test("legacy SQLite migration preserves accounts and learning and refuses to ove
     assert.match(text, /lesson_cancellations/);
     assert.match(text, /Saved cancellation reason/);
     assert.match(text, /practice_sentences/);
+    assert.match(text, /word_topics/);
     assert.match(text, /Cartea este pe \{masă\}/);
     assert.doesNotMatch(text, /password_resets|reset-hash/);
   } finally {

@@ -140,6 +140,25 @@ const index = buildSentenceIndex([
   },
 ]);
 
+test("a sentence stored under a slash key still matches that word", () => {
+  const index = buildSentenceIndex([
+    {
+      key: "mamă / ",
+      ro: "Ea este o {mamă} bună.",
+      en: "She is a good mother.",
+    },
+  ]);
+  const word = createWord({
+    romanian: "mamă/",
+    meaning: "mother",
+    english: "mother",
+    connection: "",
+    example: "",
+  });
+  assert.equal(wordKey(word.romanian), "mamă / ");
+  assert.equal(sentencesFor(index, word)[0]?.en, "She is a good mother.");
+});
+
 test("sentenceFor resolves a word by its key, and each homonym by its meaning", () => {
   const word = (romanian: string, meaning: string) =>
     createWord({
