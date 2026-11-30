@@ -603,10 +603,9 @@ function gradeTyped(
     answer,
     expected,
     accepted,
-    romanian: true,
   });
-  if (fits.verdict === "correct")
-    return blank("correct", fits.slip, fits.match);
+  if (fits.verdict === "correct" && !fits.slip)
+    return blank("correct", null, fits.match);
   const given =
     item.itemType === "bracket_form"
       ? item.payload.bracket
@@ -615,16 +614,17 @@ function gradeTyped(
         : null;
   if (given && normalizeAnswer(answer) === normalizeAnswer(given))
     return blank("close", "form", normalizeAnswer(expected));
-  if (given && fits.verdict === "incorrect") {
+  if (given && fits.verdict !== "correct") {
     const asGiven = checkPracticeAnswer({
       answer,
       expected: given,
-      romanian: true,
     });
     if (asGiven.verdict === "correct" || asGiven.verdict === "close")
       return blank("close", "form", normalizeAnswer(expected));
   }
-  return blank(fits.verdict, fits.slip, fits.match);
+  const verdict =
+    fits.verdict === "correct" && fits.slip ? "close" : fits.verdict;
+  return blank(verdict, fits.slip, fits.match);
 }
 
 function settle(
