@@ -33,23 +33,75 @@ export function parseListeningSpeed(stored: string | null): ListeningSpeed {
   return stored === "slower" ? "slower" : "normal";
 }
 
-// Every line is read as written, so a dialogue's "Name:" prefixes are spoken.
-// Plain text cannot tell a speaker's name from a narration label such as
-// "Atenție:", and reading both is right for narration and clear for dialogue.
+// A line that opens with a speaker marker, as in "[Ana] Bună ziua!", is that
+// speaker's turn. Transcripts show the name and speech skips it. Speakers take
+// the pitches below in order of first appearance, and a fourth starts over.
+// Unmarked lines, such as "Atenție: Trenul pleacă.", are read as written, at
+// pitch 1.
+const speakerMarker = /^\s*\[([^[\]]*)\]\s*/u;
+const speakerPitch = [1, 0.8, 1.2];
 const sentenceBreak = /(?<=[.!?…]["'”»)]*)\s+/u;
 const finerBreaks = [/(?<=[,;:–—])\s+/u, /\s+/u];
+
+export type ScriptLine = { speaker: string | null; text: string };
+export type SpeechChunk = { text: string; pitch: number };
+
+export function scriptLines(script: string): ScriptLine[] {
+  return script.split(/\r?\n/u).map((line) => {
+    const marker = speakerMarker.exec(line);
+    return marker
+      ? { speaker: marker[1].trim(), text: line.slice(marker[0].length) }
+      : { speaker: null, text: line };
+  });
+}
 
 /**
  * The script cut into utterances of at most `maxLength` characters, because
  * Chrome stops reading a long utterance partway through.
  */
-export function speechChunks(script: string, maxLength = 160): string[] {
-  return script
-    .split(/\r?\n/u)
-    .map((line) => line.trim())
-    .filter(Boolean)
-    .flatMap((line) => line.split(sentenceBreak))
-    .flatMap((sentence) => fit(sentence, maxLength, 0));
+export function speechChunks(
+  script: string,
+  maxLength = 160,
+): SpeechChunk[] {
+  const lines = scriptLines(script);
+  const speakers = [
+    ...new Set(
+      lines.flatMap(({ speaker }) => (speaker === null ? [] : [speaker])),
+    ),
+  ];
+  return lines.flatMap(({ speaker, text }) => {
+    const pitch =
+      speaker === null
+        ? 1
+        : speakerPitch[speakers.indexOf(speaker) % speakerPitch.length];
+    return text
+      .trim()
+      .split(sentenceBreak)
+      .filter(Boolean)
+      .flatMap((sentence) => fit(sentence, maxLength, 0))
+      .map((chunk) => ({ text: chunk, pitch }));
+  });
+}
+
+export function speakerMarkerProblems(script: string): string[] {
+  return scriptLines(script).flatMap(({ speaker, text }, index) => {
+    const line = `Line ${index + 1}`;
+    if (speaker === null)
+      return text.trimStart().startsWith("[")
+        ? [
+            `${line} starts with "[" but is not a speaker marker such as "[Ana] Bună ziua!".`,
+          ]
+        : [];
+    if (!speaker)
+      return [
+        `${line} has a speaker marker with no name. Write the name inside the brackets, as in "[Ana] Bună ziua!".`,
+      ];
+    if (!text.trim())
+      return [
+        `${line} has the speaker marker "[${speaker}]" but nothing after it to read aloud.`,
+      ];
+    return [];
+  });
 }
 
 function fit(text: string, max: number, level: number): string[] {

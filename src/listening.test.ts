@@ -8,6 +8,7 @@ import {
   parseListeningSpeed,
   playbackControls,
   playbackStatus,
+  scriptLines,
   speechChunks,
   speechRate,
   stepActionsShown,
@@ -29,6 +30,10 @@ function words(text: string): string[] {
   return text.split(/\s+/u).filter(Boolean);
 }
 
+function spoken(script: string, maxLength?: number): string[] {
+  return speechChunks(script, maxLength).map((chunk) => chunk.text);
+}
+
 function run(mode: ListeningMode, ...events: PlaybackEvent[]): Playback {
   return events.reduce<Playback>(
     (state, event) => nextPlayback(mode, state, event),
@@ -38,32 +43,84 @@ function run(mode: ListeningMode, ...events: PlaybackEvent[]): Playback {
 
 test("a script is read one sentence at a time", () => {
   assert.deepEqual(
-    speechChunks(
+    spoken(
       "Ana merge la piață. Cumpără mere! Vine acasă? Da… „Bine.” Gata.",
     ),
     ["Ana merge la piață.", "Cumpără mere!", "Vine acasă?", "Da…", "„Bine.”", "Gata."],
   );
 });
 
-test("dialogue names and narration labels are read as written, line by line", () => {
+test("an unmarked line is read in full, a narration label or a name included", () => {
+  assert.deepEqual(
+    speechChunks("Atenție: Trenul pleacă.\nNotă: Ușile se închid."),
+    [
+      { text: "Atenție: Trenul pleacă.", pitch: 1 },
+      { text: "Notă: Ușile se închid.", pitch: 1 },
+    ],
+  );
   assert.deepEqual(
     speechChunks(
       "Ana: Bună ziua!\nDomnul Popescu: Bună ziua, Ana. Ce faci?\nApoi pleacă.\nAna: Bine.",
     ),
-    ["Ana: Bună ziua!", "Domnul Popescu: Bună ziua, Ana.", "Ce faci?", "Apoi pleacă.", "Ana: Bine."],
+    [
+      { text: "Ana: Bună ziua!", pitch: 1 },
+      { text: "Domnul Popescu: Bună ziua, Ana.", pitch: 1 },
+      { text: "Ce faci?", pitch: 1 },
+      { text: "Apoi pleacă.", pitch: 1 },
+      { text: "Ana: Bine.", pitch: 1 },
+    ],
   );
+});
+
+test("a marked speaker's name shows in the transcript and is never read aloud", () => {
+  const script = "[Ana] Bună ziua!\n  [ Domnul Popescu ]   Bună ziua, Ana. Ce faci?";
+  assert.deepEqual(scriptLines(script), [
+    { speaker: "Ana", text: "Bună ziua!" },
+    { speaker: "Domnul Popescu", text: "Bună ziua, Ana. Ce faci?" },
+  ]);
+  assert.deepEqual(spoken(script), ["Bună ziua!", "Bună ziua, Ana.", "Ce faci?"]);
+
   assert.deepEqual(
-    speechChunks("Atenție: Trenul pleacă.\nNotă: Ușile se închid."),
-    ["Atenție: Trenul pleacă.", "Notă: Ușile se închid."],
+    scriptLines(dialogue).map((line) => line.speaker),
+    ["Testică", "Ursuleț", "Testică"],
   );
-  const chunks = speechChunks(dialogue);
-  assert.equal(chunks[0], "Testică: Bună ziua!");
-  assert.ok(chunks.includes("Ursuleț: Bună ziua, Testică!"));
-  assert.equal(chunks.at(-1), "Testică: Atunci vând zece borcane.");
+  const chunks = spoken(dialogue);
+  assert.equal(chunks[0], "Bună ziua!");
+  assert.ok(chunks.includes("Bună ziua, Testică!"));
+  assert.equal(chunks.at(-1), "Atunci vând zece borcane.");
+  for (const chunk of chunks)
+    assert.doesNotMatch(chunk, /\[|^(?:Testică|Ursuleț):/u);
+});
+
+test("each marked speaker keeps one pitch, in order of first appearance, and unmarked lines stay at 1", () => {
+  assert.deepEqual(
+    speechChunks(
+      "Notă: La gară.\n[Ana] Bună! Ce faci?\n[Bogdan] Bine.\nAtenție: Trenul pleacă.\n[Cristina] Salut.\n[Bogdan] Hai.\n[Dan] Gata.\n[Ana] Pa!",
+    ),
+    [
+      { text: "Notă: La gară.", pitch: 1 },
+      { text: "Bună!", pitch: 1 },
+      { text: "Ce faci?", pitch: 1 },
+      { text: "Bine.", pitch: 0.8 },
+      { text: "Atenție: Trenul pleacă.", pitch: 1 },
+      { text: "Salut.", pitch: 1.2 },
+      { text: "Hai.", pitch: 0.8 },
+      { text: "Gata.", pitch: 1 },
+      { text: "Pa!", pitch: 1 },
+    ],
+  );
+});
+
+test("an unmarked script's transcript is the script, line for line", () => {
+  const script =
+    "  Ana: Bună ziua!  \n\nAtenție: Trenul pleacă.\n   \nNotă: [sic] Gata.\n";
+  const lines = scriptLines(script);
+  assert.equal(lines.map((line) => line.text).join("\n"), script);
+  for (const line of lines) assert.equal(line.speaker, null);
 });
 
 test("a long sentence breaks at commas, then at spaces, and never past the limit", () => {
-  const chunks = speechChunks(dialogue);
+  const chunks = spoken(dialogue);
   const start = chunks.findIndex((chunk) => chunk.startsWith("Am inventat"));
   const end = chunks.findIndex((chunk) => chunk.endsWith("strice totul."));
   const long = chunks.slice(start, end + 1);
@@ -71,8 +128,8 @@ test("a long sentence breaks at commas, then at spaces, and never past the limit
   for (const chunk of long.slice(0, -1)) assert.match(chunk, /,$/u);
   for (const chunk of chunks) assert.ok(chunk.length <= 160, chunk);
 
-  const tight = speechChunks(
-    "Testică bea ceai albastru în fiecare zi de test.",
+  const tight = spoken(
+    "[Domnul Popescu] Testică bea ceai albastru în fiecare zi de test.",
     12,
   );
   for (const chunk of tight) assert.ok(chunk.length <= 12, chunk);
@@ -86,15 +143,27 @@ test("a long sentence breaks at commas, then at spaces, and never past the limit
       );
 });
 
+test("a speaker's name never counts toward the length limit", () => {
+  const turn = `${"ceai ".repeat(31)}ceai!`;
+  assert.equal(turn.length, 160);
+  assert.deepEqual(speechChunks(`[Domnul Popescu] ${turn}`), [
+    { text: turn, pitch: 1 },
+  ]);
+});
+
 test("every word is spoken once, in order, and no chunk is empty", () => {
   for (const [script, limit] of [
     [dialogue, 160],
     [dialogue, 30],
     ["\n\n   Ana vine.   \n\n  Pleacă , apoi revine.\n", 160],
   ] as const) {
-    const chunks = speechChunks(script, limit);
+    const chunks = spoken(script, limit);
     for (const chunk of chunks) assert.notEqual(chunk.trim(), "");
-    assert.deepEqual(chunks.flatMap(words), words(script));
+    assert.deepEqual(
+      chunks.flatMap(words),
+      words(script).filter((word) => !/^\[.*\]$/u.test(word)),
+      "every word but the bracketed speaker names",
+    );
   }
   assert.deepEqual(speechChunks("\n  \n"), []);
 });

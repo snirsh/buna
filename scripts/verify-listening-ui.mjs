@@ -268,10 +268,11 @@ try {
   assert.ok(dialogue.length >= 4, "the long turn is read in pieces");
   for (const line of dialogue)
     assert.ok(line.text.length <= 160, `chunk under the limit: ${line.text}`);
-  assert.equal(dialogue[0].text, "Testică: Bună ziua!", "a line is read as written");
+  assert.equal(dialogue[0].text, "Bună ziua!", "a marked speaker's name is not read");
+  assert.equal(dialogue[0].pitch, 1, "the first speaker reads at pitch 1");
   assert.ok(
-    dialogue.some((line) => line.text === "Ursuleț: Bună ziua, Testică!"),
-    "the second speaker's line is read with its name",
+    dialogue.some((line) => line.text === "Bună ziua, Testică!" && line.pitch === 0.8),
+    "the second speaker reads at pitch 0.8",
   );
   const own = "Alegeți varianta care răspunde la întrebare.";
   assert.equal(
@@ -286,6 +287,11 @@ try {
     1,
     "a question whose instruction differs from the heading shows its own",
   );
+  for (const line of dialogue)
+    assert.ok(
+      !/^(?:\[|Testică:|Ursuleț:)/u.test(line.text),
+      `no speaker name is read: ${line.text}`,
+    );
   await s.choose(1, "A");
   await s.choose(2, "C");
   s.attempts.failNext = "fixture-listen-c-2";
@@ -295,6 +301,10 @@ try {
   await s.choose(1, "B");
   await s.button("Check answers").click();
   await s.card.getByText("0 of 2 correct. Missed questions come back for another try.").waitFor();
+  await s.card
+    .getByRole("region", { name: "Transcript" })
+    .locator("strong", { hasText: "Ursuleț" })
+    .waitFor();
   assert.deepEqual(
     s.attempts.posted.slice(sent),
     ["fixture-listen-c-1", "fixture-listen-c-2", "fixture-listen-c-1", "fixture-listen-c-2"],

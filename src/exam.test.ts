@@ -288,7 +288,7 @@ test("a listening group is one step under its script, and other items stay singl
       },
     ],
   );
-  assert.match(listening[2]?.script ?? "", /^Testică: .*\nUrsuleț: /u);
+  assert.match(listening[2]?.script ?? "", /^\[Testică\] .*\n\[Ursuleț\] /u);
   assert.deepEqual(
     listening.map((step) => step.items.map((entry) => ownInstruction(step, entry))),
     [[null, null], [null], [null, "Alegeți varianta care răspunde la întrebare."]],
@@ -320,6 +320,63 @@ test("a listening group is one step under its script, and other items stay singl
     ],
   );
   assert.equal(missed[1]?.script, passage("fixture-listen-c-1"));
+});
+
+test("a malformed speaker marker is reported once per listening script, and reading or language passages are not checked", () => {
+  const withPassage = (id: string, passage: string) => {
+    const entry = item(id);
+    return examItemSchema.parse({
+      ...entry,
+      payload: { ...entry.payload, passage },
+    });
+  };
+  const group = (passage: string) =>
+    examContentProblems([
+      withPassage("fixture-listen-c-1", passage),
+      withPassage("fixture-listen-c-2", passage),
+    ]);
+  const noName =
+    'Line 2 has a speaker marker with no name. Write the name inside the brackets, as in "[Ana] Bună ziua!".';
+  const notMarker =
+    'Line 2 starts with "[" but is not a speaker marker such as "[Ana] Bună ziua!".';
+  assert.deepEqual(
+    ["[] Bună ziua!", "[  ] Bună ziua!", "[Ana Bună ziua!", "[[Ana]] Bună ziua!", "[Ana]"].map(
+      (line) => group(`[Ursuleț] Bună ziua!\n${line}`),
+    ),
+    [
+      [{ id: "fixture-listen-c-1", problem: noName }],
+      [{ id: "fixture-listen-c-1", problem: noName }],
+      [{ id: "fixture-listen-c-1", problem: notMarker }],
+      [{ id: "fixture-listen-c-1", problem: notMarker }],
+      [
+        {
+          id: "fixture-listen-c-1",
+          problem: 'Line 2 has the speaker marker "[Ana]" but nothing after it to read aloud.',
+        },
+      ],
+    ],
+  );
+  assert.deepEqual(
+    examContentProblems([withPassage("fixture-listen-b-1", "[] Testică vine.")]),
+    [
+      {
+        id: "fixture-listen-b-1",
+        problem:
+          'Line 1 has a speaker marker with no name. Write the name inside the brackets, as in "[Ana] Bună ziua!".',
+      },
+    ],
+  );
+  assert.deepEqual(
+    group("[Ana] Bună ziua!\nAtenție: Trenul pleacă.\n[Domnul Popescu] Bună ziua, Ana."),
+    [],
+  );
+  assert.deepEqual(
+    examContentProblems([
+      withPassage("fixture-read-c-1", "[Ana Testică deschide cutia. (1) Apoi bea ceai.\n[] Gata."),
+      withPassage("fixture-lang-c-1", "[Notă] \n[ Testică vine."),
+    ]),
+    [],
+  );
 });
 
 test("a listening item without a passage is refused, a language item is not", () => {
