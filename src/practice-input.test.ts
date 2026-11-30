@@ -265,6 +265,16 @@ test("writePracticeMode stores the mode under the shared key", () => {
   assert.equal(parsePracticeMode(store.get(practiceModeStorageKey) ?? null), "type");
 });
 
+test("writePracticeMode swallows a blocked store and ignores an explicit null", () => {
+  const blocked = {
+    setItem() {
+      throw new Error("blocked");
+    },
+  };
+  assert.doesNotThrow(() => writePracticeMode("flip", blocked));
+  writePracticeMode("sentence", null);
+});
+
 test("sentence mode answers keys exactly like type mode", () => {
   const answer = { tag: "INPUT", id: "practice-answer" };
   const targets = [

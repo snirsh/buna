@@ -21,12 +21,12 @@ export function parsePracticeMode(stored: string | null): PracticeMode {
 /** Remember the mode so Practice remounts with it. Storage may be unavailable. */
 export function writePracticeMode(
   mode: PracticeMode,
-  storage: Pick<Storage, "setItem"> | null = typeof localStorage === "undefined"
-    ? null
-    : localStorage,
+  storage?: Pick<Storage, "setItem"> | null,
 ): void {
   try {
-    storage?.setItem(practiceModeStorageKey, mode);
+    // Resolve localStorage inside try: a blocked getter can throw SecurityError.
+    const store = storage === undefined ? localStorage : storage;
+    store?.setItem(practiceModeStorageKey, mode);
   } catch {
     // Private browsing can block storage; the caller can still navigate.
   }
