@@ -42,6 +42,8 @@ export function ExamDrills({ onPractice }: { onPractice: () => void }) {
   const started = useRef(Date.now());
   const roundToken = useRef(0);
   const itemOnScreen = useRef<string | undefined>(undefined);
+  const submission = useRef(0);
+  const latestMissed = useRef(new Map<string, number>());
   const input = useRef<HTMLInputElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
 
@@ -137,7 +139,8 @@ export function ExamDrills({ onPractice }: { onPractice: () => void }) {
       7200,
       Math.max(0, Math.round((Date.now() - started.current) / 1000)),
     );
-    const stamp = { token: roundToken.current, itemId: current.id };
+    const serial = ++submission.current;
+    const stamp = { token: roundToken.current, itemId: current.id, serial };
     const stillThisRound = () =>
       stamp.token === roundToken.current && stamp.itemId === itemOnScreen.current;
     try {
@@ -146,6 +149,8 @@ export function ExamDrills({ onPractice }: { onPractice: () => void }) {
         answer: answer.trim(),
         seconds,
       });
+      if ((latestMissed.current.get(stamp.itemId) ?? 0) > stamp.serial) return;
+      latestMissed.current.set(stamp.itemId, stamp.serial);
       setMissedIds((ids) =>
         graded.missed
           ? ids.includes(stamp.itemId)
