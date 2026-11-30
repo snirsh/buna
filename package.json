@@ -31,7 +31,8 @@
     "verify:reset": "node scripts/verify-reset-ui.mjs",
     "verify:forgiving": "npm run build && node scripts/verify-forgiving-ui.mjs",
     "verify:vocab": "npm run build && node scripts/verify-vocab-ui.mjs",
-    "verify:listening": "node scripts/verify-listening-ui.mjs"
+    "verify:listening": "node scripts/verify-listening-ui.mjs",
+    "verify:segmented": "node scripts/verify-segmented-ui.mjs"
   },
   "dependencies": {
     "@electric-sql/pglite": "0.5.10",

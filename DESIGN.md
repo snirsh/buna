@@ -281,6 +281,7 @@ Changing the select starts a new round without moving focus off it. Sections com
 | Muted `#637078` | White | 5.1:1 |
 | Muted `#637078` | Ground band `#f5f6f7` | 4.7:1 |
 | Filter count chips, ink | `#e4e9ec` | 11.7:1 (muted there was 4.2:1 and failed) |
+| Hovered filter button, ink | `#e8edef` | 12.2:1 (muted there was 4.3:1 and failed) |
 | Focus ring `#32677f` | Ground band | 5.7:1 |
 | Practice switch, chosen: ink | `#eef1f3` | 12.6:1 |
 | Practice switch, other: muted | White | 5.1:1 (on the old `#eef1f3` track: 4.4:1, failed) |
