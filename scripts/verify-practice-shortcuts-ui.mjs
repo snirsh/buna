@@ -147,7 +147,7 @@ async function shot(page, name, device, options) {
       .evaluate((element) => element.scrollIntoView({ block: "start" }));
   await settle(page);
   const path = new URL(`practice-flip-${name}-${device}.jpg`, output).pathname;
-  await page.screenshot({ path, animations: "disabled", ...(options ?? {}) });
+  await page.screenshot({ path, animations: "disabled", ...options });
   captured.push(path);
   await scanWidths(page, `flip-${name} (${device})`);
 }
