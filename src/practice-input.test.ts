@@ -2,6 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   parsePracticeMode,
+  practiceModeStorageKey,
+  writePracticeMode,
   practiceKeyAction,
   startsAtScreenEdge,
   swipeOutcome,
@@ -247,6 +249,30 @@ test("a stored practice mode round-trips; anything unknown falls back to Type", 
     assert.equal(parsePracticeMode(mode), mode);
   for (const stored of [null, "", "cloze", "Sentence", "TYPE"])
     assert.equal(parsePracticeMode(stored), "type", String(stored));
+});
+
+test("writePracticeMode stores the mode under the shared key", () => {
+  const store = new Map<string, string>();
+  const storage = {
+    setItem(key: string, value: string) {
+      store.set(key, value);
+    },
+  };
+  writePracticeMode("flip", storage);
+  assert.equal(store.get(practiceModeStorageKey), "flip");
+  assert.equal(parsePracticeMode(store.get(practiceModeStorageKey) ?? null), "flip");
+  writePracticeMode("type", storage);
+  assert.equal(parsePracticeMode(store.get(practiceModeStorageKey) ?? null), "type");
+});
+
+test("writePracticeMode swallows a blocked store and ignores an explicit null", () => {
+  const blocked = {
+    setItem() {
+      throw new Error("blocked");
+    },
+  };
+  assert.doesNotThrow(() => writePracticeMode("flip", blocked));
+  writePracticeMode("sentence", null);
 });
 
 test("sentence mode answers keys exactly like type mode", () => {

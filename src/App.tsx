@@ -8,6 +8,7 @@ import {
   type PracticeSession,
 } from "./practice";
 import { ExamDrills } from "./ExamDrills";
+import { VocabDrills } from "./VocabDrills";
 import { WrittenRecall } from "./WrittenRecall";
 import { FlashcardRecall } from "./FlashcardRecall";
 import { SentenceRecall } from "./SentenceRecall";
@@ -15,7 +16,9 @@ import {
   flipRatings,
   gradeLabels,
   parsePracticeMode,
+  practiceModeStorageKey,
   practiceModes,
+  writePracticeMode,
   type FlipGrade,
   type PracticeMode,
 } from "./practice-input";
@@ -143,7 +146,7 @@ import {
   topicFromHash,
   type View,
 } from "./navigation";
-import { TopicPracticeBar, Topics, type TopicLoad } from "./Topics";
+import { TopicPracticeBar, Topics, type TopicLoad } from "./Topics.tsx";
 import { topicResponseSchema, wordsInTopic, type TopicId } from "./topics";
 type Role = Session["role"];
 type Capture =
@@ -460,6 +463,10 @@ export default function App({
       : null,
   );
   const [topicLoad, setTopicLoad] = useState<TopicLoad>({ kind: "loading" });
+  const navView = view === "vocab" ? "practice" : view;
+  const [vocabReady, setVocabReady] = useState(false);
+  const [vocabFlushFailed, setVocabFlushFailed] = useState(false);
+  const [vocabFlushToken, setVocabFlushToken] = useState(0);
   const visibleNavigation = navigation.filter((item) =>
     canOpenView(role, item.id),
   );
@@ -521,6 +528,36 @@ export default function App({
     const timer = window.setTimeout(() => setToast(null), 6500);
     return () => window.clearTimeout(timer);
   }, [toast]);
+  useEffect(() => {
+    if (view !== "vocab" || role !== "student") {
+      setVocabReady(false);
+      setVocabFlushFailed(false);
+      return;
+    }
+    let cancelled = false;
+    setVocabReady(false);
+    setVocabFlushFailed(false);
+    void (async () => {
+      const settled = await flushPendingDraft({
+        isDirty: () => dirty.current,
+        isSaving: () => saving.current,
+        hasTimer: () => saveTimer.current !== null,
+        clearTimer: () => {
+          if (saveTimer.current) clearTimeout(saveTimer.current);
+          saveTimer.current = null;
+        },
+        hasFailed: () => saveFailed.current,
+        persist: () => persist(draft.current),
+        wait: () => new Promise((resolve) => setTimeout(resolve, 25)),
+      });
+      if (cancelled) return;
+      setVocabReady(settled);
+      setVocabFlushFailed(!settled);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [view, role, vocabFlushToken]);
 
   async function persist(next: AppState): Promise<boolean> {
     if (saving.current) return false;
@@ -739,6 +776,10 @@ export default function App({
     setCapture({ kind: "closed" });
     window.scrollTo({ top: 0 });
   }
+  function goTypePractice() {
+    writePracticeMode("type");
+    go("practice");
+  }
   function showTopics(next: TopicId | null) {
     if (!canOpenView(role, "topics")) return;
     window.location.hash = next ? `/topics?pack=${next}` : "/topics";
@@ -835,8 +876,8 @@ export default function App({
             {visibleNavigation.map((item) => (
               <a
                 href={`#/${item.id}`}
-                className={view === item.id ? "nav-link active" : "nav-link"}
-                aria-current={view === item.id ? "page" : undefined}
+                className={navView === item.id ? "nav-link active" : "nav-link"}
+                aria-current={navView === item.id ? "page" : undefined}
                 key={item.id}
               >
                 <Icon icon={item.icon} />
@@ -887,7 +928,7 @@ export default function App({
               <a
                 href={`#/${item.id}`}
                 onClick={() => setMenuOpen(false)}
-                aria-current={view === item.id ? "page" : undefined}
+                aria-current={navView === item.id ? "page" : undefined}
                 key={item.id}
               >
                 <Icon icon={item.icon} />
@@ -1043,6 +1084,14 @@ export default function App({
                       onClick={() => go("drills")}
                     >
                       Exam drills
+                      <ArrowRight size={15} />
+                    </button>
+                    <button
+                      type="button"
+                      className="text-link"
+                      onClick={() => go("vocab")}
+                    >
+                      Tap practice
                       <ArrowRight size={15} />
                     </button>
                     <div className="bilingual-preview">
@@ -1295,6 +1344,36 @@ export default function App({
         {view === "drills" && role === "student" && (
           <ExamDrills onPractice={() => go("practice")} />
         )}
+        {view === "vocab" && role === "student" && !vocabReady && !vocabFlushFailed && (
+          <p className="quiet" role="status">
+            Loading tap practice…
+          </p>
+        )}
+        {view === "vocab" && role === "student" && vocabFlushFailed && (
+          <section className="empty panel vocab-empty">
+            <h2>Tap practice could not load</h2>
+            <p>Your latest words have not been saved yet.</p>
+            <div className="button-row">
+              <button
+                type="button"
+                className="button button-primary"
+                onClick={() => setVocabFlushToken((token) => token + 1)}
+              >
+                Try again
+              </button>
+              <button
+                type="button"
+                className="button button-secondary"
+                onClick={goTypePractice}
+              >
+                Back to Type practice
+              </button>
+            </div>
+          </section>
+        )}
+        {view === "vocab" && role === "student" && vocabReady && (
+          <VocabDrills onPractice={goTypePractice} />
+        )}
         {view === "topics" && (
           <Topics
             words={state.words}
@@ -1344,6 +1423,7 @@ export default function App({
               });
             }}
             onVocabulary={() => go("vocabulary")}
+            onTapPractice={() => go("vocab")}
             onAdd={addWord}
             formOpen={capture.kind !== "closed"}
           />
@@ -2077,10 +2157,11 @@ function sessionSentence(outcomes: PracticeSession["outcomes"]) {
   return `You practiced ${total} ${total === 1 ? "word" : "words"}. ${list.charAt(0).toUpperCase()}${list.slice(1)}.`;
 }
 
-const practiceModeKey = "buna-practice-mode";
 function readPracticeMode(): PracticeMode {
   try {
-    return parsePracticeMode(window.localStorage.getItem(practiceModeKey));
+    return parsePracticeMode(
+      window.localStorage.getItem(practiceModeStorageKey),
+    );
   } catch {
     return "type";
   }
@@ -2110,6 +2191,7 @@ function Practice({
   onAllWords,
   onRate,
   onVocabulary,
+  onTapPractice,
   onAdd,
   formOpen,
 }: {
@@ -2122,6 +2204,7 @@ function Practice({
   onAllWords: () => void;
   onRate: (word: Word, rating: Rating) => void;
   onVocabulary: () => void;
+  onTapPractice: () => void;
   onAdd: () => void;
   /** The word form is open: practice shortcuts stay off. */
   formOpen: boolean;
@@ -2166,11 +2249,7 @@ function Practice({
   }
   function chooseMode(next: PracticeMode) {
     setMode(next);
-    try {
-      window.localStorage.setItem(practiceModeKey, next);
-    } catch {
-      // Storage can be unavailable in private browsing; the choice still applies.
-    }
+    writePracticeMode(next);
     // Type and Flip share a round; Sentence has its own scope, so crossing
     // into or out of it starts a new round. Answers given so far are saved.
     if ((next === "sentence") === (mode === "sentence")) return;
@@ -2357,7 +2436,15 @@ function Practice({
   );
   return (
     <>
-      <Heading title="Make the words familiar.">
+      <Heading
+        title="Make the words familiar."
+        action={
+          <button type="button" className="text-link" onClick={onTapPractice}>
+            Tap practice
+            <Icon icon={ArrowRight} size={15} />
+          </button>
+        }
+      >
         Short rounds, up to 10 words. Recall, listen, and try the tricky ones
         again.
       </Heading>

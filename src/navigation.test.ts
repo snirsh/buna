@@ -86,3 +86,17 @@ test("account routes come from the hash", () => {
   ])
     assert.equal(accountRoute(hash), null);
 });
+
+test("Tap practice opens at #/vocab for the student and sends the teacher to Today", () => {
+  assert.equal(resolveView("student", "#/vocab"), "vocab");
+  assert.equal(canonicalHash("student", "#/vocab"), "#/vocab");
+  assert.equal(canonicalHash("student", "#/vocab?x=1"), "#/vocab");
+  assert.equal(canOpenView("teacher", "vocab"), false);
+  assert.equal(resolveView("teacher", "#/vocab"), "today");
+  assert.equal(canonicalHash("teacher", "#/vocab"), "#/today");
+  assert.equal(resolveView("student", "#/practice?topic=food"), "practice");
+  assert.equal(
+    canonicalHash("student", "#/practice?topic=food"),
+    "#/practice?topic=food",
+  );
+});
