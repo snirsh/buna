@@ -146,9 +146,6 @@ export function ExamDrills({ onPractice }: { onPractice: () => void }) {
         answer: answer.trim(),
         seconds,
       });
-      if (!stillThisRound()) return;
-      setResult(graded);
-      setRound((list) => [...list, { id: stamp.itemId, result: graded }]);
       setMissedIds((ids) =>
         graded.missed
           ? ids.includes(stamp.itemId)
@@ -156,6 +153,9 @@ export function ExamDrills({ onPractice }: { onPractice: () => void }) {
             : [...ids, stamp.itemId]
           : ids.filter((id) => id !== stamp.itemId),
       );
+      if (!stillThisRound()) return;
+      setResult(graded);
+      setRound((list) => [...list, { id: stamp.itemId, result: graded }]);
       setPhase("feedback");
     } catch (caught) {
       if (!stillThisRound()) return;

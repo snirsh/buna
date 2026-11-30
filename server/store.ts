@@ -628,7 +628,7 @@ export class Store {
   }
   /** Inserts ids that are missing. Skips ids that already exist, even when they differ. */
   async addExamItems(items: readonly ExamItem[]): Promise<ExamImportReport> {
-    return this.db.transaction(async () => {
+    return this.db.bookingLock(async () => {
       const report = await this.compareExamItems(items);
       const existing = new Set((await this.examItems()).map((item) => item.id));
       const fresh = items.filter((item) => !existing.has(item.id));
