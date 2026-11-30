@@ -247,7 +247,6 @@ export type ExamCheck = z.infer<typeof examCheckSchema>;
 
 export function toPublicExamItem(item: ExamItem): PublicExamItem {
   const { answerKey, source, teacherChecked, version, ...rest } = item;
-  void answerKey, source, teacherChecked, version;
   return rest;
 }
 
