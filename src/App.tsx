@@ -629,6 +629,7 @@ export default function App({
       setToast("Save or discard your pending learning edit first.");
       return;
     }
+    if (next.revision < revision.current) return;
     revision.current = next.revision;
     draft.current = next.state;
     setState(next.state);
