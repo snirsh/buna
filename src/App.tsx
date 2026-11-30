@@ -9,6 +9,7 @@ import {
 } from "./practice";
 import { ExamDrills } from "./ExamDrills";
 import { VocabDrills } from "./VocabDrills";
+import type { Graded } from "./vocab-drills";
 import { WrittenRecall } from "./WrittenRecall";
 import { FlashcardRecall } from "./FlashcardRecall";
 import { SentenceRecall } from "./SentenceRecall";
@@ -776,6 +777,19 @@ export default function App({
     setCapture({ kind: "closed" });
     window.scrollTo({ top: 0 });
   }
+  /** One commit for every rating, so a finished match card keeps all four. */
+  function rateWords(marks: readonly Graded[]) {
+    if (!marks.length) return;
+    const ratings = new Map(marks.map(({ wordId, rating }) => [wordId, rating]));
+    commit({
+      ...state,
+      reviewCount: state.reviewCount + marks.length,
+      words: state.words.map((item) => {
+        const rating = ratings.get(item.id);
+        return rating ? rateWord(item, rating) : item;
+      }),
+    });
+  }
   function goTypePractice() {
     writePracticeMode("type");
     go("practice");
@@ -1372,7 +1386,11 @@ export default function App({
           </section>
         )}
         {view === "vocab" && role === "student" && vocabReady && (
-          <VocabDrills onPractice={goTypePractice} />
+          <VocabDrills
+            words={state.words}
+            onRate={rateWords}
+            onPractice={goTypePractice}
+          />
         )}
         {view === "topics" && (
           <Topics
@@ -1413,15 +1431,7 @@ export default function App({
               chooseSection(null);
               go("practice");
             }}
-            onRate={(word, rating) => {
-              commit({
-                ...state,
-                reviewCount: state.reviewCount + 1,
-                words: state.words.map((item) =>
-                  item.id === word.id ? rateWord(item, rating) : item,
-                ),
-              });
-            }}
+            onRate={(word, rating) => rateWords([{ wordId: word.id, rating }])}
             onVocabulary={() => go("vocabulary")}
             onTapPractice={() => go("vocab")}
             onAdd={addWord}

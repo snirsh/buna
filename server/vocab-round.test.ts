@@ -286,7 +286,58 @@ test("a target without three safe distractors is skipped", () => {
   }
 });
 
-test("no Hebrew meanings, or only three clean words, give an empty round", () => {
+test("an English-only word is a prompt in English, and a Hebrew meaning wins when a word has both", () => {
+  const english = [
+    word("zalvă", "zorbit", { english: "zorbit" }),
+    word("brendu", "fleem", { english: "to fleem" }),
+  ];
+  const both = [
+    word("trinzu", "דלמון", { english: "a quandle" }),
+    word("plenk", "זבנוק", { english: "snarf" }),
+  ];
+  const expected = new Map([
+    ["w-zalvă", { text: "zorbit", lang: "en" }],
+    ["w-brendu", { text: "to fleem", lang: "en" }],
+    ["w-trinzu", { text: "דלמון", lang: "he" }],
+    ["w-plenk", { text: "זבנוק", lang: "he" }],
+  ]);
+  const list = rounds([...english, ...both, ...clean(14).slice(10)]);
+  const seen = new Set<string>();
+  for (const round of list) {
+    assert.equal(round.eligible, 8);
+    for (const card of round.cards) {
+      const tiles =
+        card.kind === "choice"
+          ? [{ id: card.wordId, text: card.hebrew, lang: card.lang }]
+          : card.hebrew;
+      for (const { id, text, lang } of tiles) {
+        const want = expected.get(id) ?? { text: hebrew[romanian.indexOf(id.slice(2))], lang: "he" };
+        assert.deepEqual({ text, lang }, want, id);
+        seen.add(`${card.kind}:${lang}`);
+      }
+    }
+  }
+  assert.deepEqual(
+    [...seen].sort(),
+    ["choice:en", "choice:he", "match:en", "match:he"],
+    "English and Hebrew prompts reach both card kinds",
+  );
+});
+
+test("a word with no Hebrew meaning and no usable English one is left out", () => {
+  const list = rounds([
+    ...clean(4),
+    word("golbu", "glorp"),
+    word("tiblo", "fleem", { english: "   " }),
+    word("mardec", "snarf", { english: "צלבוט" }),
+    word("crevin", "quandle", { english: "123" }),
+  ]);
+  assert.ok(list.every((round) => round.eligible === 4));
+  for (const id of ["w-golbu", "w-tiblo", "w-mardec", "w-crevin"])
+    assert.equal(shown(list).has(id), false, id);
+});
+
+test("no usable meanings, or only three clean words, give an empty round", () => {
   assert.deepEqual(
     buildVocabRound([word("zalvă", "glorp"), word("brendu", "fleem")], {}),
     { eligible: 0, cards: [] },
@@ -332,6 +383,7 @@ test("each word is a prompt once, choices hold four distinct words with the answ
         assert.equal(new Set(ids).size, 4);
         assert.ok(ids.includes(card.wordId));
         assert.equal(card.hebrew, byId.get(card.wordId)?.meaning);
+        assert.equal(card.lang, "he");
         for (const option of card.options)
           assert.equal(option.text, byId.get(option.id)?.romanian);
         continue;
@@ -340,7 +392,10 @@ test("each word is a prompt once, choices hold four distinct words with the answ
       assert.equal(new Set(he).size, 4);
       assert.deepEqual([...he].sort(), card.romanian.map(({ id }) => id).sort());
       for (const tile of card.hebrew)
-        assert.equal(tile.text, byId.get(tile.id)?.meaning);
+        assert.deepEqual(
+          { text: tile.text, lang: tile.lang },
+          { text: byId.get(tile.id)?.meaning, lang: "he" },
+        );
       for (const tile of card.romanian)
         assert.equal(tile.text, byId.get(tile.id)?.romanian);
       if (he.join() !== card.romanian.map(({ id }) => id).join()) shuffled = true;

@@ -1,10 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { rateWord, stateSchema } from "./model.ts";
 import {
   choiceRating,
   matchDone,
   matchRatings,
   pairRating,
+  reschedulable,
   startMatch,
   tapTile,
   vocabRoundSchema,
@@ -18,10 +20,10 @@ import {
 const card: MatchCard = {
   kind: "match",
   hebrew: [
-    { id: "w-zalva", text: "פלורט" },
-    { id: "w-brendu", text: "גמזוז" },
-    { id: "w-toflí", text: "קרשוף" },
-    { id: "w-mirco", text: "דלמון" },
+    { id: "w-zalva", text: "פלורט", lang: "he" },
+    { id: "w-brendu", text: "גמזוז", lang: "he" },
+    { id: "w-toflí", text: "to zimper", lang: "en" },
+    { id: "w-mirco", text: "דלמון", lang: "he" },
   ],
   romanian: [
     { id: "w-mirco", text: "mircó" },
@@ -143,6 +145,7 @@ test("a choice is easy when the option is the prompt's word and forgot otherwise
     kind: "choice",
     wordId: "w-zalva",
     hebrew: "פלורט",
+    lang: "he",
     options: [
       { id: "w-brendu", text: "brendu" },
       { id: "w-zalva", text: "zalvă" },
@@ -163,7 +166,9 @@ test("a round refuses a choice card without four options and a match without fou
   assert.equal(
     vocabRoundSchema.safeParse({
       eligible: 3,
-      cards: [{ kind: "choice", wordId: "w-zalva", hebrew: "פלורט", options }],
+      cards: [
+        { kind: "choice", wordId: "w-zalva", hebrew: "פלורט", lang: "he", options },
+      ],
     }).success,
     false,
   );
@@ -178,4 +183,63 @@ test("a round refuses a choice card without four options and a match without fou
     vocabRoundSchema.safeParse({ eligible: 4, cards: [card] }).success,
     true,
   );
+});
+
+test("a round refuses a prompt or meaning tile whose language is not he or en", () => {
+  const options = card.romanian;
+  const choice = { kind: "choice", wordId: "w-zalva", hebrew: "zorbit", options };
+  const parses = (cards: unknown[]) =>
+    vocabRoundSchema.safeParse({ eligible: 4, cards }).success;
+  assert.equal(parses([{ ...choice, lang: "en" }]), true);
+  assert.equal(parses([{ ...choice, lang: "he" }]), true);
+  assert.equal(parses([choice]), false);
+  assert.equal(parses([{ ...choice, lang: "ro" }]), false);
+  const [first, ...rest] = card.hebrew;
+  assert.equal(parses([{ ...card, hebrew: [{ ...first, lang: "ro" }, ...rest] }]), false);
+  assert.equal(parses([{ ...card, hebrew: [{ id: first!.id, text: first!.text }, ...rest] }]), false);
+});
+
+test("graded words reschedule as in Type practice: an easy word not due yet keeps its date", () => {
+  const today = "2026-11-30";
+  const word = (id: string, due: string) =>
+    stateSchema.shape.words.element.parse({
+      id,
+      romanian: id,
+      meaning: "פלורט",
+      example: "",
+      source: "self",
+      reviewedByTeacher: false,
+      stage: "learning",
+      due,
+      successes: 1,
+    });
+  const words = [
+    word("w-due", "2026-11-30"),
+    word("w-overdue", "2026-11-20"),
+    word("w-early", "2026-12-03"),
+    word("w-early-slip", "2026-12-03"),
+    word("w-early-miss", "2026-12-03"),
+  ];
+  const marks = [
+    { wordId: "w-due", rating: "easy" },
+    { wordId: "w-overdue", rating: "easy" },
+    { wordId: "w-early", rating: "easy" },
+    { wordId: "w-early-slip", rating: "difficult" },
+    { wordId: "w-early-miss", rating: "forgot" },
+    { wordId: "w-deleted", rating: "forgot" },
+  ] as const;
+  const moved = reschedulable(marks, words, today);
+  assert.deepEqual(
+    moved.map(({ wordId }) => wordId),
+    ["w-due", "w-overdue", "w-early-slip", "w-early-miss"],
+  );
+  const after = (id: string) => {
+    const item = words.find((entry) => entry.id === id)!;
+    const mark = moved.find(({ wordId }) => wordId === id);
+    return mark ? rateWord(item, mark.rating, today) : item;
+  };
+  assert.equal(after("w-early").due, "2026-12-03");
+  assert.equal(after("w-early-slip").due, "2026-12-01");
+  assert.equal(after("w-early-miss").due, today);
+  assert.equal(after("w-due").successes, 2);
 });

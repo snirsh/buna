@@ -1,3 +1,4 @@
+import { englishGlossProblem } from "../src/english.ts";
 import { hebrewLetter, type Word } from "../src/model.ts";
 import {
   answerKeys,
@@ -7,13 +8,20 @@ import {
 import type {
   ChoiceCard,
   MatchCard,
+  MeaningTile,
   VocabRound,
   VocabTile,
 } from "../src/vocab-drills.ts";
 import { wordKey } from "../src/word-key.ts";
 
 type Shape = "verb" | "word";
-type Entry = { word: Word; shape: Shape; keys: ReadonlySet<string> };
+type Prompt = Omit<MeaningTile, "id">;
+type Entry = {
+  word: Word;
+  shape: Shape;
+  prompt: Prompt;
+  keys: ReadonlySet<string>;
+};
 
 const infinitive = "a ";
 
@@ -50,14 +58,24 @@ function ambiguousKeys(keys: readonly string[]): Set<string> {
   return out;
 }
 
+/** The Hebrew meaning when it is Hebrew, otherwise a usable English one. */
+function promptOf(word: Word): Prompt | null {
+  if (hebrewLetter.test(word.meaning)) return { text: word.meaning, lang: "he" };
+  if (englishGlossProblem(word.english) === null)
+    return { text: word.english, lang: "en" };
+  return null;
+}
+
 function cleanPool(words: readonly Word[], aliases: PracticeAliases): Entry[] {
   const keyed = words.map((word) => ({ word, key: wordKey(word.romanian) }));
   const ambiguous = ambiguousKeys(keyed.map(({ key }) => key));
   return keyed.flatMap(({ word, key }) => {
     const shape = shapeOf(key);
-    if (!shape || !hebrewLetter.test(word.meaning) || ambiguous.has(key))
-      return [];
-    return [{ word, shape, keys: answerKeys(meaningAnswers(word, aliases)) }];
+    const prompt = promptOf(word);
+    if (!shape || !prompt || ambiguous.has(key)) return [];
+    return [
+      { word, shape, prompt, keys: answerKeys(meaningAnswers(word, aliases)) },
+    ];
   });
 }
 
@@ -100,14 +118,14 @@ const romanianTile = ({ word }: Entry): VocabTile => ({
   id: word.id,
   text: word.romanian,
 });
-const hebrewTile = ({ word }: Entry): VocabTile => ({
+const meaningTile = ({ word, prompt }: Entry): MeaningTile => ({
   id: word.id,
-  text: word.meaning,
+  ...prompt,
 });
 
 /**
  * A tap-practice round from the student's own words: up to two match cards
- * and six Hebrew-to-Romanian choice cards, each word a prompt at most once.
+ * and six meaning-to-Romanian choice cards, each word a prompt at most once.
  */
 export function buildVocabRound(
   words: readonly Word[],
@@ -128,7 +146,7 @@ export function buildVocabRound(
     for (const entry of group) used.add(entry);
     matches.push({
       kind: "match",
-      hebrew: shuffle(group, random).map(hebrewTile),
+      hebrew: shuffle(group, random).map(meaningTile),
       romanian: shuffle(group, random).map(romanianTile),
     });
   }
@@ -143,7 +161,8 @@ export function buildVocabRound(
     choices.push({
       kind: "choice",
       wordId: target.word.id,
-      hebrew: target.word.meaning,
+      hebrew: target.prompt.text,
+      lang: target.prompt.lang,
       options: shuffle([target, ...distractors], random).map(romanianTile),
     });
   }

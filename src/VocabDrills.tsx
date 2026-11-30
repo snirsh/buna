@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState, type FormEvent, type RefObject } from "react";
 import { Check, Shuffle } from "lucide-react";
 import { ApiError, request, successSchema } from "./api";
-import type { Rating } from "./model";
+import { todayInIsrael, type Rating, type Word } from "./model";
 import { RomanianSpeech } from "./RomanianSpeech";
 import {
   choiceRating,
   matchDone,
   matchRatings,
+  reschedulable,
   startMatch,
   tapTile,
   vocabRoundSchema,
@@ -15,9 +16,12 @@ import {
   type Graded,
   type MatchCard,
   type MatchState,
+  type MeaningLang,
+  type MeaningTile,
   type Side,
   type VocabCard,
   type VocabRound,
+  type VocabTile,
 } from "./vocab-drills";
 
 const letters = ["A", "B", "C", "D"];
@@ -26,6 +30,10 @@ const tones: Record<Rating, string> = {
   difficult: "practice-almost",
   forgot: "practice-retry",
 };
+
+/** Hebrew can mix directions, so it takes `dir="auto"`. English and Romanian don't. */
+const meaningText = (lang: MeaningLang) =>
+  lang === "he" ? ({ lang, dir: "auto" } as const) : { lang };
 
 /** Fire-and-forget: a lost event never holds up the round. */
 function record(graded: Graded[], exerciseType: VocabCard["kind"]) {
@@ -41,7 +49,16 @@ function record(graded: Graded[], exerciseType: VocabCard["kind"]) {
     }).catch(() => undefined);
 }
 
-export function VocabDrills({ onPractice }: { onPractice: () => void }) {
+export function VocabDrills({
+  words,
+  onRate,
+  onPractice,
+}: {
+  words: readonly Word[];
+  /** Reschedules every graded word at once, as Type practice does one at a time. */
+  onRate: (marks: readonly Graded[]) => void;
+  onPractice: () => void;
+}) {
   const [loadId, setLoadId] = useState(0);
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   const [message, setMessage] = useState("");
@@ -93,6 +110,7 @@ export function VocabDrills({ onPractice }: { onPractice: () => void }) {
 
   function grade(card: VocabCard, marks: Graded[]) {
     record(marks, card.kind);
+    onRate(reschedulable(marks, words, todayInIsrael()));
     setGraded((list) => [...list, ...marks]);
     setPhase("feedback");
   }
@@ -126,8 +144,8 @@ export function VocabDrills({ onPractice }: { onPractice: () => void }) {
       <div>
         <h1>Tap practice</h1>
         <p>
-          Pick the Romanian for each Hebrew meaning, then match pairs. Built
-          from your own words.
+          Pick the Romanian for each meaning, then match pairs. Built from
+          your own words.
         </p>
       </div>
     </header>
@@ -170,8 +188,9 @@ export function VocabDrills({ onPractice }: { onPractice: () => void }) {
           <Shuffle size={28} aria-hidden="true" />
           <h2>Not enough words yet</h2>
           <p>
-            Tap practice needs at least four words with a Hebrew meaning and a
-            one-word Romanian spelling. {round.eligible} of your words qualify.
+            Tap practice needs at least four words with a Hebrew or English
+            meaning and a one-word Romanian spelling. {round.eligible} of your
+            words qualify.
           </p>
           <button type="button" className="button button-primary" onClick={onPractice}>
             Go to Type practice
@@ -211,7 +230,7 @@ export function VocabDrills({ onPractice }: { onPractice: () => void }) {
           <h2 ref={title} tabIndex={-1}>
             Which Romanian word means this?
           </h2>
-          <p className="drill-prompt" lang="he" dir="auto">
+          <p className="drill-prompt" {...meaningText(card.lang)}>
             {card.hebrew}
           </p>
           {phase === "feedback" && choice ? (
@@ -250,7 +269,7 @@ export function VocabDrills({ onPractice }: { onPractice: () => void }) {
         <article className="panel drill-card" key={index}>
           <p className="drill-meta">Match the pairs · {position}</p>
           <h2 ref={title} tabIndex={-1}>
-            Tap a Hebrew meaning, then its Romanian word.
+            Tap a meaning, then its Romanian word.
           </h2>
           <div className="vocab-match">
             <MatchColumn side="he" tiles={card.hebrew} state={match} onTap={(id) => tap(card, "he", id)} />
@@ -323,11 +342,11 @@ function MatchColumn({
   onTap,
 }: {
   side: Side;
-  tiles: MatchCard["hebrew"];
+  tiles: readonly (MeaningTile | VocabTile)[];
   state: MatchState;
   onTap: (id: string) => void;
 }) {
-  const label = side === "he" ? "Hebrew" : "Romanian";
+  const label = side === "he" ? "Meaning" : "Romanian";
   return (
     <div role="group" aria-labelledby={`vocab-${side}`}>
       <p className="drill-meta" id={`vocab-${side}`}>
@@ -345,13 +364,9 @@ function MatchColumn({
             aria-disabled={matched || undefined}
             onClick={() => onTap(tile.id)}
           >
-            {side === "he" ? (
-              <span lang="he" dir="auto">
-                {tile.text}
-              </span>
-            ) : (
-              <span lang="ro">{tile.text}</span>
-            )}
+            <span {..."lang" in tile ? meaningText(tile.lang) : { lang: "ro" }}>
+              {tile.text}
+            </span>
             {matched && (
               <>
                 <Check size={18} strokeWidth={2.4} aria-hidden="true" />
@@ -369,11 +384,12 @@ function MatchStatus({ card, state }: { card: MatchCard; state: MatchState }) {
   const { last } = state;
   if (!last) return null;
   if (last.kind === "pair") return "Pair found.";
-  const he = card.hebrew.find((tile) => tile.id === last.he)?.text;
+  const he = card.hebrew.find((tile) => tile.id === last.he);
   const ro = card.romanian.find((tile) => tile.id === last.ro)?.text;
   return (
     <>
-      ‘<span lang="he" dir="auto">{he}</span>’ and ‘<span lang="ro">{ro}</span>’
+      ‘<span {...meaningText(he?.lang ?? "he")}>{he?.text}</span>’ and ‘
+      <span lang="ro">{ro}</span>’
       are not a pair. Try again.
     </>
   );
@@ -412,9 +428,7 @@ function MatchFeedback({
           const romanian = card.romanian.find((ro) => ro.id === tile.id)?.text ?? "";
           return (
             <li key={tile.id}>
-              <span lang="he" dir="auto">
-                {tile.text}
-              </span>{" "}
+              <span {...meaningText(tile.lang)}>{tile.text}</span>{" "}
               → <strong lang="ro">{romanian}</strong>
               <RomanianSpeech text={romanian} />
             </li>
