@@ -1,10 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Square, Volume2 } from "lucide-react";
+import { useRomanianVoice } from "./romanian-voice";
 
-type VoiceState =
-  | { kind: "loading" }
-  | { kind: "unavailable" }
-  | { kind: "ready"; voice: SpeechSynthesisVoice };
 type Playback = "idle" | "playing" | "error";
 let activePlayback: {
   utterance: SpeechSynthesisUtterance;
@@ -18,39 +15,9 @@ export function RomanianSpeech({
   text: string;
   subject?: "word" | "example" | "sentence";
 }) {
-  const [voiceState, setVoiceState] = useState<VoiceState>({ kind: "loading" });
+  const voiceState = useRomanianVoice();
   const [playback, setPlayback] = useState<Playback>("idle");
   const current = useRef<SpeechSynthesisUtterance | null>(null);
-
-  useEffect(() => {
-    if (
-      !("speechSynthesis" in window) ||
-      !("SpeechSynthesisUtterance" in window)
-    ) {
-      setVoiceState({ kind: "unavailable" });
-      return;
-    }
-    const synthesis = window.speechSynthesis;
-    let settled = false;
-    function loadVoices() {
-      const voices = synthesis.getVoices();
-      const voice = voices.find((candidate) =>
-        /^ro(?:[-_]|$)/i.test(candidate.lang),
-      );
-      if (voice) setVoiceState({ kind: "ready", voice });
-      else if (settled || voices.length) setVoiceState({ kind: "unavailable" });
-    }
-    loadVoices();
-    synthesis.addEventListener("voiceschanged", loadVoices);
-    const timeout = window.setTimeout(() => {
-      settled = true;
-      loadVoices();
-    }, 1500);
-    return () => {
-      window.clearTimeout(timeout);
-      synthesis.removeEventListener("voiceschanged", loadVoices);
-    };
-  }, []);
 
   useEffect(() => {
     setPlayback("idle");
