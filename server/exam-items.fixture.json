@@ -1,0 +1,221 @@
+[
+  {
+    "id": "fixture-lang-a-1",
+    "groupId": "fixture-lang-a",
+    "position": 0,
+    "skill": "language",
+    "part": "A",
+    "itemType": "mc",
+    "topic": "test-animals",
+    "grammarPoint": "test-present",
+    "payload": {
+      "instruction": "Încercuiți litera variantei corecte.",
+      "passage": "Testică este o pisică inventată pentru teste. Ea bea ceai albastru în fiecare zi.",
+      "stem": "Testică ___ ceai albastru.",
+      "options": [
+        { "letter": "A", "text": "bea" },
+        { "letter": "B", "text": "beau" },
+        { "letter": "C", "text": "bem" }
+      ]
+    },
+    "answerKey": { "choice": "A" },
+    "points": 0.4,
+    "source": "generated",
+    "teacherChecked": false,
+    "version": 1
+  },
+  {
+    "id": "fixture-lang-a-2",
+    "groupId": "fixture-lang-a",
+    "position": 1,
+    "skill": "language",
+    "part": "A",
+    "itemType": "mc",
+    "topic": "test-animals",
+    "grammarPoint": "test-present",
+    "payload": {
+      "instruction": "Încercuiți litera variantei corecte.",
+      "passage": "Testică este o pisică inventată pentru teste. Ea bea ceai albastru în fiecare zi.",
+      "stem": "Pisica de test ___ Testică.",
+      "options": [
+        { "letter": "A", "text": "se numește" },
+        { "letter": "B", "text": "numesc" },
+        { "letter": "C", "text": "numiți" }
+      ]
+    },
+    "answerKey": { "choice": "A" },
+    "points": 0.4,
+    "source": "generated",
+    "teacherChecked": false,
+    "version": 1
+  },
+  {
+    "id": "fixture-lang-b-1",
+    "groupId": "fixture-lang-b-1",
+    "position": 0,
+    "skill": "language",
+    "part": "B",
+    "itemType": "bracket_form",
+    "topic": "test-animals",
+    "grammarPoint": "test-past",
+    "payload": {
+      "instruction": "Puneți cuvântul din paranteză la forma corectă.",
+      "text": "Ieri Testică (a bea) ___ ceai albastru.",
+      "bracket": "a bea"
+    },
+    "answerKey": { "accept": ["a băut"] },
+    "points": 0.4,
+    "source": "generated",
+    "teacherChecked": false,
+    "version": 1
+  },
+  {
+    "id": "fixture-lang-c-1",
+    "groupId": "fixture-lang-c-1",
+    "position": 0,
+    "skill": "language",
+    "part": "C",
+    "itemType": "open_cloze",
+    "topic": "test-animals",
+    "grammarPoint": "test-preposition",
+    "payload": {
+      "instruction": "Completați spațiul liber. Nu este dat niciun cuvânt.",
+      "text": "Testică locuiește ___ cutie de teste.",
+      "passage": "Testică este o pisică inventată pentru teste."
+    },
+    "answerKey": { "accept": ["într-o"] },
+    "points": 0.4,
+    "source": "generated",
+    "teacherChecked": false,
+    "version": 1
+  },
+  {
+    "id": "fixture-lang-d-1",
+    "groupId": "fixture-lang-d-1",
+    "position": 0,
+    "skill": "language",
+    "part": "D",
+    "itemType": "mc",
+    "topic": "test-food",
+    "grammarPoint": null,
+    "payload": {
+      "instruction": "Încercuiți litera variantei corecte.",
+      "stem": "Ceaiul albastru al Testicăi este foarte ___.",
+      "options": [
+        { "letter": "A", "text": "dulce" },
+        { "letter": "B", "text": "dulcețe" },
+        { "letter": "C", "text": "îndulci" }
+      ]
+    },
+    "answerKey": { "choice": "A" },
+    "points": 0.4,
+    "source": "generated",
+    "teacherChecked": false,
+    "version": 1
+  },
+  {
+    "id": "fixture-lang-e-1",
+    "groupId": "fixture-lang-e-1",
+    "position": 0,
+    "skill": "language",
+    "part": "E",
+    "itemType": "word_bank",
+    "topic": "test-clothes",
+    "grammarPoint": null,
+    "payload": {
+      "instruction": "Alegeți din listă cuvântul potrivit. Cuvintele sunt deja la forma corectă.",
+      "text": "Testică poartă o ___ galbenă.",
+      "bank": ["pălărie", "tren", "nor"]
+    },
+    "answerKey": { "accept": ["pălărie"] },
+    "points": 0.4,
+    "source": "generated",
+    "teacherChecked": false,
+    "version": 1
+  },
+  {
+    "id": "fixture-lang-f-1",
+    "groupId": "fixture-lang-f-1",
+    "position": 0,
+    "skill": "language",
+    "part": "F",
+    "itemType": "word_formation",
+    "topic": "test-animals",
+    "grammarPoint": "test-agreement",
+    "payload": {
+      "instruction": "Formați, de la cuvântul dat, cuvântul cerut de propoziție.",
+      "text": "Testică este o pisică foarte (mic) ___.",
+      "base": "mic"
+    },
+    "answerKey": { "accept": ["mică"] },
+    "points": 0.4,
+    "source": "generated",
+    "teacherChecked": false,
+    "version": 1
+  },
+  {
+    "id": "fixture-listen-a-1",
+    "groupId": "fixture-listen-a-1",
+    "position": 0,
+    "skill": "listening",
+    "part": "A",
+    "itemType": "tf",
+    "topic": "test-animals",
+    "grammarPoint": null,
+    "payload": {
+      "instruction": "Citiți afirmația și alegeți A (adevărat) sau F (fals).",
+      "passage": "Testică este o pisică inventată pentru teste. Ea bea ceai albastru.",
+      "statement": "Testică bea ceai verde."
+    },
+    "answerKey": { "choice": "F" },
+    "points": 1,
+    "source": "generated",
+    "teacherChecked": false,
+    "version": 1
+  },
+  {
+    "id": "fixture-listen-b-1",
+    "groupId": "fixture-listen-b-1",
+    "position": 0,
+    "skill": "listening",
+    "part": "B",
+    "itemType": "gap_words",
+    "topic": "test-food",
+    "grammarPoint": null,
+    "payload": {
+      "instruction": "Completați spațiul cu unul până la trei cuvinte.",
+      "passage": "Testică este o pisică inventată pentru teste.",
+      "text": "Dimineața, Testică bea ___."
+    },
+    "answerKey": { "accept": ["ceai albastru"] },
+    "points": 1,
+    "source": "generated",
+    "teacherChecked": false,
+    "version": 1
+  },
+  {
+    "id": "fixture-read-c-1",
+    "groupId": "fixture-read-c-1",
+    "position": 0,
+    "skill": "reading",
+    "part": "C",
+    "itemType": "segment_insert",
+    "topic": "test-animals",
+    "grammarPoint": null,
+    "payload": {
+      "instruction": "Alegeți fragmentul care se potrivește și scrieți litera lui.",
+      "passage": "Testică deschide cutia de teste. (1) Apoi bea ceaiul albastru.",
+      "gap": "1",
+      "segments": [
+        { "letter": "A", "text": "Trenul inventat pleacă din gară." },
+        { "letter": "B", "text": "Înăuntru găsește o ceașcă." },
+        { "letter": "C", "text": "Ploaia cade peste un munte de test." }
+      ]
+    },
+    "answerKey": { "choice": "B" },
+    "points": 1,
+    "source": "generated",
+    "teacherChecked": false,
+    "version": 1
+  }
+]

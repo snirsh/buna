@@ -4230,3 +4230,141 @@ kbd {
     padding: 16px;
   }
 }
+.practice-feature > .text-link {
+  align-self: flex-start;
+  margin-top: 10px;
+}
+.drill-filters {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+.drill-filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.drill-filter-row > .select-wrap {
+  flex: 1 1 220px;
+  max-width: 360px;
+}
+.drill-filter-row > .button.selected {
+  border-color: var(--ink);
+  background: #fbf2d2;
+}
+.drill-count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 1.4em;
+  margin-left: 6px;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: #e4e9ec;
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 600;
+}
+.drill-card {
+  padding: 22px 22px 20px;
+  max-width: 760px;
+}
+.drill-card > h2 {
+  font-size: 18px;
+  line-height: 1.4;
+  margin: 0 0 14px;
+}
+.drill-card > h2:focus {
+  outline: none;
+}
+.drill-meta,
+.drill-given {
+  margin: 0 0 8px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.drill-passage {
+  max-height: 38vh;
+  overflow: auto;
+  margin: 0 0 16px;
+  padding: 14px 16px;
+  border-radius: 8px;
+  background: #f5f6f7;
+  white-space: pre-wrap;
+}
+.drill-prompt {
+  margin: 0 0 16px;
+  font-size: 20px;
+  line-height: 1.45;
+}
+.drill-blank {
+  display: inline-block;
+  min-width: 4.2em;
+  margin: 0 0.2em;
+  border-bottom: 2px solid currentColor;
+  transform: translateY(-0.12em);
+}
+.drill-choices {
+  display: grid;
+  gap: 8px;
+}
+.drill-choice {
+  width: 100%;
+  min-height: 48px;
+  justify-content: flex-start;
+  white-space: normal;
+  text-align: start;
+  gap: 12px;
+}
+.drill-choice.selected,
+.drill-bank > .button.selected {
+  border-color: var(--ink);
+  background: #fbf2d2;
+}
+.drill-letter {
+  font-weight: 700;
+  min-width: 1.2em;
+}
+.drill-choice > span:last-child {
+  min-width: 0;
+}
+.drill-bank {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.drill-bank > .button {
+  min-height: 44px;
+}
+.drill-card .written-answer {
+  margin-top: 8px;
+}
+.drill-card .practice-feedback {
+  margin-top: 8px;
+  text-align: left;
+}
+.drill-card .practice-feedback h3 {
+  display: flex;
+  align-items: center;
+}
+.session-summary h2 {
+  margin-bottom: 8px;
+}
+@media (max-width: 540px) {
+  .drill-card {
+    padding: 16px;
+  }
+  .drill-prompt {
+    font-size: 18px;
+  }
+  .drill-filters .segmented button,
+  .drill-filter-row > .button {
+    min-height: 44px;
+  }
+  .drill-filter-row > .select-wrap {
+    flex-basis: 100%;
+    max-width: none;
+  }
+}

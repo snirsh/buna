@@ -7,6 +7,7 @@ import {
   scorePracticeSession,
   type PracticeSession,
 } from "./practice";
+import { ExamDrills } from "./ExamDrills";
 import { WrittenRecall } from "./WrittenRecall";
 import { FlashcardRecall } from "./FlashcardRecall";
 import { SentenceRecall } from "./SentenceRecall";
@@ -71,6 +72,7 @@ import {
   GraduationCap,
   Headphones,
   Lightbulb,
+  ListChecks,
   ListTodo,
   LockKeyhole,
   Menu,
@@ -147,6 +149,7 @@ const navigation: NavigationItem[] = [
   { id: "vocabulary", label: "Vocabulary", icon: BookOpen },
   { id: "practice", label: "Practice", icon: Headphones },
   { id: "writing", label: "Writing", icon: PenLine },
+  { id: "drills", label: "Drills", icon: ListChecks },
 ];
 const weekDates = studyWeekDates(TODAY);
 
@@ -975,6 +978,14 @@ export default function App({
                         ? `${dueWords.length} words you’ve collected are ready for another look.`
                         : "You’ve reviewed your words. Add a new one or revisit your collection."}
                     </p>
+                    <button
+                      type="button"
+                      className="text-link"
+                      onClick={() => go("drills")}
+                    >
+                      Exam drills
+                      <ArrowRight size={15} />
+                    </button>
                     <div className="bilingual-preview">
                       <span lang="ro">împreună</span>
                       <ArrowRight
@@ -1221,6 +1232,9 @@ export default function App({
               setToast(`Meaning marked as checked by ${teacherName}.`);
             }}
           />
+        )}
+        {view === "drills" && role === "student" && (
+          <ExamDrills onPractice={() => go("practice")} />
         )}
         {view === "practice" && (
           <Practice

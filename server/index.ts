@@ -38,6 +38,7 @@ import {
   practiceAliasesSchema,
   type AnswerIndex,
 } from "../src/practice.ts";
+import { examCheckSchema, examDrillSchema } from "../src/exam.ts";
 import { checkSentenceAnswer, sentencesFor } from "../src/sentences.ts";
 import { sentenceLoader } from "./sentences.ts";
 export type Config = CalendarConfig & {
@@ -616,6 +617,38 @@ export async function createApplication(config: Config) {
             },
             { "Cache-Control": "no-store" },
           );
+        if (url.pathname === "/api/exam/drills" && method === "GET") {
+          owner(actor);
+          return json(
+            response,
+            200,
+            examDrillSchema.parse(await store.examDrills(actor.email)),
+          );
+        }
+        if (url.pathname === "/api/exam/attempts" && method === "POST") {
+          owner(actor);
+          const input = z
+            .object({
+              itemId: z.string().trim().min(1).max(80),
+              answer: z.string().trim().min(1).max(200),
+              seconds: z.number().int().min(0).max(7200),
+              strict: z.boolean().optional(),
+            })
+            .parse(await body(request));
+          return json(
+            response,
+            200,
+            examCheckSchema.parse(
+              await store.recordExamAttempt({
+                email: actor.email,
+                itemId: input.itemId,
+                answer: input.answer,
+                seconds: input.seconds,
+                strict: input.strict ?? false,
+              }),
+            ),
+          );
+        }
         if (url.pathname === "/api/practice/sentences" && method === "GET") {
           owner(actor);
           const gzip = /\bgzip\b/u.test(

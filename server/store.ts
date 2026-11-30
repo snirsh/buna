@@ -20,6 +20,19 @@ import {
   type WritingImportPlan,
   type WritingPrompt,
 } from "../src/writing.ts";
+import {
+  checkExamAnswer,
+  compareExamOrder,
+  examContentProblems,
+  examItemFromRow,
+  examItemToRow,
+  sameExamItem,
+  toPublicExamItem,
+  type ExamCheck,
+  type ExamDrill,
+  type ExamImportReport,
+  type ExamItem,
+} from "../src/exam.ts";
 
 export const actorSchema = z.object({
   email: z.email(),
@@ -126,6 +139,10 @@ export class Store {
         await db.exec(`
       CREATE TABLE IF NOT EXISTS writing_prompts(id TEXT PRIMARY KEY,task TEXT NOT NULL,sphere TEXT NOT NULL,register TEXT NOT NULL,prompt TEXT NOT NULL,support_points TEXT NOT NULL,min_words INTEGER NOT NULL,max_words INTEGER NOT NULL,source TEXT NOT NULL,teacher_checked BOOLEAN NOT NULL);
       CREATE TABLE IF NOT EXISTS phrase_bank(id TEXT PRIMARY KEY,kind TEXT NOT NULL,register TEXT NOT NULL,romanian TEXT NOT NULL,gloss TEXT NOT NULL,hebrew TEXT,tags TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS exam_items(id TEXT PRIMARY KEY,group_id TEXT NOT NULL,position INTEGER NOT NULL,skill TEXT NOT NULL,part TEXT NOT NULL,item_type TEXT NOT NULL,topic TEXT,grammar_point TEXT,payload TEXT NOT NULL,answer_key TEXT NOT NULL,points TEXT NOT NULL,source TEXT NOT NULL,teacher_checked INTEGER NOT NULL,version INTEGER NOT NULL);
+      CREATE INDEX IF NOT EXISTS exam_items_group ON exam_items(group_id,position);
+      CREATE TABLE IF NOT EXISTS exam_attempts(id TEXT PRIMARY KEY,user_email TEXT NOT NULL,item_id TEXT NOT NULL,mock_id TEXT,answer TEXT NOT NULL,score TEXT NOT NULL,seconds INTEGER NOT NULL,strict INTEGER NOT NULL,attempted_at BIGINT NOT NULL);
+      CREATE INDEX IF NOT EXISTS exam_attempts_user_item ON exam_attempts(user_email,item_id,attempted_at);
     `);
         await db
           .prepare("INSERT INTO workspace VALUES(1,?,0) ON CONFLICT DO NOTHING")
@@ -570,6 +587,130 @@ export class Store {
       [actor.email, day.date, day.xp, day.wordsDone, day.goalMinutes ?? null],
     );
     return { status: "recorded" };
+  }
+  /** Every exam item, language elements first, then listening and reading. */
+  async examItems(): Promise<ExamItem[]> {
+    const rows = await this.db
+      .prepare(
+        "SELECT id,group_id,position,skill,part,item_type,topic,grammar_point,payload,answer_key,points,source,teacher_checked,version FROM exam_items",
+      )
+      .all();
+    return rows.map(examItemFromRow).sort(compareExamOrder);
+  }
+  /**
+   * How an add-only import would treat `items`. Existing rows are never updated.
+   * Ids already stored keep the stored copy. New ids are checked with that
+   * catalog, and the whole import is refused when the combination conflicts.
+   */
+  async compareExamItems(
+    items: readonly ExamItem[],
+  ): Promise<ExamImportReport> {
+    const stored = await this.examItems();
+    const byId = new Map(stored.map((item) => [item.id, item]));
+    const fresh = items.filter((item) => !byId.has(item.id));
+    const problems = examContentProblems([...stored, ...fresh]);
+    if (problems.length)
+      throw new Error(
+        `Exam content conflicts with items already stored. Nothing was written. ${problems
+          .map((problem) => `${problem.id}: ${problem.problem}`)
+          .join(" ")}`,
+      );
+    const differed: string[] = [];
+    let inserted = 0;
+    let unchanged = 0;
+    for (const item of items) {
+      const prior = byId.get(item.id);
+      if (!prior) inserted += 1;
+      else if (sameExamItem(prior, item)) unchanged += 1;
+      else differed.push(item.id);
+    }
+    return { inserted, unchanged, differed };
+  }
+  /** Inserts ids that are missing. Skips ids that already exist, even when they differ. */
+  async addExamItems(items: readonly ExamItem[]): Promise<ExamImportReport> {
+    return this.db.bookingLock(async () => {
+      const report = await this.compareExamItems(items);
+      const existing = new Set((await this.examItems()).map((item) => item.id));
+      const fresh = items.filter((item) => !existing.has(item.id));
+      if (!fresh.length) return report;
+      const written = await this.db.query(
+        `INSERT INTO exam_items(id,group_id,position,skill,part,item_type,topic,grammar_point,payload,answer_key,points,source,teacher_checked,version)
+        SELECT id,group_id,position,skill,part,item_type,topic,grammar_point,payload,answer_key,points,source,teacher_checked,version
+        FROM json_to_recordset($1::json) AS x(id TEXT,group_id TEXT,position INTEGER,skill TEXT,part TEXT,item_type TEXT,topic TEXT,grammar_point TEXT,payload TEXT,answer_key TEXT,points TEXT,source TEXT,teacher_checked INTEGER,version INTEGER)
+        ON CONFLICT(id) DO NOTHING`,
+        [JSON.stringify(fresh.map(examItemToRow))],
+      );
+      if (written.changes !== fresh.length)
+        throw new Error(
+          `The import wrote ${written.changes} rows, not the ${fresh.length} new ids. Nothing was saved.`,
+        );
+      return report;
+    });
+  }
+  /** Drill items without answer keys, plus ids whose latest drill attempt missed. */
+  async examDrills(email: string): Promise<ExamDrill> {
+    return {
+      items: (await this.examItems()).map(toPublicExamItem),
+      missedIds: await this.missedExamItemIds(email),
+    };
+  }
+  async missedExamItemIds(email: string): Promise<string[]> {
+    const rows = z
+      .array(
+        z.object({
+          item_id: z.string(),
+          score: z.string(),
+          points: z.string(),
+        }),
+      )
+      .parse(
+        await this.db
+          .prepare(
+            `SELECT DISTINCT ON (a.item_id) a.item_id, a.score, i.points
+            FROM exam_attempts a JOIN exam_items i ON i.id=a.item_id
+            WHERE a.user_email=? AND a.mock_id IS NULL
+            ORDER BY a.item_id, a.attempted_at DESC, a.id DESC`,
+          )
+          .all(email),
+      );
+    return rows
+      .filter((row) => Number(row.score) + 1e-9 < Number(row.points))
+      .map((row) => row.item_id)
+      .sort();
+  }
+  /** Checks `answer` on the server and stores the attempt. Never trusts a client score. */
+  async recordExamAttempt(input: {
+    email: string;
+    itemId: string;
+    answer: string;
+    seconds: number;
+    strict: boolean;
+  }): Promise<ExamCheck> {
+    const row = await this.db
+      .prepare(
+        "SELECT id,group_id,position,skill,part,item_type,topic,grammar_point,payload,answer_key,points,source,teacher_checked,version FROM exam_items WHERE id=?",
+      )
+      .get(input.itemId);
+    if (!row) throw new ApiError(404, "This drill is no longer available.");
+    const result = checkExamAnswer(examItemFromRow(row), input.answer, input.strict);
+    const score =
+      result.score === 1 ? "1" : result.score === 0 ? "0" : "0.4";
+    await this.db
+      .prepare(
+        "INSERT INTO exam_attempts(id,user_email,item_id,mock_id,answer,score,seconds,strict,attempted_at) VALUES(?,?,?,?,?,?,?,?,?)",
+      )
+      .run(
+        secret(),
+        input.email,
+        input.itemId,
+        null,
+        input.answer,
+        score,
+        input.seconds,
+        input.strict ? 1 : 0,
+        Date.now(),
+      );
+    return result;
   }
   async close() {
     await this.db.close();

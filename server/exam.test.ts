@@ -1,0 +1,347 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { randomBytes } from "node:crypto";
+import fixture from "./exam-items.fixture.json" with { type: "json" };
+import { examItemSchema, type ExamItem } from "../src/exam.ts";
+import { createApplication, type Config } from "./index.ts";
+import { Store } from "./store.ts";
+
+const items = examItemSchema.array().parse(fixture);
+
+async function store() {
+  const directory = await mkdtemp(join(tmpdir(), "buna-exam-"));
+  const opened = await Store.open(join(directory, "database"));
+  return {
+    directory,
+    store: opened,
+    async close() {
+      await opened.close();
+      await rm(directory, { recursive: true, force: true });
+    },
+  };
+}
+
+test("Store.open creates empty exam tables", async () => {
+  const f = await store();
+  try {
+    assert.deepEqual(await f.store.examItems(), []);
+    assert.deepEqual(await f.store.missedExamItemIds("snir@example.com"), []);
+  } finally {
+    await f.close();
+  }
+});
+
+test("import inserts missing ids, reports rows that differ, and never updates or deletes", async () => {
+  const f = await store();
+  try {
+    assert.deepEqual(await f.store.compareExamItems(items), {
+      inserted: items.length,
+      unchanged: 0,
+      differed: [],
+    });
+    assert.equal((await f.store.examItems()).length, 0);
+    assert.deepEqual(await f.store.addExamItems(items), {
+      inserted: items.length,
+      unchanged: 0,
+      differed: [],
+    });
+    assert.equal((await f.store.examItems()).length, items.length);
+    assert.deepEqual(await f.store.addExamItems(items), {
+      inserted: 0,
+      unchanged: items.length,
+      differed: [],
+    });
+    const [first, ...rest] = items;
+    assert.ok(first);
+    const edited = { ...first, version: first.version + 1 };
+    const added: ExamItem = {
+      ...items[2]!,
+      id: "fixture-lang-b-2",
+      groupId: "fixture-lang-b-2",
+    };
+    const report = await f.store.addExamItems([edited, added, ...rest]);
+    assert.deepEqual(report, {
+      inserted: 1,
+      unchanged: rest.length,
+      differed: [first.id],
+    });
+    const stored = await f.store.examItems();
+    assert.equal(stored.length, items.length + 1);
+    assert.equal(stored.find((item) => item.id === first.id)?.version, 1);
+    assert.ok(stored.some((item) => item.id === added.id));
+    assert.deepEqual(await f.store.addExamItems([added]), {
+      inserted: 0,
+      unchanged: 1,
+      differed: [],
+    });
+    assert.equal((await f.store.examItems()).length, items.length + 1);
+  } finally {
+    await f.close();
+  }
+});
+
+test("import refuses a batch that breaks a stored group and writes none of it", async () => {
+  const f = await store();
+  try {
+    await f.store.addExamItems(items);
+    const host = items.find((item) => item.id === "fixture-lang-a-1");
+    const cloze = items.find((item) => item.id === "fixture-lang-c-1");
+    if (!host || host.itemType !== "mc" || !cloze) throw new Error("missing fixture");
+    const clash: ExamItem = { ...host, id: "fixture-lang-a-extra", position: 0 };
+    const elsewhere: ExamItem = {
+      ...cloze,
+      id: "fixture-lang-c-extra",
+      groupId: "fixture-lang-c-extra",
+    };
+    const edited: ExamItem = { ...host, version: host.version + 1 };
+    await assert.rejects(
+      () => f.store.compareExamItems([clash]),
+      /fixture-lang-a-extra: Position 0 is repeated in group fixture-lang-a/,
+    );
+    await assert.rejects(
+      () => f.store.addExamItems([edited, clash, elsewhere]),
+      /Nothing was written/,
+    );
+    const stored = await f.store.examItems();
+    assert.equal(stored.length, items.length);
+    assert.equal(stored.find((item) => item.id === host.id)?.version, 1);
+    assert.equal(
+      stored.some((item) => item.id === elsewhere.id || item.id === clash.id),
+      false,
+    );
+    const otherPassage: ExamItem = {
+      ...host,
+      id: "fixture-lang-a-extra",
+      position: 2,
+      payload: { ...host.payload, passage: "Alt text inventat pentru teste." },
+    };
+    await assert.rejects(
+      () => f.store.addExamItems([otherPassage]),
+      /must share one passage/,
+    );
+    const fitting: ExamItem = { ...host, id: "fixture-lang-a-extra", position: 2 };
+    assert.deepEqual(await f.store.addExamItems([fitting]), {
+      inserted: 1,
+      unchanged: 0,
+      differed: [],
+    });
+    assert.equal((await f.store.examItems()).length, items.length + 1);
+  } finally {
+    await f.close();
+  }
+});
+
+test("a missed drill stays missed until a later attempt scores the point", async () => {
+  const f = await store();
+  try {
+    await f.store.addExamItems(items);
+    const email = "snir@example.com";
+    const bracket = "fixture-lang-b-1";
+    const close = await f.store.recordExamAttempt({
+      email,
+      itemId: bracket,
+      answer: "a baut",
+      seconds: 4,
+      strict: false,
+    });
+    assert.equal(close.verdict, "close");
+    assert.equal(close.slip, "accents");
+    assert.deepEqual(await f.store.missedExamItemIds(email), [bracket]);
+    const drills = await f.store.examDrills(email);
+    assert.equal(
+      JSON.stringify(drills).includes("answerKey"),
+      false,
+    );
+    assert.equal(JSON.stringify(drills).includes("a băut"), false);
+    const fixed = await f.store.recordExamAttempt({
+      email,
+      itemId: bracket,
+      answer: "a băut",
+      seconds: 6,
+      strict: false,
+    });
+    assert.equal(fixed.verdict, "correct");
+    assert.deepEqual(await f.store.missedExamItemIds(email), []);
+    await assert.rejects(
+      f.store.recordExamAttempt({
+        email,
+        itemId: "missing-item",
+        answer: "A",
+        seconds: 1,
+        strict: false,
+      }),
+      /no longer available/,
+    );
+  } finally {
+    await f.close();
+  }
+});
+
+test("the import script previews, backs up on apply, and refuses to change an existing id", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "buna-exam-import-"));
+  const databasePath = join(directory, "database");
+  const file = join(directory, "items.json");
+  const backupDirectory = join(directory, "backups");
+  await writeFile(file, JSON.stringify(items));
+  const script = fileURLToPath(
+    new URL("../scripts/import-exam-content.ts", import.meta.url),
+  );
+  const run = async (...args: string[]) => {
+    const done: { stdout: string; stderr: string; code?: number } =
+      await promisify(execFile)(process.execPath, [script, ...args], {
+        env: {
+          ...process.env,
+          BUNA_KEEPER_DATABASE_URL: "",
+          DATABASE_URL: "",
+          DATABASE_PATH: databasePath,
+          EXAM_CONTENT_PATH: file,
+          BACKUP_DIRECTORY: backupDirectory,
+          NODE_ENV: "test",
+          VERCEL: "",
+        },
+      }).catch(
+        (failed: { stdout: string; stderr: string; code: number }) => failed,
+      );
+    return { ...done, exitCode: done.code ?? 0 };
+  };
+  try {
+    const early = await run("--apply");
+    assert.equal(early.exitCode, 1);
+    assert.match(early.stderr, /does not exist yet/);
+    await (await Store.open(databasePath)).close();
+    const preview = await run();
+    assert.equal(preview.exitCode, 0, preview.stderr);
+    const previewed = JSON.parse(preview.stdout) as {
+      wouldInsert: number;
+      differed: string[];
+    };
+    assert.equal(previewed.wouldInsert, items.length);
+    assert.deepEqual(previewed.differed, []);
+    const peeked = await Store.open(databasePath);
+    try {
+      assert.equal((await peeked.examItems()).length, 0);
+    } finally {
+      await peeked.close();
+    }
+    const applied = await run("--apply");
+    assert.equal(applied.exitCode, 0, applied.stderr);
+    const wrote = JSON.parse(applied.stdout) as {
+      inserted: number;
+      backup: string;
+    };
+    assert.equal(wrote.inserted, items.length);
+    assert.match(wrote.backup, /Private database backup saved/);
+    assert.ok((await readdir(backupDirectory)).length > 0);
+    const again = await run();
+    assert.equal(JSON.parse(again.stdout).unchanged, items.length);
+    const [first, ...rest] = items;
+    assert.ok(first);
+    await writeFile(
+      file,
+      JSON.stringify([{ ...first, version: 2 }, ...rest]),
+    );
+    const drifted = await run("--apply");
+    assert.equal(drifted.exitCode, 0, drifted.stderr);
+    assert.deepEqual(JSON.parse(drifted.stdout).differed, [first.id]);
+    const opened = await Store.open(databasePath);
+    try {
+      assert.equal(
+        (await opened.examItems()).find((item) => item.id === first.id)?.version,
+        1,
+      );
+    } finally {
+      await opened.close();
+    }
+    await writeFile(file, "{");
+    const broken = await run("--apply");
+    assert.equal(broken.exitCode, 1);
+    assert.match(broken.stderr, /Nothing was written/);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("the student can drill without seeing the key, and a teacher cannot", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "buna-exam-api-"));
+  const config: Config = {
+    origin: "http://127.0.0.1",
+    allowedOrigins: ["http://127.0.0.1"],
+    ownerEmail: "owner@example.com",
+    teacherEmail: "teacher@example.com",
+    teacherName: "Teacher",
+    vacationsCalendarTitle: null,
+    googleClientId: "",
+    googleClientSecret: "",
+    encryptionKey: randomBytes(32).toString("base64"),
+    databasePath: join(directory, "database"),
+    databaseUrl: null,
+    vercel: false,
+    port: 0,
+    production: false,
+  };
+  const app = await createApplication(config);
+  await new Promise<void>((resolve) =>
+    app.server.listen(0, "127.0.0.1", resolve),
+  );
+  const address = app.server.address();
+  if (!address || typeof address === "string")
+    throw new Error("No test server address");
+  config.origin = `http://127.0.0.1:${address.port}`;
+  config.allowedOrigins = [config.origin];
+  const call = (path: string, method: string, cookie: string, data?: unknown) =>
+    fetch(config.origin + path, {
+      method,
+      headers: {
+        Origin: config.origin,
+        "Content-Type": "application/json",
+        Cookie: cookie,
+      },
+      ...(data === undefined ? {} : { body: JSON.stringify(data) }),
+    });
+  const claim = async (email: string, role: "student" | "teacher") => {
+    const response = await call("/api/claim", "POST", "", {
+      token: await app.store.invite(email, role),
+      password: "long-enough-password",
+    });
+    assert.equal(response.status, 200);
+    return response.headers.get("set-cookie")?.split(";")[0] ?? "";
+  };
+  try {
+    await app.store.addExamItems(items);
+    const student = await claim("owner@example.com", "student");
+    const listed = await call("/api/exam/drills", "GET", student);
+    assert.equal(listed.status, 200);
+    const body = await listed.text();
+    assert.equal(body.includes("answerKey"), false);
+    assert.equal(body.includes("a băut"), false);
+    const checked = await call("/api/exam/attempts", "POST", student, {
+      itemId: "fixture-lang-c-1",
+      answer: "intr-o",
+      seconds: 2,
+    });
+    assert.equal(checked.status, 200);
+    assert.deepEqual(await checked.json(), {
+      verdict: "close",
+      slip: "accents",
+      expected: "într-o",
+      match: "într-o",
+      score: 0,
+      points: 0.4,
+      missed: true,
+    });
+    const teacher = await claim("teacher@example.com", "teacher");
+    assert.equal((await call("/api/exam/drills", "GET", teacher)).status, 403);
+  } finally {
+    await new Promise<void>((resolve, reject) =>
+      app.server.close((error) => (error ? reject(error) : resolve())),
+    );
+    await app.store.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
