@@ -8,5 +8,6 @@ export function wordKey(value: string) {
     .trim()
     .replace(/\s+/gu, " ")
     .replace(/\s*\/\s*/gu, " / ")
-    .replace(/[.!?…]+$/u, "");
+    .replace(/[.!?…]+$/u, "")
+    .trim();
 }

@@ -31,6 +31,7 @@ async function openStore() {
 test("Store.open creates an empty word_topics table and inserts missing ids only", async () => {
   const f = await openStore();
   try {
+    assert.equal(await f.store.blocksBackupImport(), false);
     assert.deepEqual(await f.store.wordTopics(), []);
     assert.equal(
       (await f.store.compareTopicAssignments(fixture.assignments)).insert
@@ -47,6 +48,7 @@ test("Store.open creates an empty word_topics table and inserts missing ids only
       3,
     );
     assert.equal((await f.store.wordTopics()).length, 3);
+    assert.equal(await f.store.blocksBackupImport(), true);
     await assert.rejects(
       f.store.insertTopicAssignments(fixture.assignments),
       /Nothing was saved/,

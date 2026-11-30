@@ -49,15 +49,7 @@ if (!config.databaseUrl)
 const store = await Store.open(config.databasePath, config.databaseUrl);
 try {
   await store.db.bookingLock(async () => {
-    const current = await store.workspace();
-    const users = await store.db.query("SELECT email FROM users LIMIT 1");
-    if (
-      current.revision !== 0 ||
-      current.state.words.length ||
-      current.state.homework.length ||
-      users.rows.length ||
-      (await store.getSecret("postgres-backup-imported"))
-    )
+    if (await store.blocksBackupImport())
       throw Error(
         "Destination already contains data or was imported. No records replaced.",
       );

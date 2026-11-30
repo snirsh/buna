@@ -725,6 +725,20 @@ export class Store {
     return result;
   }
 
+  /** A restore must refuse a database that already holds accounts or topic rows. */
+  async blocksBackupImport(): Promise<boolean> {
+    const current = await this.workspace();
+    const users = await this.db.query("SELECT email FROM users LIMIT 1");
+    const topics = await this.db.query("SELECT id FROM word_topics LIMIT 1");
+    return (
+      current.revision !== 0 ||
+      current.state.words.length > 0 ||
+      current.state.homework.length > 0 ||
+      users.rows.length > 0 ||
+      topics.rows.length > 0 ||
+      Boolean(await this.getSecret("postgres-backup-imported"))
+    );
+  }
   /** Topic labels for existing spellings. The word rows themselves are untouched. */
   async wordTopics(): Promise<TopicAssignment[]> {
     const rows = z

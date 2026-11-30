@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { wordKey } from "./word-key.ts";
 import {
   normalizeTopicAssignment,
   planTopicImport,
@@ -209,6 +210,28 @@ test("the fixture is three invented assignments and has no file problems", async
       "family-again repeats family-mama for family.",
       "blank has an empty word key.",
     ],
+  );
+});
+
+test("a spelling key stays the same when normalised again", () => {
+  const once = wordKey("mamă !");
+  assert.equal(once, "mamă");
+  assert.equal(wordKey(once), once);
+  assert.equal(wordKey(wordKey("a/")), wordKey("a/"));
+  const assignment = normalizeTopicAssignment({
+    id: "family-mama",
+    wordKey: "mamă !",
+    sphere: "family",
+  });
+  const again = planTopicImport([], [assignment]).insert[0];
+  assert.equal(again?.wordKey, "mamă");
+  assert.deepEqual(
+    wordsInTopic(
+      [{ romanian: "mamă !" }, { romanian: "tată" }],
+      [assignment],
+      "family",
+    ).map((row) => row.romanian),
+    ["mamă !"],
   );
 });
 
