@@ -434,7 +434,9 @@ try {
   assert.equal((await k.spoken()).length, voiceGone, "no chunk is read without the voice");
   await k.choose(1, "F");
   await k.choose(2, "A");
-  await k.button("Check answers").waitFor();
+  await k.button("Check answers").click();
+  await k.card.getByText("2 of 2 correct.").waitFor();
+  await k.button("Next").waitFor();
 
   const stuckParts = stuck.page.getByRole("group", { name: "Part" });
   for (const name of [/^A\s*\d/, /^All/]) await stuckParts.getByRole("button", { name }).click();
@@ -445,7 +447,9 @@ try {
   await k.status.filter({ hasText: "The recording stopped early." }).waitFor();
   await k.choose(1, "F");
   await k.choose(2, "A");
-  await k.button("Check answers").waitFor();
+  await k.button("Check answers").click();
+  await k.card.getByText("2 of 2 correct.").waitFor();
+  await k.button("Next").waitFor();
   await stuck.context.close();
 
   if (videoPath) {
