@@ -21,6 +21,7 @@ import {
   speakerPitch,
   speechChunks,
   speechRate,
+  stepActionsShown,
   transcriptShown,
   type ListeningMode,
   type ListeningSpeed,
@@ -255,7 +256,7 @@ export function ListeningPanel({
       {shown && !readInstead && (
         <Transcript heading="Transcript" script={script} />
       )}
-      {gate === "open" && actions}
+      {gate === "open" && stepActionsShown(mode, playback) && actions}
     </>
   );
 }

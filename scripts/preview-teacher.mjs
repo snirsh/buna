@@ -1,5 +1,6 @@
 import { createServer } from "node:http";
-import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { rmSync } from "node:fs";
+import { mkdtemp, readdir, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomBytes, randomUUID } from "node:crypto";
@@ -15,6 +16,8 @@ import { examItemSchema } from "../src/exam.ts";
 const port = 3188;
 const origin = `http://localhost:${port}`;
 const directory = await mkdtemp(join(tmpdir(), "buna-teacher-preview-"));
+// Runs on every exit, including a failed startup, so no copy of the data stays.
+process.once("exit", () => rmSync(directory, { recursive: true, force: true }));
 const config = {
   origin,
   allowedOrigins: [origin],
@@ -263,7 +266,6 @@ const server = createServer(async (request, response) => {
 server.on("error", async (error) => {
   console.error(error.message);
   await app.store.close();
-  await rm(directory, { recursive: true, force: true });
   process.exitCode = 1;
 });
 server.listen(port, "127.0.0.1", () => {
@@ -277,7 +279,6 @@ for (const signal of ["SIGINT", "SIGTERM"]) {
   process.once(signal, () =>
     server.close(async () => {
       await app.store.close();
-      await rm(directory, { recursive: true, force: true });
       process.exit(0);
     }),
   );

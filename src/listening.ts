@@ -170,6 +170,14 @@ export function playbackControls(
     : { action: null, speed: false };
 }
 
+/** Leaving a step unmounts its recording, so a mode that cannot stop waits for the end. */
+export function stepActionsShown(
+  mode: ListeningMode,
+  playback: Playback,
+): boolean {
+  return listeningRules[mode].stop || playback.status !== "playing";
+}
+
 const statusCopy: Record<ListeningMode, Record<Playback["status"], string>> = {
   exam: {
     ready:

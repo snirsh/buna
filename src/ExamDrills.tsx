@@ -61,6 +61,8 @@ export function ExamDrills({ onPractice }: { onPractice: () => void }) {
   const [results, setResults] = useState<Record<string, ExamCheck>>({});
   const [error, setError] = useState("");
   const [round, setRound] = useState<RoundMark[]>([]);
+  // A new attempt remounts the listening panel, so its recording can play again.
+  const [attempt, setAttempt] = useState(0);
   const voice = useRomanianVoice();
   const started = useRef(Date.now());
   const roundToken = useRef(0);
@@ -176,9 +178,12 @@ export function ExamDrills({ onPractice }: { onPractice: () => void }) {
     const stillThisRound = () =>
       stamp.token === roundToken.current &&
       stamp.stepKey === stepOnScreen.current;
-    try {
-      const marks = await Promise.all(
-        step.items.map(async (item): Promise<RoundMark> => {
+    // Grades kept from a partly failed Check are not sent again. Every request
+    // settles before Check is offered again, so attempts never overlap.
+    const settled = await Promise.allSettled(
+      step.items
+        .filter((item) => !results[item.id])
+        .map(async (item): Promise<RoundMark> => {
           const serial = ++submission.current;
           const graded = await request("/api/exam/attempts", examCheckSchema, {
             itemId: item.id,
@@ -197,26 +202,41 @@ export function ExamDrills({ onPractice }: { onPractice: () => void }) {
           }
           return { id: item.id, result: graded };
         }),
-      );
-      if (!stillThisRound()) return;
-      setResults(
-        Object.fromEntries(marks.map((mark) => [mark.id, mark.result])),
-      );
-      setRound((list) => [...list, ...marks]);
-      setPhase("feedback");
-    } catch (caught) {
-      if (!stillThisRound()) return;
+    );
+    if (!stillThisRound()) return;
+    const graded = { ...results };
+    for (const outcome of settled)
+      if (outcome.status === "fulfilled")
+        graded[outcome.value.id] = outcome.value.result;
+    setResults(graded);
+    const failure = settled.find(
+      (outcome): outcome is PromiseRejectedResult =>
+        outcome.status === "rejected",
+    );
+    if (failure) {
       setPhase("answer");
       setError(
-        caught instanceof ApiError
-          ? caught.message
+        failure.reason instanceof ApiError
+          ? failure.reason.message
           : "Check your connection and try again.",
       );
+      return;
     }
+    setRound((list) => [
+      ...list,
+      ...step.items.map((item) => ({ id: item.id, result: graded[item.id] })),
+    ]);
+    setPhase("feedback");
   }
 
+  /** A changed answer drops any grade kept for it, so it is checked again. */
   function setAnswer(id: string, value: string) {
     setAnswers((current) => ({ ...current, [id]: value }));
+    setResults((current) => {
+      if (!(id in current)) return current;
+      const { [id]: _dropped, ...rest } = current;
+      return rest;
+    });
   }
 
   function insert(letter: string) {
@@ -244,6 +264,7 @@ export function ExamDrills({ onPractice }: { onPractice: () => void }) {
 
   function restart() {
     roundToken.current += 1;
+    setAttempt(roundToken.current);
     started.current = Date.now();
     setIndex(0);
     clearStep();
@@ -477,7 +498,7 @@ export function ExamDrills({ onPractice }: { onPractice: () => void }) {
     );
     return (
       <ListeningPanel
-        key={`${mode}:${step.key}`}
+        key={`${mode}:${attempt}:${step.key}`}
         script={step.script}
         mode={mode}
         voice={voice}

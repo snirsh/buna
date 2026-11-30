@@ -5,10 +5,12 @@ export type RomanianVoice =
   | { kind: "unavailable"; reason: "no-speech" | "no-voice" }
   | { kind: "ready"; voice: SpeechSynthesisVoice };
 
-export function pickRomanianVoice<V extends { lang: string }>(
-  voices: readonly V[],
-): V | null {
-  return voices.find((voice) => /^ro(?:[-_]|$)/i.test(voice.lang)) ?? null;
+/** A voice on the device first, so the text is not sent to a speech service. */
+export function pickRomanianVoice<
+  V extends { lang: string; localService?: boolean },
+>(voices: readonly V[]): V | null {
+  const romanian = voices.filter((voice) => /^ro(?:[-_]|$)/i.test(voice.lang));
+  return romanian.find((voice) => voice.localService) ?? romanian[0] ?? null;
 }
 
 /**

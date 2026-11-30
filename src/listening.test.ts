@@ -10,6 +10,7 @@ import {
   speakerPitch,
   speechChunks,
   speechRate,
+  stepActionsShown,
   transcriptShown,
   type ListeningMode,
   type Playback,
@@ -319,6 +320,24 @@ test("each mode offers its own recording button", () => {
       });
 });
 
+test("an exam recording plays to the end before the step can move on", () => {
+  const states: Playback[] = [
+    { status: "ready" },
+    { status: "playing", run: 1, chunk: 0, total: 2 },
+    { status: "stopped", run: 1 },
+    { status: "finished", run: 1 },
+    { status: "failed", run: 1 },
+  ];
+  assert.deepEqual(
+    states.map((state) => stepActionsShown("exam", state)),
+    [true, false, true, true, true],
+  );
+  assert.deepEqual(
+    states.map((state) => stepActionsShown("study", state)),
+    [true, true, true, true, true],
+  );
+});
+
 test("exam mode waits for a voice and is blocked without one; study mode never is", () => {
   assert.deepEqual(
     (["exam", "study"] as const).map((mode) =>
@@ -362,4 +381,19 @@ test("a Romanian voice is found by its language tag", () => {
   for (const lang of ["ru-RU", "rm", "en", "rom", ""])
     assert.equal(pickRomanianVoice([{ lang }]), null, lang);
   assert.equal(pickRomanianVoice([]), null);
+});
+
+test("a Romanian voice on the device wins over a network one", () => {
+  const network = { lang: "ro-RO", localService: false, name: "Online" };
+  const local = { lang: "ro-RO", localService: true, name: "Device" };
+  assert.equal(pickRomanianVoice([network, local]), local);
+  assert.equal(
+    pickRomanianVoice([network]),
+    network,
+    "a network voice still plays when it is the only one",
+  );
+  assert.equal(
+    pickRomanianVoice([{ lang: "en-US", localService: true }, network]),
+    network,
+  );
 });

@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdir, rename } from "node:fs/promises";
+import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { axeGate } from "./axe-gate.mjs";
 import { chromium } from "playwright";
 
@@ -7,16 +9,16 @@ import { chromium } from "playwright";
 // Speech is a stub, so the check needs no real voice: one context has a fake
 // ro-RO voice, the other only an English one. Screenshots and a video go to
 // LISTENING_OUTPUT (default .impeccable/review/); keep them out of Git.
+// It runs Playwright's Chromium (`npx playwright install chromium` once), or
+// the browser at CHROME_EXECUTABLE.
 const origin = process.env.ORIGIN ?? "http://localhost:3188";
 const output = process.env.LISTENING_OUTPUT
-  ? new URL(`file://${process.env.LISTENING_OUTPUT.replace(/\/?$/, "/")}`)
-  : new URL("../.impeccable/review/", import.meta.url);
+  ? resolve(process.env.LISTENING_OUTPUT)
+  : fileURLToPath(new URL("../.impeccable/review/", import.meta.url));
 await mkdir(output, { recursive: true });
 const browser = await chromium.launch({
   headless: true,
-  executablePath:
-    process.env.CHROME_EXECUTABLE ??
-    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+  executablePath: process.env.CHROME_EXECUTABLE || undefined,
 });
 const devices = [
   ["desktop", 1280, 900],
@@ -70,7 +72,7 @@ function fakeSpeech(voices) {
 async function open(voices, video) {
   const context = await browser.newContext({
     viewport: { width: 1280, height: 900 },
-    ...(video ? { recordVideo: { dir: output.pathname, size: { width: 1280, height: 900 } } } : {}),
+    ...(video ? { recordVideo: { dir: output, size: { width: 1280, height: 900 } } } : {}),
   });
   await context.route("**/*", (route) =>
     new URL(route.request().url()).origin === origin
@@ -112,19 +114,26 @@ function tools(page) {
         true,
         `${name} overflows at ${width}px`,
       );
-      // Filters and round actions follow the app's rule: 44px on touch widths.
-      const targets =
-        width < 541
-          ? ".drill-card button, .drill-filters button"
-          : ".drill-card:not(.session-summary) button";
-      const small = await page.evaluate((selector) =>
-        [...document.querySelectorAll(selector)]
-          .filter((element) => element.offsetParent && element.getBoundingClientRect().height < 44)
-          .map((element) => element.textContent?.trim()),
-        targets,
+      // Filters and round actions follow the app's rule: 44px square on touch
+      // widths, 44px tall on desktop.
+      const touch = width < 541;
+      const small = await page.evaluate(
+        ({ selector, touch }) =>
+          [...document.querySelectorAll(selector)]
+            .filter((element) => {
+              const box = element.getBoundingClientRect();
+              return element.offsetParent && (box.height < 44 || (touch && box.width < 44));
+            })
+            .map((element) => element.textContent?.trim()),
+        {
+          selector: touch
+            ? ".drill-card button, .drill-filters button"
+            : ".drill-card:not(.session-summary) button",
+          touch,
+        },
       );
       assert.deepEqual(small, [], `${name} ${device}: buttons under 44px`);
-      const path = new URL(`listening-${name}-${device}.png`, output).pathname;
+      const path = join(output, `listening-${name}-${device}.png`);
       await page.screenshot({ path, fullPage: true, animations: "disabled" });
       captured.push(path);
       await axe.scan(page, `listening-${name}`, device);
@@ -146,7 +155,29 @@ function tools(page) {
   async function noPassage() {
     assert.equal(await page.getByText(firstPassage).count(), 0, "the script stays hidden");
   }
-  return { card, status, button, spoken, capture, openListening, choose, noPassage };
+  // Records each graded item, and fails the one named in `failNext` once.
+  const attempts = { posted: [], failNext: null };
+  async function failingAttempts() {
+    await page.route("**/api/exam/attempts", async (route) => {
+      const { itemId } = route.request().postDataJSON();
+      attempts.posted.push(itemId);
+      if (itemId !== attempts.failNext) return route.fallback();
+      attempts.failNext = null;
+      await route.fulfill({ status: 503, json: { error: "The server is busy. Try again." } });
+    });
+  }
+  return {
+    card,
+    status,
+    button,
+    spoken,
+    capture,
+    openListening,
+    choose,
+    noPassage,
+    attempts,
+    failingAttempts,
+  };
 }
 
 let videoPath = null;
@@ -195,8 +226,18 @@ try {
   await s.choose(1, "F");
   assert.equal(await check.isDisabled(), true, "every question needs an answer");
   await s.choose(2, "A");
+  await s.failingAttempts();
+  s.attempts.failNext = "fixture-listen-a-2";
+  await check.click();
+  await s.card.getByText("The server is busy. Try again.").waitFor();
+  assert.deepEqual(s.attempts.posted, ["fixture-listen-a-1", "fixture-listen-a-2"]);
   await check.click();
   await s.card.getByText("2 of 2 correct.").waitFor();
+  assert.deepEqual(
+    s.attempts.posted.slice(2),
+    ["fixture-listen-a-2"],
+    "a retry sends only the answer that has no grade",
+  );
   const transcript = s.card.getByRole("region", { name: "Transcript" });
   await transcript.getByText(firstPassage).waitFor();
   assert.equal(await transcript.getAttribute("tabindex"), "0");
@@ -228,15 +269,27 @@ try {
     assert.ok(line.text.length <= 160, `chunk under the limit: ${line.text}`);
     assert.doesNotMatch(line.text, /^(Testică|Ursuleț):/u, "speaker names are not read");
   }
+  const reply = dialogue.find((line) => line.text.startsWith("Bună ziua, Testică"));
+  assert.ok(reply, "the second speaker's line is read");
   assert.notEqual(
-    dialogue.find((line) => line.text.startsWith("Bună ziua, Testică"))?.pitch,
+    reply.pitch,
     dialogue[0].pitch,
     "the second speaker sounds different",
   );
   await s.choose(1, "A");
   await s.choose(2, "C");
+  s.attempts.failNext = "fixture-listen-c-2";
+  const sent = s.attempts.posted.length;
   await s.button("Check answers").click();
-  await s.card.getByText("1 of 2 correct. Missed questions come back for another try.").waitFor();
+  await s.card.getByText("The server is busy. Try again.").waitFor();
+  await s.choose(1, "B");
+  await s.button("Check answers").click();
+  await s.card.getByText("0 of 2 correct. Missed questions come back for another try.").waitFor();
+  assert.deepEqual(
+    s.attempts.posted.slice(sent),
+    ["fixture-listen-c-1", "fixture-listen-c-2", "fixture-listen-c-1", "fixture-listen-c-2"],
+    "a changed answer is graded again, not shown beside its old grade",
+  );
   await s.button("Finish").click();
   await study.page.getByRole("heading", { name: "Round finished" }).waitFor();
   assert.equal(
@@ -280,11 +333,26 @@ try {
     assert.equal(await s.button(name).count(), 0, `no ${name} while an exam recording plays`);
   await s.choose(1, "F");
   await s.capture("exam-playing");
+  await s.choose(2, "A");
+  await s.button("Check answers").click();
+  await s.card.getByText("2 of 2 correct.").waitFor();
+  assert.equal(await s.button("Next").count(), 0, "Next waits until the recording ends");
   await study.page.evaluate(() => window.__speech.release());
   await s.status.filter({ hasText: "Finished. In exam mode the recording plays once." }).waitFor();
   for (const name of ["Play recording", "Stop", "Replay"])
     assert.equal(await s.button(name).count(), 0, `no ${name} after an exam recording`);
   assert.equal(await s.button("Slower").count(), 0, "a spent exam recording has no speed to set");
+  await s.button("Next").waitFor();
+
+  // A filter change starts a new attempt, and its recording can play again.
+  const parts = study.page.getByRole("group", { name: "Part" });
+  for (const name of [/^A\s*\d/, /^All/]) {
+    await parts.getByRole("button", { name }).click();
+    await s.button("Play recording").waitFor();
+  }
+  await s.button("Play recording").click();
+  await s.status.filter({ hasText: "Finished. In exam mode the recording plays once." }).waitFor();
+  await s.choose(1, "F");
   await s.choose(2, "A");
   await s.button("Check answers").click();
   await s.card.getByText("2 of 2 correct.").waitFor();
@@ -345,7 +413,7 @@ try {
   await quiet.context.close();
 
   if (videoPath) {
-    const target = new URL("listening-flow.webm", output).pathname;
+    const target = join(output, "listening-flow.webm");
     await rename(videoPath, target);
     captured.push(target);
   }
