@@ -297,6 +297,39 @@ export function filterExamItems(
     .sort(compareExamOrder);
 }
 
+/**
+ * What the drill player shows on one card. A listening group is one step, so
+ * all its questions sit under one recording, as in the exam. Every other item
+ * is a step of its own.
+ */
+export type DrillStep = {
+  key: string;
+  items: [PublicExamItem, ...PublicExamItem[]];
+  script: string | null;
+};
+
+/** Expects the queue in exam order, so a group's items are adjacent. */
+export function drillSteps(queue: readonly PublicExamItem[]): DrillStep[] {
+  const steps: DrillStep[] = [];
+  for (const item of queue) {
+    const last = steps.at(-1);
+    if (
+      item.skill === "listening" &&
+      last?.items[0].skill === "listening" &&
+      last.key === item.groupId
+    ) {
+      last.items.push(item);
+      continue;
+    }
+    steps.push(
+      item.skill === "listening"
+        ? { key: item.groupId, items: [item], script: item.payload.passage ?? null }
+        : { key: item.id, items: [item], script: null },
+    );
+  }
+  return steps;
+}
+
 export function grammarPointsFor(
   items: readonly PublicExamItem[],
   skill: ExamSkill,
@@ -460,6 +493,8 @@ function itemProblems(item: ExamItem): string[] {
         ? `${item.skill} part ${item.part} is ${expectedType}, not ${item.itemType}.`
         : `${item.skill} has no part ${item.part}.`,
     );
+  if (item.skill === "listening" && !item.payload.passage)
+    problems.push("Listening items need a passage: the script read aloud.");
   const expectedPoints = item.skill === "language" ? 0.4 : 1;
   if (item.points !== expectedPoints)
     problems.push(
