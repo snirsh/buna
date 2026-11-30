@@ -1,5 +1,5 @@
 import { createServer } from "node:http";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomBytes, randomUUID } from "node:crypto";
@@ -8,6 +8,8 @@ import { addDays, stateSchema } from "../src/model.ts";
 import { previewAliases, previewWords } from "./preview-words.ts";
 import { jerusalemDate, jerusalemTime } from "../server/calendar.ts";
 import sentences from "../server/practice-sentences.fixture.json" with { type: "json" };
+import examFixture from "../server/exam-items.fixture.json" with { type: "json" };
+import { examItemSchema } from "../src/exam.ts";
 
 // A separate local database and a closed Calendar fixture keep production out of this preview.
 const port = 3188;
@@ -31,6 +33,20 @@ const config = {
 };
 const app = await createApplication(config);
 await app.store.upsertPracticeSentences(sentences);
+// Drills show the fake test fixture. PREVIEW_EXAM_CONTENT adds a local folder
+// of exam JSON (such as the gitignored data/exam) for a fuller look.
+const examFolder = process.env.PREVIEW_EXAM_CONTENT;
+const examFiles = examFolder
+  ? (await readdir(examFolder)).filter((name) => name.endsWith(".json"))
+  : [];
+const examContent = await Promise.all(
+  examFiles.map(async (name) =>
+    JSON.parse(await readFile(join(examFolder, name), "utf8")),
+  ),
+);
+await app.store.addExamItems(
+  examItemSchema.array().parse([examFixture, ...examContent].flat()),
+);
 // Mail the preview pretended to send, decoded, for GET /preview/mail.
 const sentMail = [];
 let day = addDays(jerusalemDate(), 1);
