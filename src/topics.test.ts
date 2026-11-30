@@ -217,7 +217,9 @@ test("a spelling key stays the same when normalised again", () => {
   const once = wordKey("mamă !");
   assert.equal(once, "mamă");
   assert.equal(wordKey(once), once);
-  assert.equal(wordKey(wordKey("a/")), wordKey("a/"));
+  assert.equal(wordKey("mamă/"), "mamă / ");
+  assert.equal(wordKey(wordKey("mamă/")), "mamă / ");
+  assert.equal(wordKey("azi / astăzi"), "azi / astăzi");
   const assignment = normalizeTopicAssignment({
     id: "family-mama",
     wordKey: "mamă !",
