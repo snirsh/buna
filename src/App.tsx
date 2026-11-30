@@ -8,6 +8,7 @@ import {
   type PracticeSession,
 } from "./practice";
 import { ExamDrills } from "./ExamDrills";
+import { VocabDrills } from "./VocabDrills";
 import { WrittenRecall } from "./WrittenRecall";
 import { FlashcardRecall } from "./FlashcardRecall";
 import { SentenceRecall } from "./SentenceRecall";
@@ -143,7 +144,7 @@ import {
   topicFromHash,
   type View,
 } from "./navigation";
-import { TopicPracticeBar, Topics, type TopicLoad } from "./Topics";
+import { TopicPracticeBar, Topics, type TopicLoad } from "./Topics.tsx";
 import { topicResponseSchema, wordsInTopic, type TopicId } from "./topics";
 type Role = Session["role"];
 type Capture =
@@ -460,6 +461,7 @@ export default function App({
       : null,
   );
   const [topicLoad, setTopicLoad] = useState<TopicLoad>({ kind: "loading" });
+  const navView = view === "vocab" ? "practice" : view;
   const visibleNavigation = navigation.filter((item) =>
     canOpenView(role, item.id),
   );
@@ -835,8 +837,8 @@ export default function App({
             {visibleNavigation.map((item) => (
               <a
                 href={`#/${item.id}`}
-                className={view === item.id ? "nav-link active" : "nav-link"}
-                aria-current={view === item.id ? "page" : undefined}
+                className={navView === item.id ? "nav-link active" : "nav-link"}
+                aria-current={navView === item.id ? "page" : undefined}
                 key={item.id}
               >
                 <Icon icon={item.icon} />
@@ -887,7 +889,7 @@ export default function App({
               <a
                 href={`#/${item.id}`}
                 onClick={() => setMenuOpen(false)}
-                aria-current={view === item.id ? "page" : undefined}
+                aria-current={navView === item.id ? "page" : undefined}
                 key={item.id}
               >
                 <Icon icon={item.icon} />
@@ -1043,6 +1045,14 @@ export default function App({
                       onClick={() => go("drills")}
                     >
                       Exam drills
+                      <ArrowRight size={15} />
+                    </button>
+                    <button
+                      type="button"
+                      className="text-link"
+                      onClick={() => go("vocab")}
+                    >
+                      Tap practice
                       <ArrowRight size={15} />
                     </button>
                     <div className="bilingual-preview">
@@ -1295,6 +1305,9 @@ export default function App({
         {view === "drills" && role === "student" && (
           <ExamDrills onPractice={() => go("practice")} />
         )}
+        {view === "vocab" && role === "student" && (
+          <VocabDrills onPractice={() => go("practice")} />
+        )}
         {view === "topics" && (
           <Topics
             words={state.words}
@@ -1344,6 +1357,7 @@ export default function App({
               });
             }}
             onVocabulary={() => go("vocabulary")}
+            onTapPractice={() => go("vocab")}
             onAdd={addWord}
             formOpen={capture.kind !== "closed"}
           />
@@ -2110,6 +2124,7 @@ function Practice({
   onAllWords,
   onRate,
   onVocabulary,
+  onTapPractice,
   onAdd,
   formOpen,
 }: {
@@ -2122,6 +2137,7 @@ function Practice({
   onAllWords: () => void;
   onRate: (word: Word, rating: Rating) => void;
   onVocabulary: () => void;
+  onTapPractice: () => void;
   onAdd: () => void;
   /** The word form is open: practice shortcuts stay off. */
   formOpen: boolean;
@@ -2357,7 +2373,15 @@ function Practice({
   );
   return (
     <>
-      <Heading title="Make the words familiar.">
+      <Heading
+        title="Make the words familiar."
+        action={
+          <button type="button" className="text-link" onClick={onTapPractice}>
+            Tap practice
+            <Icon icon={ArrowRight} size={15} />
+          </button>
+        }
+      >
         Short rounds, up to 10 words. Recall, listen, and try the tricky ones
         again.
       </Heading>

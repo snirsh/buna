@@ -4352,6 +4352,52 @@ kbd {
 .session-summary h2 {
   margin-bottom: 8px;
 }
+.vocab-match,
+.vocab-match > div {
+  display: grid;
+  gap: 8px;
+}
+.vocab-match {
+  grid-template-columns: 1fr 1fr;
+}
+.vocab-match .drill-meta {
+  margin: 0;
+}
+.drill-choice.matched,
+.drill-choice.matched:hover:not(:disabled) {
+  border-color: var(--green);
+  background: #e6f0e9;
+  color: var(--ink);
+  cursor: default;
+}
+.drill-choice.matched > svg {
+  margin-inline-start: auto;
+  flex: none;
+  color: var(--green);
+}
+.vocab-match-status {
+  min-height: 1.5em;
+  margin: 10px 0 0;
+  font-size: 14px;
+}
+.vocab-pairs {
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+}
+.drill-card .speech-actions button {
+  min-width: 44px;
+  justify-content: center;
+}
+.drill-card .practice-feedback h3:focus {
+  outline: none;
+}
+@media (max-width: 540px) {
+  .drill-card .button,
+  .vocab-empty .button {
+    min-height: 44px;
+  }
+}
 @media (max-width: 540px) {
   .drill-card {
     padding: 16px;

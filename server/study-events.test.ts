@@ -462,6 +462,37 @@ test("POST /api/study/events answers a teacher with teacher-skipped and writes n
   }
 });
 
+test("POST /api/study/events records tap practice choice and match attempts for the student and skips them for the teacher", async () => {
+  const f = await fixture();
+  try {
+    const teacher = await f.claim("teacher@example.com", "teacher");
+    const student = await f.claim("student@example.com", "student");
+    const choice = attempt({ exerciseType: "choice" }),
+      match = attempt({
+        exerciseType: "match",
+        correct: false,
+        rating: "difficult",
+      });
+    for (const recorded of [choice, match]) {
+      const skipped = await f.post({ kind: "attempt", ...recorded }, teacher);
+      assert.deepEqual(await skipped.json(), { status: "teacher-skipped" });
+      const response = await f.post({ kind: "attempt", ...recorded }, student);
+      assert.equal(response.status, 200);
+      assert.deepEqual(await response.json(), { status: "recorded" });
+    }
+    // Both may land in one millisecond, where the store orders by random id.
+    assert.deepEqual(
+      (await f.store.studyAttempts("student@example.com"))
+        .map(({ ts: _ts, ...stored }) => stored)
+        .sort((a, b) => a.exerciseType.localeCompare(b.exerciseType)),
+      [choice, match],
+    );
+    assert.equal(await count(f.store, "study_events"), 2);
+  } finally {
+    await f.close();
+  }
+});
+
 test("POST /api/study/events refuses an unauthenticated call with 401 and an invalid event with 400, writing nothing", async () => {
   const f = await fixture();
   try {

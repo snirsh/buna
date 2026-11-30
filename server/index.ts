@@ -37,8 +37,11 @@ import {
   meaningAnswers,
   practiceAliasesSchema,
   type AnswerIndex,
+  type PracticeAliases,
 } from "../src/practice.ts";
 import { examCheckSchema, examDrillSchema } from "../src/exam.ts";
+import { vocabRoundSchema } from "../src/vocab-drills.ts";
+import { buildVocabRound } from "./vocab-round.ts";
 import { checkSentenceAnswer, sentencesFor } from "../src/sentences.ts";
 import { sentenceLoader } from "./sentences.ts";
 import { topicResponseSchema } from "../src/topics.ts";
@@ -255,6 +258,10 @@ function cookieToken(request: IncomingMessage) {
 function owner(actor: Actor) {
   if (actor.role !== "student")
     throw new ApiError(403, "Only Snir can manage this connection.");
+}
+/** The saved practice-accepted-answers value, parsed. */
+function practiceAliases(saved: string | null): PracticeAliases {
+  return saved ? practiceAliasesSchema.parse(JSON.parse(saved)) : {};
 }
 function json(
   response: ServerResponse,
@@ -582,9 +589,7 @@ export async function createApplication(config: Config) {
               }),
             );
           const saved = await store.getSecret("practice-accepted-answers");
-          const aliases = saved
-            ? practiceAliasesSchema.parse(JSON.parse(saved))
-            : {};
+          const aliases = practiceAliases(saved);
           const [, ...accepted] = meaningAnswers(word, aliases);
           return json(
             response,
@@ -624,6 +629,19 @@ export async function createApplication(config: Config) {
             response,
             200,
             examDrillSchema.parse(await store.examDrills(actor.email)),
+          );
+        }
+        if (url.pathname === "/api/vocab/round" && method === "GET") {
+          owner(actor);
+          const { state } = await store.workspace();
+          const aliases = practiceAliases(
+            await store.getSecret("practice-accepted-answers"),
+          );
+          return json(
+            response,
+            200,
+            vocabRoundSchema.parse(buildVocabRound(state.words, aliases)),
+            { "Cache-Control": "no-store" },
           );
         }
         if (url.pathname === "/api/exam/attempts" && method === "POST") {

@@ -77,7 +77,11 @@ const workspaceSchema = z.object({
 export const studyAttemptSchema = z.object({
   id: z.uuid(),
   wordId: z.string().min(1).max(200),
-  exerciseType: z.enum(["type", "flip", "sentence"] satisfies PracticeMode[]),
+  exerciseType: z.enum([
+    ...(["type", "flip", "sentence"] satisfies PracticeMode[]),
+    "choice",
+    "match",
+  ]),
   correct: z.boolean(),
   rating: z.enum(["easy", "difficult", "forgot"] satisfies Rating[]),
   slip: z.enum(["none", "accent", "typo"]),
