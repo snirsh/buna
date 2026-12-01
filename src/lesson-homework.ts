@@ -328,11 +328,12 @@ export const homeworkKeysFileSchema = z
   .strict()
   .superRefine((file, context) => {
     const seen = new Set<string>();
-    for (const { itemId } of file.keys) {
+    for (const [index, { itemId }] of file.keys.entries()) {
       if (seen.has(itemId))
         context.addIssue({
           code: "custom",
-          message: `Key ${itemId} appears twice.`,
+          message: "This item id appears twice.",
+          path: ["keys", index, "itemId"],
         });
       seen.add(itemId);
     }

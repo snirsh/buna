@@ -395,8 +395,12 @@ test("the key file refuses empty, blank and duplicate keys, naming ids only", ()
   const twice = homeworkKeysFileSchema.safeParse({
     keys: [key(["Zuzu are o pisică secretă."]), key(["Altceva."])],
   });
-  assert.equal(twice.success, false);
-  const messages = JSON.stringify(twice.error?.issues);
-  assert.match(messages, /hw:07:98b7f0a0a1/);
-  assert.doesNotMatch(messages, /pisică secretă|Altceva/);
+  assert.deepEqual(
+    twice.error?.issues.map((issue) => issue.path),
+    [["keys", 1, "itemId"]],
+  );
+  assert.doesNotMatch(
+    JSON.stringify(twice.error?.issues),
+    /pisică secretă|Altceva/,
+  );
 });

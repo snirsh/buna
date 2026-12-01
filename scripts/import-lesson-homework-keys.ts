@@ -118,7 +118,7 @@ if (!parsed.success) {
         issues: parsed.error.issues.map((issue) => ({
           path: issue.path.join("."),
           ...itemIdAt(issue.path),
-          message: issue.message,
+          code: issue.code,
         })),
       },
       null,

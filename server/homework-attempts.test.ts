@@ -482,6 +482,16 @@ test("the key import previews, backs up and inserts, and refuses conflicts, unkn
       "hw:07:b0ffc025f5",
     );
     await refusesById(
+      await write("extra-field.json", {
+        keys: [{ itemId: "hw:07:b0ffc025f5", answers: ["da"], [secret]: 1 }],
+      }),
+      "hw:07:b0ffc025f5",
+    );
+    await refusesById(
+      await write("extra-top.json", { keys: [], [secret]: [] }),
+      null,
+    );
+    await refusesById(
       await write(
         "broken.json",
         `{"keys":[{"itemId":"hw:07:b0ffc025f5","answers":["${secret}"`,
