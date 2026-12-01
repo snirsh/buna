@@ -3061,7 +3061,7 @@ function HomeworkView({
   onAddWord: () => void;
 }) {
   const teacherName = useTeacherName();
-  const lessonPlans = useLessonPlans();
+  const lessonPlans = useLessonPlans(role);
   const focusedTask = tasks.find((task) => task.id === initialTaskId);
   const [filter, setFilter] = useState(
     focusedTask?.work.kind ?? (role === "teacher" ? "submitted" : "todo"),
@@ -3273,7 +3273,7 @@ function Lessons({
   const [proposing, setProposing] = useState<string | null>(null);
   const [proposalRefresh, setProposalRefresh] = useState(0);
   const [booking, setBooking] = useState(() => readPendingBooking() !== null);
-  const lessonPlans = useLessonPlans();
+  const lessonPlans = useLessonPlans(role);
   const bookingRef = useRef<HTMLElement>(null);
   useEffect(() => {
     if (booking) {

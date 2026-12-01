@@ -342,7 +342,12 @@ async function assertIndexKeyboard(page, s) {
     "true",
   );
   assert.equal(await target.getAttribute("aria-expanded"), "false");
-  await page.keyboard.press("Tab");
+  // A student tabs through the opened plan's answer fields first.
+  const focused = () =>
+    target.evaluate((element) => element === document.activeElement);
+  for (let step = 0; step < 30 && !(await focused()); step += 1)
+    await page.keyboard.press("Tab");
+  assert.equal(await focused(), true, "Tab reaches the next plan's row");
   await page.keyboard.press("Enter");
   assert.equal(await target.getAttribute("aria-expanded"), "true");
 }

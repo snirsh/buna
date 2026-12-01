@@ -1,8 +1,10 @@
 import {
+  Fragment,
   useEffect,
   useId,
   useRef,
   useState,
+  type FormEvent,
   type ReactNode,
   type RefObject,
 } from "react";
@@ -10,19 +12,25 @@ import { ArrowDown, ChevronDown } from "lucide-react";
 import { ApiError, request } from "./api";
 import { hebrewText } from "./hebrew";
 import {
+  homeworkAttemptsSchema,
+  homeworkAttemptWriteSchema,
   homeworkCatalogSchema,
   homeworkItemLang,
+  normalizeAnswer,
   plansForLesson,
   type CatalogItem,
   type CatalogPlan,
+  type HomeworkAttempt,
   type HomeworkItemStyle,
+  type HomeworkResult,
   type MatchableLesson,
 } from "./lesson-homework";
 
 /**
- * Read-only homework from the teacher's lesson-plan notebook: under an opened
- * lesson that a plan matches, and in an index on the Lessons and Homework
- * views. Each view's mount makes its own request.
+ * Homework from the teacher's lesson-plan notebook: under an opened lesson
+ * that a plan matches, and in an index on the Lessons and Homework views. The
+ * plan text is read-only; Snir answers each item, and the teacher sees those
+ * answers. Each view's mount makes one catalog and one answers request.
  */
 
 type CatalogLoad =
@@ -30,17 +38,40 @@ type CatalogLoad =
   | { kind: "error"; signedOut: boolean }
   | { kind: "ready"; plans: CatalogPlan[] };
 
+type Answers = ReadonlyMap<CatalogItem["id"], HomeworkAttempt>;
+
 export type LessonPlans = {
   load: CatalogLoad;
   retry: () => void;
   /** Scrolls to the index and moves focus to its heading. */
   browse: () => void;
   heading: RefObject<HTMLHeadingElement | null>;
+  /** Snir answers; the teacher reads Snir's answers. */
+  role: "student" | "teacher";
+  /** Snir's latest answer per item. */
+  answers: Answers;
+  answersFailed: boolean;
+  /** Keeps an answer the server just saved. */
+  saved: (attempt: HomeworkAttempt) => void;
 };
 
-export function useLessonPlans(): LessonPlans {
+/** `answers` with each attempt that is newer than the one it holds. */
+function withNewer(
+  answers: Answers,
+  attempts: readonly HomeworkAttempt[],
+): Answers {
+  const next = new Map(answers);
+  for (const attempt of attempts)
+    if ((next.get(attempt.itemId)?.ts ?? -Infinity) < attempt.ts)
+      next.set(attempt.itemId, attempt);
+  return next;
+}
+
+export function useLessonPlans(role: LessonPlans["role"]): LessonPlans {
   const [attempt, setAttempt] = useState(0);
   const [load, setLoad] = useState<CatalogLoad>({ kind: "loading" });
+  const [answers, setAnswers] = useState<Answers>(() => new Map());
+  const [answersFailed, setAnswersFailed] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     const controller = new AbortController();
@@ -61,10 +92,31 @@ export function useLessonPlans(): LessonPlans {
           signedOut: failure instanceof ApiError && failure.status === 401,
         });
       });
+    request(
+      "/api/lesson-homework/attempts",
+      homeworkAttemptsSchema,
+      undefined,
+      "GET",
+      controller.signal,
+    )
+      .then(({ attempts }) => {
+        if (controller.signal.aborted) return;
+        setAnswers((current) => withNewer(current, attempts));
+        setAnswersFailed(false);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setAnswersFailed(true);
+      });
     return () => controller.abort();
   }, [attempt]);
   return {
     load,
+    role,
+    answers,
+    answersFailed,
+    saved(attempt) {
+      setAnswers((current) => withNewer(current, [attempt]));
+    },
     retry() {
       setLoad({ kind: "loading" });
       setAttempt((value) => value + 1);
@@ -98,7 +150,7 @@ export function LessonPlanHomework({
             <p className="quiet lesson-plan-source">
               <PlanTitle title={plan.title} /> · Read-only
             </p>
-            <PlanItems items={plan.items} labelLevel="h5" />
+            <PlanItems items={plan.items} labelLevel="h5" plans={plans} />
           </div>
         ))
       ) : load.kind === "ready" ? (
@@ -187,7 +239,7 @@ export function LessonPlanIndex({ plans }: { plans: LessonPlans }) {
               </h3>
               {open && (
                 <div className="assignment-body">
-                  <PlanItems items={plan.items} labelLevel="h4" />
+                  <PlanItems items={plan.items} labelLevel="h4" plans={plans} />
                 </div>
               )}
             </div>
@@ -286,12 +338,21 @@ function groupItems(items: readonly CatalogItem[]): ItemGroup[] {
 function PlanItems({
   items,
   labelLevel: Label,
+  plans,
 }: {
   items: readonly CatalogItem[];
   labelLevel: "h4" | "h5";
+  plans: LessonPlans;
 }) {
   return (
     <div className="lesson-plan-items">
+      {plans.answersFailed && (
+        <p className="quiet" role="status">
+          {plans.role === "student"
+            ? "Your saved answers could not load."
+            : "Snir’s answers could not load."}
+        </p>
+      )}
       {groupItems(items).map((group) => (
         <div className="lesson-plan-group" key={group.runs[0].items[0].id}>
           {group.label !== null && (
@@ -300,7 +361,7 @@ function PlanItems({
             </Label>
           )}
           {group.runs.map((run) => (
-            <Run run={run} key={run.items[0].id} />
+            <Run run={run} plans={plans} key={run.items[0].id} />
           ))}
         </div>
       ))}
@@ -308,7 +369,7 @@ function PlanItems({
   );
 }
 
-function Run({ run }: { run: ItemRun }) {
+function Run({ run, plans }: { run: ItemRun; plans: LessonPlans }) {
   switch (run.style) {
     case "numbered":
       return (
@@ -316,7 +377,7 @@ function Run({ run }: { run: ItemRun }) {
           {run.items.map((item, index) => (
             <li key={item.id}>
               <span className="lesson-plan-marker">{index + 1}.</span>
-              <ItemText body={item.body} />
+              <Item item={item} plans={plans} />
             </li>
           ))}
         </ol>
@@ -330,7 +391,7 @@ function Run({ run }: { run: ItemRun }) {
                 className="lesson-plan-marker lesson-plan-bullet"
                 aria-hidden="true"
               />
-              <ItemText body={item.body} />
+              <Item item={item} plans={plans} />
             </li>
           ))}
         </ul>
@@ -339,9 +400,7 @@ function Run({ run }: { run: ItemRun }) {
       return (
         <div className="lesson-plan-plain">
           {run.items.map((item) => (
-            <p key={item.id} dir="auto" lang={homeworkItemLang(item.body)}>
-              {item.body}
-            </p>
+            <Item item={item} plans={plans} key={item.id} />
           ))}
         </div>
       );
@@ -350,7 +409,7 @@ function Run({ run }: { run: ItemRun }) {
         <ul className="lesson-plan-rows">
           {run.items.map((item) => (
             <li key={item.id}>
-              <ItemText body={item.body} />
+              <Item item={item} plans={plans} />
             </li>
           ))}
         </ul>
@@ -362,10 +421,181 @@ function Run({ run }: { run: ItemRun }) {
   }
 }
 
-function ItemText({ body }: { body: string }) {
+/** An item's text, then Snir's answer: a form for Snir, a line for the teacher. */
+function Item({ item, plans }: { item: CatalogItem; plans: LessonPlans }) {
+  const textId = useId();
+  const latest = plans.answers.get(item.id);
   return (
-    <span className="lesson-plan-text" dir="auto" lang={homeworkItemLang(body)}>
-      {body}
-    </span>
+    <div className="lesson-plan-item">
+      <span
+        className="lesson-plan-text"
+        id={textId}
+        dir="auto"
+        lang={homeworkItemLang(item.body)}
+      >
+        {item.body}
+      </span>
+      {plans.role === "student" ? (
+        <AnswerForm
+          item={item}
+          textId={textId}
+          latest={latest}
+          onSaved={plans.saved}
+        />
+      ) : (
+        latest && (
+          <div className="lesson-plan-answer">
+            <AnswerResult attempt={latest} owner="Snir’s answer:" />
+          </div>
+        )
+      )}
+    </div>
+  );
+}
+
+type Submit =
+  { kind: "idle" } | { kind: "saving" } | { kind: "failed"; message: string };
+
+const resultLabels: Record<HomeworkResult, { label: string; tone: string }> = {
+  correct: { label: "Correct", tone: "status-green" },
+  incorrect: { label: "Not correct", tone: "status-yellow" },
+  unchecked: { label: "Unchecked", tone: "" },
+};
+
+/** What a screen reader hears after Snir saves an answer. */
+function announce(attempt: HomeworkAttempt): string {
+  const { label } = resultLabels[attempt.result];
+  return attempt.result === "unchecked"
+    ? `Saved: ${attempt.answer}. ${label}, no book answer.`
+    : `${label}: ${attempt.answer}. ${bookLabel(attempt.accepted)} ${attempt.accepted.join("; ")}.`;
+}
+
+const bookLabel = (accepted: readonly string[]) =>
+  accepted.length === 1 ? "Book answer:" : "Book answers:";
+
+function AnswerForm({
+  item,
+  textId,
+  latest,
+  onSaved,
+}: {
+  item: CatalogItem;
+  textId: string;
+  latest: HomeworkAttempt | undefined;
+  onSaved: (attempt: HomeworkAttempt) => void;
+}) {
+  const labelId = useId();
+  const [draft, setDraft] = useState("");
+  const [submit, setSubmit] = useState<Submit>({ kind: "idle" });
+  const [announcement, setAnnouncement] = useState("");
+  const fail = (message: string) => {
+    setSubmit({ kind: "failed", message });
+    setAnnouncement(message);
+  };
+  async function send(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (submit.kind === "saving") return;
+    if (normalizeAnswer(draft) === "") return fail("Type an answer first.");
+    setSubmit({ kind: "saving" });
+    try {
+      const write = await request(
+        "/api/lesson-homework/attempts",
+        homeworkAttemptWriteSchema,
+        { itemId: item.id, answer: draft },
+      );
+      if (write.status !== "recorded")
+        return fail("Only Snir’s answers are saved.");
+      onSaved(write.attempt);
+      setDraft("");
+      setSubmit({ kind: "idle" });
+      setAnnouncement(announce(write.attempt));
+    } catch (failure) {
+      fail(
+        failure instanceof ApiError && failure.status === 401
+          ? "Sign in again to save your answer."
+          : "Your answer was not saved. Try again.",
+      );
+    }
+  }
+  return (
+    <div className="lesson-plan-answer">
+      <form className="lesson-plan-answer-form" onSubmit={send}>
+        <span className="sr-only" id={labelId}>
+          Your answer to
+        </span>
+        <input
+          aria-labelledby={`${labelId} ${textId}`}
+          dir="auto"
+          lang={homeworkItemLang(draft)}
+          value={draft}
+          onChange={(event) => {
+            setDraft(event.target.value);
+            if (submit.kind === "failed") setSubmit({ kind: "idle" });
+          }}
+          placeholder={latest ? "Try again" : "Your answer"}
+          maxLength={500}
+          autoComplete="off"
+          spellCheck={false}
+        />
+        <button
+          className="button button-secondary"
+          type="submit"
+          aria-describedby={textId}
+          disabled={submit.kind === "saving"}
+        >
+          {item.hasKey ? "Check" : "Save"}
+        </button>
+      </form>
+      {submit.kind === "failed" ? (
+        <p className="lesson-plan-result">{submit.message}</p>
+      ) : (
+        latest && <AnswerResult attempt={latest} owner="Your answer:" />
+      )}
+      <span className="sr-only" aria-live="polite">
+        {announcement}
+      </span>
+    </div>
+  );
+}
+
+/** A saved answer, its result, and for a checked answer the book's answers. */
+function AnswerResult({
+  attempt,
+  owner,
+}: {
+  attempt: HomeworkAttempt;
+  owner: string;
+}) {
+  const { label, tone } = resultLabels[attempt.result];
+  return (
+    <>
+      <p className="lesson-plan-result">
+        <span className={`status ${tone}`}>{label}</span>
+        <span className="quiet">{owner}</span>
+        <bdi dir="auto" lang={homeworkItemLang(attempt.answer)}>
+          {attempt.answer}
+        </bdi>
+        {attempt.result === "unchecked" && (
+          <span className="quiet">· No book answer</span>
+        )}
+      </p>
+      {attempt.result !== "unchecked" && (
+        <p className="lesson-plan-result">
+          <span className="quiet">{bookLabel(attempt.accepted)}</span>
+          {attempt.accepted.map((accepted, at) => (
+            <Fragment key={at}>
+              {at > 0 && (
+                <span className="quiet" aria-hidden="true">
+                  ·
+                </span>
+              )}
+              <bdi dir="auto" lang={homeworkItemLang(accepted)}>
+                {accepted}
+              </bdi>
+            </Fragment>
+          ))}
+        </p>
+      )}
+    </>
   );
 }
