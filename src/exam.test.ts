@@ -4,10 +4,13 @@ import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import {
   checkExamAnswer,
+  drillSteps,
   examContentProblems,
   examItemSchema,
   filterExamItems,
+  ownInstruction,
   recommendedInstruction,
+  toPublicExamItem,
   type ExamItem,
 } from "./exam.ts";
 
@@ -38,8 +41,11 @@ test("the fixture is tiny, fake, and valid for every item type", () => {
       "mc",
       "mc",
       "mc",
+      "mc",
+      "mc",
       "open_cloze",
       "segment_insert",
+      "tf",
       "tf",
       "word_bank",
       "word_formation",
@@ -49,7 +55,8 @@ test("the fixture is tiny, fake, and valid for every item type", () => {
   assert.match(text, /Testică/);
   assert.match(text, /inventat/);
   for (const entry of fixture)
-    assert.equal(entry.payload.instruction, recommendedInstruction[entry.itemType]);
+    if (entry.id !== "fixture-listen-c-2")
+      assert.equal(entry.payload.instruction, recommendedInstruction[entry.itemType]);
 });
 
 test("true/false accepts A or F, and the Romanian words, in either case", () => {
@@ -195,7 +202,7 @@ test("language elements come first and a shared group stays together", () => {
       missedOnly: false,
       missedIds: new Set(),
     }).map((entry) => entry.itemType),
-    ["tf"],
+    ["tf", "tf"],
   );
 });
 
@@ -240,4 +247,91 @@ test("a repeated id, a mismatched passage and a bad part are refused", () => {
   assert.equal(broken.success, false);
   if (!broken.success)
     assert.match(broken.error.issues[0]?.message ?? "", /language part A is mc/);
+});
+
+const listeningFilter = {
+  skill: "listening",
+  part: null,
+  grammarPoint: null,
+  missedOnly: false,
+  missedIds: new Set<string>(),
+} as const;
+
+test("a listening group is one step under its script, and other items stay single", () => {
+  const items = fixture.map(toPublicExamItem);
+  const listening = drillSteps(filterExamItems(items, listeningFilter));
+  const passage = (id: string) => {
+    const found = item(id);
+    return found.payload.passage;
+  };
+  assert.deepEqual(
+    listening.map((step) => ({
+      key: step.key,
+      ids: step.items.map((entry) => entry.id),
+      script: step.script,
+    })),
+    [
+      {
+        key: "fixture-listen-a-1",
+        ids: ["fixture-listen-a-1", "fixture-listen-a-2"],
+        script: passage("fixture-listen-a-1"),
+      },
+      {
+        key: "fixture-listen-b-1",
+        ids: ["fixture-listen-b-1"],
+        script: passage("fixture-listen-b-1"),
+      },
+      {
+        key: "fixture-listen-c",
+        ids: ["fixture-listen-c-1", "fixture-listen-c-2"],
+        script: passage("fixture-listen-c-1"),
+      },
+    ],
+  );
+  assert.match(listening[2]?.script ?? "", /^Testică: .*\nUrsuleț: /u);
+  assert.deepEqual(
+    listening.map((step) => step.items.map((entry) => ownInstruction(step, entry))),
+    [[null, null], [null], [null, "Alegeți varianta care răspunde la întrebare."]],
+    "only a question whose instruction differs from the heading repeats it",
+  );
+
+  const language = drillSteps(
+    filterExamItems(items, { ...listeningFilter, skill: "language" }),
+  );
+  assert.equal(language.length, 7, "the shared language group stays one item per card");
+  for (const step of language) {
+    assert.equal(step.items.length, 1);
+    assert.equal(step.key, step.items[0].id);
+    assert.equal(step.script, null);
+  }
+
+  const missed = drillSteps(
+    filterExamItems(items, {
+      ...listeningFilter,
+      missedOnly: true,
+      missedIds: new Set(["fixture-listen-a-2", "fixture-listen-c-1"]),
+    }),
+  );
+  assert.deepEqual(
+    missed.map((step) => [step.key, step.items.map((entry) => entry.id)]),
+    [
+      ["fixture-listen-a-1", ["fixture-listen-a-2"]],
+      ["fixture-listen-c", ["fixture-listen-c-1"]],
+    ],
+  );
+  assert.equal(missed[1]?.script, passage("fixture-listen-c-1"));
+});
+
+test("a listening item without a passage is refused, a language item is not", () => {
+  const listen = item("fixture-listen-a-1");
+  assert.ok(listen.itemType === "tf");
+  const { passage: _passage, ...withoutPassage } = listen.payload;
+  const refused = examItemSchema.safeParse({ ...listen, payload: withoutPassage });
+  assert.equal(refused.success, false);
+  if (!refused.success)
+    assert.deepEqual(
+      refused.error.issues.map((issue) => issue.message),
+      ["Listening items need a passage: the script read aloud."],
+    );
+  assert.equal(examItemSchema.safeParse(item("fixture-lang-d-1")).success, true);
 });

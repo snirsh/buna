@@ -4398,6 +4398,95 @@ kbd {
     min-height: 44px;
   }
 }
+.listening-panel {
+  margin: 0 0 18px;
+  padding: 12px 16px;
+  border-radius: 8px;
+  background: #f5f6f7;
+}
+.listening-panel .speech-actions {
+  gap: 10px 18px;
+}
+.listening-panel .segmented button,
+.listening-panel .speech-actions > .button {
+  min-height: 44px;
+}
+.listening-panel .speech-availability {
+  margin: 8px 0 0;
+}
+.listening-panel .speech-availability:focus {
+  outline: none;
+}
+.listening-panel .speech-actions + .speech-availability,
+.listening-panel .speech-availability + .speech-actions {
+  margin-top: 8px;
+}
+.drill-card .drill-step-form {
+  max-width: none;
+  margin-inline: 0;
+}
+.drill-questions {
+  display: grid;
+  gap: 18px;
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+}
+.drill-questions > li {
+  display: grid;
+  grid-template-columns: 1.6em minmax(0, 1fr);
+  gap: 4px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.drill-questions > li:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+.drill-questions > li > .drill-letter {
+  font-size: 18px;
+  line-height: 1.45;
+}
+.drill-questions .drill-prompt {
+  margin-bottom: 10px;
+  font-size: 18px;
+}
+.drill-questions .practice-feedback {
+  margin-top: 4px;
+  padding-top: 0;
+  border-top: 0;
+}
+.drill-questions .practice-feedback h3 {
+  justify-content: flex-start;
+  font-size: 16px;
+  margin-bottom: 6px;
+}
+.drill-questions .practice-feedback .submitted-answer,
+.drill-questions .practice-feedback p {
+  margin: 0 0 4px;
+}
+.drill-transcript {
+  margin-top: 20px;
+}
+.drill-transcript h3 {
+  margin: 0 0 8px;
+  font-size: 15px;
+}
+.drill-transcript .drill-passage {
+  margin-bottom: 0;
+}
+.session-summary .drill-transcript {
+  max-width: 640px;
+  margin-inline: auto;
+  text-align: start;
+}
+.session-summary .drill-transcript + .button-row {
+  margin-top: 24px;
+}
+.drill-step-score {
+  margin: 0 0 14px;
+  font-weight: 600;
+}
 @media (max-width: 540px) {
   .drill-card {
     padding: 16px;

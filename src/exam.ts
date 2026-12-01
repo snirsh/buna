@@ -297,6 +297,48 @@ export function filterExamItems(
     .sort(compareExamOrder);
 }
 
+/**
+ * What the drill player shows on one card. A listening group is one step, so
+ * all its questions sit under one recording, as in the exam. Every other item
+ * is a step of its own.
+ */
+export type DrillStep = {
+  key: string;
+  items: [PublicExamItem, ...PublicExamItem[]];
+  script: string | null;
+};
+
+/** Expects the queue in exam order, so a group's items are adjacent. */
+export function drillSteps(queue: readonly PublicExamItem[]): DrillStep[] {
+  const steps: DrillStep[] = [];
+  for (const item of queue) {
+    const last = steps.at(-1);
+    if (
+      item.skill === "listening" &&
+      last?.items[0].skill === "listening" &&
+      last.key === item.groupId
+    ) {
+      last.items.push(item);
+      continue;
+    }
+    steps.push(
+      item.skill === "listening"
+        ? { key: item.groupId, items: [item], script: item.payload.passage ?? null }
+        : { key: item.id, items: [item], script: null },
+    );
+  }
+  return steps;
+}
+
+/** A group may mix instructions, but the card heading shows only the first. */
+export function ownInstruction(
+  step: DrillStep,
+  item: PublicExamItem,
+): string | null {
+  const own = item.payload.instruction;
+  return own === step.items[0].payload.instruction ? null : own;
+}
+
 export function grammarPointsFor(
   items: readonly PublicExamItem[],
   skill: ExamSkill,
@@ -436,6 +478,29 @@ export function examItemFromRow(row: unknown): ExamItem {
   });
 }
 
+const storedId = z.object({ id: z.string() });
+
+/**
+ * Stored rows as items in exam order. A row that today's rules reject, such as
+ * a listening item stored before listening needed a passage, is left out and
+ * its id listed, so one old row cannot take the rest of the catalog with it.
+ */
+export function readExamRows(rows: readonly unknown[]): {
+  items: ExamItem[];
+  unreadable: string[];
+} {
+  const items: ExamItem[] = [];
+  const unreadable: string[] = [];
+  for (const row of rows) {
+    try {
+      items.push(examItemFromRow(row));
+    } catch {
+      unreadable.push(storedId.safeParse(row).data?.id ?? "(no id)");
+    }
+  }
+  return { items: items.sort(compareExamOrder), unreadable };
+}
+
 export function sameExamItem(a: ExamItem, b: ExamItem): boolean {
   return stable(a) === stable(b);
 }
@@ -460,6 +525,8 @@ function itemProblems(item: ExamItem): string[] {
         ? `${item.skill} part ${item.part} is ${expectedType}, not ${item.itemType}.`
         : `${item.skill} has no part ${item.part}.`,
     );
+  if (item.skill === "listening" && !item.payload.passage)
+    problems.push("Listening items need a passage: the script read aloud.");
   const expectedPoints = item.skill === "language" ? 0.4 : 1;
   if (item.points !== expectedPoints)
     problems.push(

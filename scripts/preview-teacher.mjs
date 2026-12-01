@@ -1,5 +1,6 @@
 import { createServer } from "node:http";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { rmSync } from "node:fs";
+import { mkdtemp, readdir, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomBytes, randomUUID } from "node:crypto";
@@ -8,11 +9,24 @@ import { addDays, stateSchema } from "../src/model.ts";
 import { previewAliases, previewWords } from "./preview-words.ts";
 import { jerusalemDate, jerusalemTime } from "../server/calendar.ts";
 import sentences from "../server/practice-sentences.fixture.json" with { type: "json" };
+import examFixture from "../server/exam-items.fixture.json" with { type: "json" };
+import { examItemSchema } from "../src/exam.ts";
 
 // A separate local database and a closed Calendar fixture keep production out of this preview.
 const port = 3188;
 const origin = `http://localhost:${port}`;
 const directory = await mkdtemp(join(tmpdir(), "buna-teacher-preview-"));
+// Runs on every exit, including a failed startup, so no copy of the data stays.
+process.once("exit", () => rmSync(directory, { recursive: true, force: true }));
+// Ctrl+C skips "exit" listeners unless a handler exits, so one is set from the
+// start. Once the store opens, `stop` closes the server, then the store.
+let stop = async () => {};
+for (const signal of ["SIGINT", "SIGTERM"]) {
+  process.once(signal, async () => {
+    await stop();
+    process.exit(0);
+  });
+}
 const config = {
   origin,
   allowedOrigins: [origin],
@@ -30,7 +44,22 @@ const config = {
   databaseUrl: null,
 };
 const app = await createApplication(config);
+stop = () => app.store.close();
 await app.store.upsertPracticeSentences(sentences);
+// Drills show the fake test fixture. PREVIEW_EXAM_CONTENT adds a local folder
+// of exam JSON (such as the gitignored data/exam) for a fuller look.
+const examFolder = process.env.PREVIEW_EXAM_CONTENT;
+const examFiles = examFolder
+  ? (await readdir(examFolder)).filter((name) => name.endsWith(".json"))
+  : [];
+const examContent = await Promise.all(
+  examFiles.map(async (name) =>
+    JSON.parse(await readFile(join(examFolder, name), "utf8")),
+  ),
+);
+await app.store.addExamItems(
+  examItemSchema.array().parse([examFixture, ...examContent].flat()),
+);
 // Mail the preview pretended to send, decoded, for GET /preview/mail.
 const sentMail = [];
 let day = addDays(jerusalemDate(), 1);
@@ -247,7 +276,6 @@ const server = createServer(async (request, response) => {
 server.on("error", async (error) => {
   console.error(error.message);
   await app.store.close();
-  await rm(directory, { recursive: true, force: true });
   process.exitCode = 1;
 });
 server.listen(port, "127.0.0.1", () => {
@@ -257,12 +285,5 @@ server.listen(port, "127.0.0.1", () => {
     `Example lesson and busy period: ${day}. Real Google requests are blocked.`,
   );
 });
-for (const signal of ["SIGINT", "SIGTERM"]) {
-  process.once(signal, () =>
-    server.close(async () => {
-      await app.store.close();
-      await rm(directory, { recursive: true, force: true });
-      process.exit(0);
-    }),
-  );
-}
+stop = () =>
+  new Promise((resolve) => server.close(resolve)).then(() => app.store.close());

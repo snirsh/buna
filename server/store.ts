@@ -22,10 +22,9 @@ import {
 } from "../src/writing.ts";
 import {
   checkExamAnswer,
-  compareExamOrder,
   examContentProblems,
-  examItemFromRow,
   examItemToRow,
+  readExamRows,
   sameExamItem,
   toPublicExamItem,
   type ExamCheck,
@@ -606,24 +605,33 @@ export class Store {
   }
   /** Every exam item, language elements first, then listening and reading. */
   async examItems(): Promise<ExamItem[]> {
-    const rows = await this.db
-      .prepare(
-        "SELECT id,group_id,position,skill,part,item_type,topic,grammar_point,payload,answer_key,points,source,teacher_checked,version FROM exam_items",
-      )
-      .all();
-    return rows.map(examItemFromRow).sort(compareExamOrder);
+    return (await this.examCatalog()).items;
+  }
+  /** Stored items, plus the ids of rows that today's rules reject. */
+  private async examCatalog() {
+    return readExamRows(
+      await this.db
+        .prepare(
+          "SELECT id,group_id,position,skill,part,item_type,topic,grammar_point,payload,answer_key,points,source,teacher_checked,version FROM exam_items",
+        )
+        .all(),
+    );
   }
   /**
    * How an add-only import would treat `items`. Existing rows are never updated.
-   * Ids already stored keep the stored copy. New ids are checked with that
-   * catalog, and the whole import is refused when the combination conflicts.
+   * Ids already stored keep the stored copy, even one that today's rules
+   * reject, which reports as differing. New ids are checked with that catalog,
+   * and the whole import is refused when the combination conflicts.
    */
   async compareExamItems(
     items: readonly ExamItem[],
   ): Promise<ExamImportReport> {
-    const stored = await this.examItems();
+    const { items: stored, unreadable } = await this.examCatalog();
     const byId = new Map(stored.map((item) => [item.id, item]));
-    const fresh = items.filter((item) => !byId.has(item.id));
+    const kept = new Set(unreadable);
+    const fresh = items.filter(
+      (item) => !byId.has(item.id) && !kept.has(item.id),
+    );
     const problems = examContentProblems([...stored, ...fresh]);
     if (problems.length)
       throw new Error(
@@ -636,7 +644,8 @@ export class Store {
     let unchanged = 0;
     for (const item of items) {
       const prior = byId.get(item.id);
-      if (!prior) inserted += 1;
+      if (kept.has(item.id)) differed.push(item.id);
+      else if (!prior) inserted += 1;
       else if (sameExamItem(prior, item)) unchanged += 1;
       else differed.push(item.id);
     }
@@ -646,7 +655,11 @@ export class Store {
   async addExamItems(items: readonly ExamItem[]): Promise<ExamImportReport> {
     return this.db.bookingLock(async () => {
       const report = await this.compareExamItems(items);
-      const existing = new Set((await this.examItems()).map((item) => item.id));
+      const { items: stored, unreadable } = await this.examCatalog();
+      const existing = new Set([
+        ...stored.map((item) => item.id),
+        ...unreadable,
+      ]);
       const fresh = items.filter((item) => !existing.has(item.id));
       if (!fresh.length) return report;
       const written = await this.db.query(
@@ -707,8 +720,9 @@ export class Store {
         "SELECT id,group_id,position,skill,part,item_type,topic,grammar_point,payload,answer_key,points,source,teacher_checked,version FROM exam_items WHERE id=?",
       )
       .get(input.itemId);
-    if (!row) throw new ApiError(404, "This drill is no longer available.");
-    const result = checkExamAnswer(examItemFromRow(row), input.answer, input.strict);
+    const [item] = row ? readExamRows([row]).items : [];
+    if (!item) throw new ApiError(404, "This drill is no longer available.");
+    const result = checkExamAnswer(item, input.answer, input.strict);
     const score =
       result.score === 1 ? "1" : result.score === 0 ? "0" : "0.4";
     await this.db
