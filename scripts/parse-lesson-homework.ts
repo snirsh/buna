@@ -29,7 +29,8 @@ import {
 //   ],
 //   "titles": { "07": "Lesson 7: the red house" },             // optional
 //   "matchers": {                                              // optional
-//     "07": { "titleContains": ["lesson 7"], "titleRegex": null }
+//     "07": { "titleContains": ["lesson 7"], "titleRegex": null,
+//             "lessonDates": ["2026-12-02"] }                  // dates optional
 //   },
 //   "revision": 1                                              // optional, default 1
 // }

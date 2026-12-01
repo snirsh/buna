@@ -882,7 +882,7 @@ test("a syllabus is plan syllabus even when it opens with a table of contents of
       planKey: "syllabus",
       revision: 1,
       title: "Course syllabus",
-      matchers: { titleContains: [], titleRegex: null },
+      matchers: { titleContains: [], titleRegex: null, lessonDates: [] },
       source: "syllabus",
     },
   ]);
@@ -909,7 +909,9 @@ test("output sorts plans, applies titles, matchers and revision, and ids come fr
     ],
     {
       titles: { "06b": "Lecția 6b: casa" },
-      matchers: { "07": { titleContains: ["casa"], titleRegex: "^Lec" } },
+      matchers: {
+        "07": { titleContains: ["casa"], titleRegex: "^Lec", lessonDates: [] },
+      },
       revision: 3,
     },
   );
@@ -921,6 +923,7 @@ test("output sorts plans, applies titles, matchers and revision, and ids come fr
       matchers: {
         titleContains: ["lesson 6b", "plan 06b", "שיעור 6b"],
         titleRegex: null,
+        lessonDates: [],
       },
       source: "lesson-plan",
     },
@@ -928,7 +931,11 @@ test("output sorts plans, applies titles, matchers and revision, and ids come fr
       planKey: "07",
       revision: 3,
       title: "Lesson plan 07",
-      matchers: { titleContains: ["casa"], titleRegex: "^Lec" },
+      matchers: {
+        titleContains: ["casa"],
+        titleRegex: "^Lec",
+        lessonDates: [],
+      },
       source: "lesson-plan",
     },
   ]);
@@ -1124,7 +1131,11 @@ test("the CLI parses the invented notebook into the import file and reports coun
   });
   assert.deepEqual(
     counts.content.plans.find((plan) => plan.planKey === "20")?.matchers,
-    { titleContains: ["lesson 20", "plan 20", "שיעור 20"], titleRegex: null },
+    {
+      titleContains: ["lesson 20", "plan 20", "שיעור 20"],
+      titleRegex: null,
+      lessonDates: [],
+    },
   );
 
   assert.match(run.stdout, /plan 06b: 2 copies, identical/u);

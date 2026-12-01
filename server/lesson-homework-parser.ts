@@ -535,6 +535,7 @@ function defaultMatchers(planKey: string): LessonMatchers {
       ? [`lesson ${number}`, `plan ${planKey}`, `שיעור ${number}`]
       : [],
     titleRegex: null,
+    lessonDates: [],
   };
 }
 

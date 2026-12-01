@@ -41,7 +41,11 @@ function plan(
     planKey,
     revision,
     title,
-    matchers: { titleContains: [`plan ${planKey}`], titleRegex: null },
+    matchers: {
+      titleContains: [`plan ${planKey}`],
+      titleRegex: null,
+      lessonDates: [],
+    },
     source: "lesson-plan",
   };
 }
@@ -108,6 +112,7 @@ test("the fixture is valid and every id comes from its own body", () => {
   assert.deepEqual(seven?.matchers, {
     titleContains: ["lesson 7", "plan 07", "שיעור 7"],
     titleRegex: null,
+    lessonDates: [],
   });
   assert.equal(seven?.source, "booklet");
   assert.deepEqual(content.plans.map((entry) => entry.planKey).sort(), [
@@ -462,12 +467,7 @@ test("GET /api/lesson-homework serves the catalog to both signed-in people and n
       const seven = body.plans.find((entry) => entry.planKey === "07");
       assert.deepEqual(
         seven?.items.map((item) => item.groupLabel),
-        [
-          "Pălăriile albastre",
-          "Pălăriile albastre",
-          "זוזו בשוק",
-          "זוזו בשוק",
-        ],
+        ["Pălăriile albastre", "Pălăriile albastre", "זוזו בשוק", "זוזו בשוק"],
       );
     }
   } finally {

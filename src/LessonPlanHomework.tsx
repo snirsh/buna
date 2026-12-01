@@ -16,11 +16,12 @@ import {
   type CatalogItem,
   type CatalogPlan,
   type HomeworkItemStyle,
+  type MatchableLesson,
 } from "./lesson-homework";
 
 /**
  * Read-only homework from the teacher's lesson-plan notebook on the Lessons
- * screen: under an opened lesson whose title a plan matches, and in an index
+ * screen: under an opened lesson that a plan matches, and in an index
  * under the lesson list. One request per Lessons mount serves both.
  */
 
@@ -78,16 +79,16 @@ export function useLessonPlans(): LessonPlans {
 
 /** The plan homework block inside an opened lesson. */
 export function LessonPlanHomework({
-  lessonTitle,
+  lesson,
   plans,
 }: {
-  lessonTitle: string;
+  lesson: MatchableLesson;
   plans: LessonPlans;
 }) {
   const id = useId();
   const { load } = plans;
   const matched =
-    load.kind === "ready" ? plansForLesson(lessonTitle, load.plans) : [];
+    load.kind === "ready" ? plansForLesson(lesson, load.plans) : [];
   return (
     <section className="lesson-plan-homework" aria-labelledby={id}>
       <h4 id={id}>Homework from the lesson plan</h4>

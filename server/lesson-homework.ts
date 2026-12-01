@@ -52,6 +52,7 @@ const planIdentity = (plan: HomeworkPlan) =>
     plan.title,
     plan.matchers.titleContains,
     plan.matchers.titleRegex,
+    plan.matchers.lessonDates,
     plan.source,
   ]);
 /** Position is an ordering hint, not identity: see `moved`. */

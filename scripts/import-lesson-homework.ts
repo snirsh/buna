@@ -25,7 +25,8 @@ import { homeworkContentSchema } from "../src/lesson-homework.ts";
 //       "title": "Lesson 7: Zuzu's blue hat",
 //       "matchers": {
 //         "titleContains": ["lesson 7", "שיעור 7"],  // whole words, any case
-//         "titleRegex": null            // or a pattern, matched with flags "iu"
+//         "titleRegex": null,           // or a pattern, matched with flags "iu"
+//         "lessonDates": ["2026-12-02"] // optional: lessons on these dates (Israel time)
 //       },
 //       "source": "booklet"             // lesson-plan | booklet | syllabus
 //     }

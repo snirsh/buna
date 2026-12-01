@@ -31,8 +31,10 @@ export const planKeySchema = z
   );
 
 /**
- * How a calendar lesson title finds its plan. Add a field here (and to
- * `matchesLesson`) for a new kind of rule; the UI does not change.
+ * How a calendar lesson finds its plan. Any one rule is enough. Add a field
+ * here (and to `matchesLesson`) for a new kind of rule; the UI does not change.
+ * Synced Google lessons share one generic title, so `lessonDates` is the rule
+ * that can tell them apart.
  */
 export const lessonMatchersSchema = z
   .object({
@@ -50,6 +52,8 @@ export const lessonMatchersSchema = z
         }
       }, "titleRegex is not a valid regular expression.")
       .nullable(),
+    /** Lesson dates (YYYY-MM-DD, Israel time) that used this plan. */
+    lessonDates: z.array(z.iso.date()).max(500).default([]),
   })
   .strict();
 export type LessonMatchers = z.infer<typeof lessonMatchersSchema>;
@@ -148,7 +152,11 @@ export function comparePlanKeys(a: string, b: string): number {
 }
 
 function normalizeTitle(value: string): string {
-  return value.normalize("NFC").replace(/\s+/gu, " ").trim().toLocaleLowerCase();
+  return value
+    .normalize("NFC")
+    .replace(/\s+/gu, " ")
+    .trim()
+    .toLocaleLowerCase();
 }
 
 /**
@@ -169,8 +177,15 @@ function containsWhole(haystack: string, needle: string): boolean {
   return false;
 }
 
-/** Whether a calendar lesson title belongs to a plan, by that plan's matchers. */
-export function matchesLesson(matchers: LessonMatchers, title: string): boolean {
+/** The parts of a lesson that matchers read. */
+export type MatchableLesson = { title: string; date: string };
+
+/** Whether a calendar lesson belongs to a plan, by that plan's matchers. */
+export function matchesLesson(
+  matchers: LessonMatchers,
+  { title, date }: MatchableLesson,
+): boolean {
+  if (matchers.lessonDates.includes(date)) return true;
   const normalized = normalizeTitle(title);
   if (!normalized) return false;
   if (
@@ -186,12 +201,12 @@ export function matchesLesson(matchers: LessonMatchers, title: string): boolean 
   );
 }
 
-/** Every plan whose matchers accept the lesson title, in plan order. */
+/** Every plan whose matchers accept the lesson, in plan order. */
 export function plansForLesson<T extends Pick<CatalogPlan, "matchers">>(
-  lessonTitle: string,
+  lesson: MatchableLesson,
   plans: readonly T[],
 ): T[] {
-  return plans.filter((plan) => matchesLesson(plan.matchers, lessonTitle));
+  return plans.filter((plan) => matchesLesson(plan.matchers, lesson));
 }
 
 /**

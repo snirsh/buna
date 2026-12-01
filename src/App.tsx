@@ -3429,7 +3429,7 @@ function Lessons({
                           />
                         </label>
                         <LessonPlanHomework
-                          lessonTitle={lesson.title}
+                          lesson={lesson}
                           plans={lessonPlans}
                         />
                         {lesson.origin.kind === "google" &&
