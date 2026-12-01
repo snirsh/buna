@@ -463,10 +463,10 @@ test("GET /api/lesson-homework serves the catalog to both signed-in people and n
       assert.deepEqual(
         seven?.items.map((item) => item.groupLabel),
         [
-          "■ Pălăriile albastre",
-          "■ Pălăriile albastre",
-          "■ זוזו בשוק",
-          "■ זוזו בשוק",
+          "Pălăriile albastre",
+          "Pălăriile albastre",
+          "זוזו בשוק",
+          "זוזו בשוק",
         ],
       );
     }

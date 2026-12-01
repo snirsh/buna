@@ -52,10 +52,10 @@
       "source": "lesson-plan"
     },
     {
-      "id": "hw:03:e60583df20",
+      "id": "hw:03:7c8669c1a6",
       "planKey": "03",
       "position": 1,
-      "body": "pălărie | כובע | albastră",
+      "body": "pălărie · כובע · albastră",
       "style": "table",
       "groupLabel": null,
       "source": "lesson-plan"
@@ -84,7 +84,7 @@
       "position": 0,
       "body": "Scrie trei propoziții despre pălăria albastră a lui Zuzu.",
       "style": "numbered",
-      "groupLabel": "■ Pălăriile albastre",
+      "groupLabel": "Pălăriile albastre",
       "source": "booklet"
     },
     {
@@ -93,7 +93,7 @@
       "position": 1,
       "body": "Desenează o pălărie și scrie culoarea ei în română.",
       "style": "numbered",
-      "groupLabel": "■ Pălăriile albastre",
+      "groupLabel": "Pălăriile albastre",
       "source": "booklet"
     },
     {
@@ -102,16 +102,16 @@
       "position": 2,
       "body": "תרגמו לרומנית: החתול זוזו קונה כובע כחול.",
       "style": "numbered",
-      "groupLabel": "■ זוזו בשוק",
+      "groupLabel": "זוזו בשוק",
       "source": "booklet"
     },
     {
-      "id": "hw:07:a63816475a",
+      "id": "hw:07:36d91d0f1a",
       "planKey": "07",
       "position": 3,
-      "body": "pisică | חתול | Zuzu",
+      "body": "pisică · חתול · Zuzu",
       "style": "table",
-      "groupLabel": "■ זוזו בשוק",
+      "groupLabel": "זוזו בשוק",
       "source": "booklet"
     },
     {
