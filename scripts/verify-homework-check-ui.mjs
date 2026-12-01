@@ -360,6 +360,40 @@ async function persists() {
   await item(s.section, keyed).field.press("Enter");
   await item(s.section, keyed).status("Correct").waitFor();
 
+  // Text typed while a save is pending stays; a failed save keeps the draft.
+  const pending = item(s.section, keyed);
+  const attempts = "**/api/lesson-homework/attempts";
+  let release = () => {};
+  const held = new Promise((resolve) => (release = resolve));
+  await page.route(attempts, async (route) => {
+    if (route.request().method() === "POST") await held;
+    await route.fallback();
+  });
+  await pending.field.fill(right);
+  await pending.check.click();
+  await pending.field.fill("Zuzu are o pălărie");
+  assert.equal(await pending.check.isDisabled(), true);
+  release();
+  await page.waitForFunction(
+    (button) => !button.disabled,
+    await pending.check.elementHandle(),
+  );
+  await pending.status("Correct").waitFor();
+  assert.equal(await pending.field.inputValue(), "Zuzu are o pălărie");
+  await page.unroute(attempts);
+  await page.route(attempts, (route) =>
+    route.request().method() === "POST"
+      ? route.fulfill({ status: 500, json: { error: "Down." } })
+      : route.fallback(),
+  );
+  await pending.check.click();
+  await pending.root
+    .locator(".lesson-plan-result")
+    .getByText("Your answer was not saved. Try again.")
+    .waitFor();
+  assert.equal(await pending.field.inputValue(), "Zuzu are o pălărie");
+  await page.unroute(attempts);
+
   await assertCatalogQuiet(responses);
   await assertAnswersQuiet(responses, [keyed, unkeyed]);
   await context.close();

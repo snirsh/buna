@@ -496,18 +496,19 @@ function AnswerForm({
   async function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (submit.kind === "saving") return;
-    if (normalizeAnswer(draft) === "") return fail("Type an answer first.");
+    const sent = draft;
+    if (normalizeAnswer(sent) === "") return fail("Type an answer first.");
     setSubmit({ kind: "saving" });
     try {
       const write = await request(
         "/api/lesson-homework/attempts",
         homeworkAttemptWriteSchema,
-        { itemId: item.id, answer: draft },
+        { itemId: item.id, answer: sent },
       );
       if (write.status !== "recorded")
         return fail("Only Snir’s answers are saved.");
       onSaved(write.attempt);
-      setDraft("");
+      setDraft((current) => (current === sent ? "" : current));
       setSubmit({ kind: "idle" });
       setAnnouncement(announce(write.attempt));
     } catch (failure) {
