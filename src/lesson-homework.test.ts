@@ -9,6 +9,7 @@ import {
   lessonMatchersSchema,
   matchesLesson,
   plansForLesson,
+  type CatalogPlan,
   type LessonMatchers,
 } from "./lesson-homework.ts";
 
@@ -17,6 +18,7 @@ const contains = (...titleContains: string[]): LessonMatchers => ({
   titleRegex: null,
   lessonDates: [],
 });
+type Plan = Pick<CatalogPlan, "planKey" | "matchers" | "source">;
 /** A lesson on a date no plan lists, so only its title can match. */
 const titled = (title: string) => ({ title, date: "2026-11-30" });
 
@@ -116,14 +118,19 @@ test("the schema refuses a title regex that does not compile", () => {
 });
 
 test("plansForLesson returns every matching plan in the order given", () => {
-  const plans = [
-    { planKey: "03", matchers: contains("lesson 3") },
+  const plans: Plan[] = [
+    { planKey: "03", matchers: contains("lesson 3"), source: "lesson-plan" },
     {
       planKey: "06b",
       matchers: { titleContains: [], titleRegex: "plan 6b", lessonDates: [] },
+      source: "lesson-plan",
     },
-    { planKey: "07", matchers: contains("lesson 7", "plan 07") },
-    { planKey: "syllabus", matchers: contains() },
+    {
+      planKey: "07",
+      matchers: contains("lesson 7", "plan 07"),
+      source: "booklet",
+    },
+    { planKey: "syllabus", matchers: contains(), source: "syllabus" },
   ];
   assert.deepEqual(
     plansForLesson(titled("Lesson 7, then plan 6b"), plans).map(
@@ -136,6 +143,29 @@ test("plansForLesson returns every matching plan in the order given", () => {
     ["07"],
   );
   assert.deepEqual(plansForLesson(titled("Lesson 9"), plans), []);
+});
+
+test("plansForLesson never ties the syllabus to a lesson, whatever its matchers", () => {
+  const everything: LessonMatchers = {
+    titleContains: ["fixture class"],
+    titleRegex: "^fixture",
+    lessonDates: ["2030-01-06"],
+  };
+  const plans: Plan[] = [
+    { planKey: "07", matchers: everything, source: "booklet" },
+    { planKey: "syllabus", matchers: everything, source: "syllabus" },
+    { planKey: "outline", matchers: everything, source: "syllabus" },
+    { planKey: "syllabus", matchers: everything, source: "lesson-plan" },
+  ];
+  for (const lesson of [
+    { title: "Fixture class", date: "2030-01-06" },
+    titled("Fixture class"),
+    { title: "Weekly class", date: "2030-01-06" },
+  ])
+    assert.deepEqual(
+      plansForLesson(lesson, plans).map((plan) => plan.planKey),
+      ["07"],
+    );
 });
 
 test("plan keys sort by number, a letter after its number, word keys last", () => {

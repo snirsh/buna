@@ -33,7 +33,7 @@
     {
       "planKey": "syllabus",
       "revision": 1,
-      "title": "Course outline",
+      "title": "Course syllabus",
       "matchers": {
         "titleContains": [],
         "titleRegex": null

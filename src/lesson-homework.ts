@@ -201,12 +201,23 @@ export function matchesLesson(
   );
 }
 
-/** Every plan whose matchers accept the lesson, in plan order. */
-export function plansForLesson<T extends Pick<CatalogPlan, "matchers">>(
-  lesson: MatchableLesson,
-  plans: readonly T[],
-): T[] {
-  return plans.filter((plan) => matchesLesson(plan.matchers, lesson));
+/** The syllabus covers the whole course, so it belongs to no single lesson. */
+export function isSyllabusPlan(
+  plan: Pick<CatalogPlan, "planKey" | "source">,
+): boolean {
+  return plan.planKey === "syllabus" || plan.source === "syllabus";
+}
+
+/**
+ * Every plan whose matchers accept the lesson, in plan order. Never the
+ * syllabus, whatever its matchers say; the index still lists it.
+ */
+export function plansForLesson<
+  T extends Pick<CatalogPlan, "planKey" | "matchers" | "source">,
+>(lesson: MatchableLesson, plans: readonly T[]): T[] {
+  return plans.filter(
+    (plan) => !isSyllabusPlan(plan) && matchesLesson(plan.matchers, lesson),
+  );
 }
 
 /**
