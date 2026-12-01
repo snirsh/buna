@@ -181,7 +181,7 @@ GRANT SELECT, INSERT ON TABLE lesson_homework_keys TO buna_keeper_scripts;
 
 `lesson_homework_attempts` gets no keeper grant. Only the app writes it.
 
-So a backup taken as the keeper role, including the one `--apply` takes, leaves Snir's answers out. Any backup leaves out an optional table that its role cannot read. It lists the table under `skippedTables` in the file and names it on stderr. A backup taken with the app's `DATABASE_URL` holds the answers.
+So a backup taken as the keeper role, including the one `--apply` takes, leaves Snir's answers out. It lists `lesson_homework_attempts` under `skippedTables` in the file and names it on stderr. Any other table the role cannot read stops the backup, and it writes no file. A backup taken with the app's `DATABASE_URL` holds the answers.
 
 All three imports connect with `BUNA_KEEPER_DATABASE_URL`, falling back to `DATABASE_URL`, or `DATABASE_PATH` locally.
 

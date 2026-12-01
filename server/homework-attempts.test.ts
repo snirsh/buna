@@ -409,6 +409,14 @@ test("a backup by a role that cannot read the answers skips and names that table
         backupDatabase(store, join(directory, "backups")),
         (error: { code?: string }) => error.code === "42501",
       );
+
+      await store.db.exec(
+        "RESET ROLE; GRANT SELECT ON users TO keeper; REVOKE SELECT ON lesson_homework_keys FROM keeper; SET ROLE keeper",
+      );
+      await assert.rejects(
+        backupDatabase(store, join(directory, "backups")),
+        (error: { code?: string }) => error.code === "42501",
+      );
       await store.db.exec("RESET ROLE");
     });
   } finally {
