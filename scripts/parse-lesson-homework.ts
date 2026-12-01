@@ -7,13 +7,16 @@ import {
   homeworkManifestSchema,
   parseLessonHomework,
   type CopyMismatch,
+  type CopyPick,
 } from "../server/lesson-homework-parser.ts";
+import { planKeySchema } from "../src/lesson-homework.ts";
 
 // Parses private exports of the teacher's lesson-plan notebook into the
 // homework import file. Reads nothing from the network and writes one file.
 // Do not commit the manifest, the exports, or the output: `data/` is gitignored.
 //
 //   node scripts/parse-lesson-homework.ts [--copy-mismatch=refuse|first|last]
+//                                         [--copy-mismatch-plan=06b:first,07:last]
 //                                         [--skip-trailing-markdown]
 //
 // Manifest: LESSON_HOMEWORK_SOURCES, or data/lesson-homework/sources.json.
@@ -85,20 +88,39 @@ import {
 // each booklet segment. When a plan has several copies (the booklet's two
 // pastes, or its 06b fragment and the 06b tab) their items are compared by
 // style, body and group. Equal copies become one plan. Different copies are
-// reported and the run stops with exit 1 and writes nothing, unless
-// --copy-mismatch=first or --copy-mismatch=last picks a copy (still reported).
+// reported and the run stops with exit 1 and writes nothing, unless a flag
+// picks a copy (still reported). --copy-mismatch-plan=KEY:first|last,... picks
+// for the plans it names; it may repeat, and naming a plan both first and last
+// is a usage error. --copy-mismatch=first|last picks for every other plan.
+// First and last follow manifest order, and within a booklet, banner order.
 //
 // The report lists each plan, its copies, item counts by style, group count,
 // skipped plain lines, skipped trailing blocks and unattributed blocks. It
 // never prints item text.
 
 const usage =
-  "Usage: node scripts/parse-lesson-homework.ts [--copy-mismatch=refuse|first|last] [--skip-trailing-markdown]";
+  "Usage: node scripts/parse-lesson-homework.ts [--copy-mismatch=refuse|first|last] [--copy-mismatch-plan=06b:first,07:last] [--skip-trailing-markdown]";
 let copyMismatch: CopyMismatch = "refuse";
+const copyMismatchByPlan: Record<string, CopyPick> = {};
 let skipTrailingMarkdown = false;
 for (const arg of process.argv.slice(2)) {
   const mismatch = /^--copy-mismatch=(refuse|first|last)$/u.exec(arg)?.[1];
+  const picks = /^--copy-mismatch-plan=(.+)$/u.exec(arg)?.[1];
   if (mismatch) copyMismatch = mismatch as CopyMismatch;
+  else if (picks)
+    for (const entry of picks.split(",")) {
+      const [, planKey, pick] = /^([^:]+):(first|last)$/u.exec(entry) ?? [];
+      if (!pick || !planKeySchema.safeParse(planKey).success)
+        throw new Error(`Bad --copy-mismatch-plan entry "${entry}". ${usage}`);
+      if (
+        Object.hasOwn(copyMismatchByPlan, planKey) &&
+        copyMismatchByPlan[planKey] !== pick
+      )
+        throw new Error(
+          `--copy-mismatch-plan names plan ${planKey} both first and last. ${usage}`,
+        );
+      copyMismatchByPlan[planKey] = pick as CopyPick;
+    }
   else if (arg === "--skip-trailing-markdown") skipTrailingMarkdown = true;
   else throw new Error(usage);
 }
@@ -135,13 +157,14 @@ try {
     matchers: manifest.matchers,
     revision: manifest.revision,
     copyMismatch,
+    copyMismatchByPlan,
     skipTrailingMarkdown,
   });
 } catch (error) {
   if (!(error instanceof HomeworkCopyMismatchError)) throw error;
   console.log(formatHomeworkReport(error.report));
   console.error(
-    `${error.message} Nothing was written. Rerun with --copy-mismatch=first or --copy-mismatch=last.`,
+    `${error.message} Nothing was written. Rerun with --copy-mismatch-plan=KEY:first or KEY:last for each plan, or --copy-mismatch=first or --copy-mismatch=last for every plan without a pick.`,
   );
   process.exitCode = 1;
 }

@@ -944,6 +944,71 @@ test("disagreeing copies refuse by default; first or last picks one and is still
   );
 });
 
+test("copyMismatchByPlan picks per plan; other disagreeing plans follow copyMismatch; agreeing or single plans ignore it", () => {
+  const copy = (planKey: string, name: string, ...lines: string[]) => ({
+    ...lessonPlan(planKey, [p("שיעורי בית"), ...lines.map((line) => p(line))]),
+    name,
+  });
+  const sources = [
+    copy("05", "05-tab", "1. Zuzu scrie o scrisoare"),
+    copy("05", "05-paste", "1. Zuzu scrie două scrisori"),
+    copy("06", "06-tab", "1. Zuzu citește o carte"),
+    copy("06", "06-paste", "1. Zuzu citește o revistă"),
+    copy("07", "07-tab", "1. Zuzu cântă"),
+    copy("07", "07-paste", "1. Zuzu cântă"),
+    copy("08", "08-tab", "1. Zuzu dansează"),
+  ];
+  const copyMismatchByPlan = {
+    "05": "last",
+    "07": "first",
+    "08": "last",
+  } as const;
+  const resolutions = (report: HomeworkParseReport) =>
+    report.plans.map((plan) => [plan.planKey, plan.resolution, plan.kept]);
+
+  assert.throws(
+    () => parseLessonHomework(sources, { copyMismatchByPlan }),
+    (error) => {
+      assert.ok(error instanceof HomeworkCopyMismatchError);
+      assert.deepEqual(resolutions(error.report), [
+        ["05", "last", 1],
+        ["06", "refused", null],
+        ["07", "identical", 0],
+        ["08", "single", 0],
+      ]);
+      return true;
+    },
+  );
+
+  const withDefault = parseLessonHomework(sources, {
+    copyMismatch: "first",
+    copyMismatchByPlan,
+  });
+  assert.deepEqual(resolutions(withDefault.report), [
+    ["05", "last", 1],
+    ["06", "first", 0],
+    ["07", "identical", 0],
+    ["08", "single", 0],
+  ]);
+  assert.deepEqual(
+    withDefault.content.items.map((item) => [item.planKey, item.body]),
+    [
+      ["05", "Zuzu scrie două scrisori"],
+      ["06", "Zuzu citește o carte"],
+      ["07", "Zuzu cântă"],
+      ["08", "Zuzu dansează"],
+    ],
+  );
+
+  const onlyPicks = parseLessonHomework(sources, {
+    copyMismatchByPlan: { "05": "first", "06": "last", "99": "first" },
+  });
+  assert.deepEqual(
+    onlyPicks.content.items.map((item) => item.body).slice(0, 2),
+    ["Zuzu scrie o scrisoare", "Zuzu citește o revistă"],
+  );
+});
+
 // -------------------------------------------------------- syllabus, output
 
 test("plans 06b–20 default to their section titles; a manifest title wins; other plans keep Lesson plan NN", () => {
@@ -1341,5 +1406,98 @@ test("the CLI refuses disagreeing copies with exit 1 and writes nothing; --copy-
       "--copy-mismatch=newest",
     ]).status,
     0,
+  );
+});
+
+test("--copy-mismatch-plan picks per plan, merges repeats, and refuses a bad or conflicting pick without writing", () => {
+  const directory = mkdtempSync(join(tmpdir(), "lesson-homework-"));
+  const files = {
+    "05-tab.md": "שיעורי בית\n1. Zuzu scrie o scrisoare",
+    "05-paste.md": "שיעורי בית\n1. Zuzu scrie două scrisori",
+    "06-tab.md": "שיעורי בית\n1. Zuzu citește o carte",
+    "06-paste.md": "שיעורי בית\n1. Zuzu citește o revistă",
+    "07-tab.md": "שיעורי בית\n1. Fixture weekly class: Zuzu cântă",
+  };
+  for (const [name, text] of Object.entries(files))
+    writeFileSync(join(directory, name), text);
+  writeFileSync(
+    join(directory, "sources.json"),
+    JSON.stringify({
+      sources: Object.keys(files).map((file) => ({
+        file,
+        kind: "lesson-plan",
+        planKey: file.slice(0, 2),
+      })),
+    }),
+  );
+  const output = join(directory, "homework.json");
+  const previous = '{"plans":[],"items":[]}\n';
+  const parse = (...args: string[]) => {
+    writeFileSync(output, previous);
+    return runCli(directory, "sources.json", "homework.json", args);
+  };
+  const written = () =>
+    styleCounts(output).content.items.map((item) => [item.planKey, item.body]);
+
+  const refused = parse();
+  assert.equal(refused.status, 1);
+  assert.equal(readFileSync(output, "utf8"), previous);
+  assert.match(refused.stdout, /plan 05: 2 copies, DISAGREE: refused/u);
+  assert.match(refused.stderr, /--copy-mismatch-plan=/u);
+  assert.match(
+    refused.stderr,
+    /--copy-mismatch=first or --copy-mismatch=last/u,
+  );
+
+  const onePick = parse("--copy-mismatch-plan=05:last");
+  assert.equal(onePick.status, 1);
+  assert.equal(readFileSync(output, "utf8"), previous);
+  assert.match(onePick.stdout, /plan 05: 2 copies, DISAGREE: kept the last/u);
+  assert.match(onePick.stdout, /plan 06: 2 copies, DISAGREE: refused/u);
+  assert.match(onePick.stderr, /plan 06 disagree/u);
+
+  const withDefault = parse(
+    "--copy-mismatch-plan=05:last",
+    "--copy-mismatch=first",
+  );
+  assert.equal(withDefault.status, 0, withDefault.stderr);
+  assert.deepEqual(written(), [
+    ["05", "Zuzu scrie două scrisori"],
+    ["06", "Zuzu citește o carte"],
+    ["07", "Fixture weekly class: Zuzu cântă"],
+  ]);
+
+  const merged = parse(
+    "--copy-mismatch-plan=05:last",
+    "--copy-mismatch-plan=06:last,07:first,05:last",
+  );
+  assert.equal(merged.status, 0, merged.stderr);
+  assert.deepEqual(written(), [
+    ["05", "Zuzu scrie două scrisori"],
+    ["06", "Zuzu citește o revistă"],
+    ["07", "Fixture weekly class: Zuzu cântă"],
+  ]);
+  assert.match(merged.stdout, /plan 07: 1 copy\n/u);
+
+  for (const args of [
+    ["--copy-mismatch-plan=05:first", "--copy-mismatch-plan=05:last"],
+    ["--copy-mismatch-plan=05:first,05:last"],
+    ["--copy-mismatch-plan=05"],
+    ["--copy-mismatch-plan=05:refuse"],
+    ["--copy-mismatch-plan=05:last,"],
+    ["--copy-mismatch-plan=5:last"],
+    ["--copy-mismatch-plan=06B:last"],
+    ["--copy-mismatch-plan="],
+    ["--copy-mismatch-plan"],
+  ]) {
+    const bad = parse(...args);
+    assert.notEqual(bad.status, 0, args.join(" "));
+    assert.match(bad.stderr, /Usage: .*--copy-mismatch-plan=/u, args.join(" "));
+    assert.equal(readFileSync(output, "utf8"), previous, args.join(" "));
+  }
+  assert.match(
+    parse("--copy-mismatch-plan=05:first", "--copy-mismatch-plan=05:last")
+      .stderr,
+    /plan 05 both first and last/u,
   );
 });

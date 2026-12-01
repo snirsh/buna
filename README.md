@@ -97,6 +97,14 @@ npm run import:lesson-homework
 npm run import:lesson-homework -- --apply
 ```
 
+When a plan has two copies that disagree, such as two booklet pastes or a booklet paste and the plan's own tab, the parse lists the plans and writes nothing. Pick the copy for each plan with `--copy-mismatch-plan`. `first` and `last` follow manifest order:
+
+```sh
+npm run parse:lesson-homework -- --copy-mismatch-plan=06b:first --copy-mismatch-plan=07:last,08:last
+```
+
+The flag may repeat. A plan named both `first` and `last` stops the parse. `--copy-mismatch=first` or `--copy-mismatch=last` picks for every disagreeing plan that has no pick of its own. Without it, those plans still stop the parse.
+
 The import only inserts. It never updates or deletes a row. A stored plan revision or item with the same content counts as unchanged. An item whose only change is its position is listed under `moved` and keeps its stored position. A stored id with different content refuses the whole run, in the dry run and with `--apply`. An item id that does not come from its own text also refuses the run. The refusal names ids, never homework text.
 
 ### Lesson dates
