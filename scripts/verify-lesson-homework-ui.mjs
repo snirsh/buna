@@ -9,9 +9,13 @@ import fixture from "../server/lesson-homework.fixture.json" with { type: "json"
 
 // Lesson-plan homework on the Lessons screen, read-only, on two disposable
 // previews, one with no catalog and one with the invented fixture plans. Each
-// has a lesson that plan 07 matches and one that no plan matches. Student and
-// teacher open both lessons, browse to the index, and open a plan by keyboard;
-// the catalog request also fails once, 401s once, and recovers. Needs a build
+// has a lesson that plan 07 matches by title, one that no plan matches, and
+// three that share one generic title, as synced lessons do: the invented date
+// template maps the first to plan 07 and the second to plan 08, which the
+// fixture lacks, and leaves the third unmapped. Student and teacher open each
+// lesson, browse to the index, and open a plan by keyboard; no lesson ever
+// shows the syllabus. The catalog request also fails once, 401s once, and
+// recovers. Needs a build
 // (`npm run verify:lesson-homework` builds). Screenshots and one walkthrough
 // video go to LESSON_HOMEWORK_OUTPUT, by default the artifacts folder next to
 // the repository, never into it. It runs Playwright's Chromium, or the
@@ -44,8 +48,15 @@ const itemsOf = (planKey) =>
     .filter((item) => item.planKey === planKey)
     .sort((a, b) => a.position - b.position);
 const matchedPlan = fixture.plans.find((plan) => plan.planKey === "07");
+const syllabusPlan = fixture.plans.find((plan) => plan.planKey === "syllabus");
 const matchedLesson = "Lesson 7 · fixture practice";
 const unmatchedLesson = "Fixture conversation hour";
+/** Row names of the generic-title lessons on 2030-01-06, -13 and -20. */
+const weekly = {
+  mapped: "Jan 6 Fixture weekly class",
+  planMissing: "Jan 13 Fixture weekly class",
+  unmapped: "Jan 20 Fixture weekly class",
+};
 /** The spec, not the app's helper: Hebrew when the first letter is Hebrew. */
 const langOf = (text) => (/^[^\p{L}]*[֐-׿]/u.test(text) ? "he" : "ro");
 
@@ -192,6 +203,7 @@ async function assertMatched(s) {
     `${matchedPlan.title} · Read-only`,
   );
   await assertItems(s.section, matchedPlan.planKey, 5);
+  await assertNoSyllabus(s);
   assert.equal(await s.section.getByRole("status").count(), 0);
   await s.lessons
     .getByRole("button", { name: "Lesson homework", exact: true })
@@ -234,9 +246,42 @@ async function assertItems(scope, planKey, labelLevel) {
   }
 }
 
+/** The opened lesson shows neither the syllabus's title nor its items. */
+async function assertNoSyllabus(s) {
+  const text = await s.section.textContent();
+  for (const shown of [
+    syllabusPlan.title,
+    ...itemsOf(syllabusPlan.planKey).map((item) => item.body),
+  ])
+    assert.ok(!text.includes(shown), `an opened lesson shows ${shown}`);
+}
+
+/** Generic-title lessons: only the date mapped to an imported plan shows it. */
+async function assertDated(page, s, as) {
+  await s.lessonRow(weekly.mapped).click();
+  await s.section.waitFor();
+  assert.equal(
+    (
+      await s.section.locator("p", { hasText: "Read-only" }).textContent()
+    )?.trim(),
+    `${matchedPlan.title} · Read-only`,
+  );
+  await assertItems(s.section, matchedPlan.planKey, 5);
+  await assertNoSyllabus(s);
+  await capture(page, "imported", `${as}-dated`);
+  for (const lesson of [weekly.planMissing, weekly.unmapped]) {
+    await s.lessonRow(lesson).click();
+    await stateLine(s.section, "No lesson plan matches this lesson.");
+    await assertNoSyllabus(s);
+    if (as === "student" && lesson === weekly.planMissing)
+      await capture(page, "imported", "student-dated-no-plan");
+  }
+}
+
 async function assertBrowse(page, s) {
   await s.lessonRow(unmatchedLesson).click();
   await stateLine(s.section, "No lesson plan matches this lesson.");
+  await assertNoSyllabus(s);
   await s.section
     .getByRole("button", { name: "Browse lesson plans", exact: true })
     .click();
@@ -292,6 +337,8 @@ async function assertIndexRows(s) {
   );
   const rows = s.index.getByRole("button");
   assert.equal(await rows.count(), plans.length);
+  assert.ok(plans.includes(syllabusPlan), "the fixture syllabus has items");
+  assert.equal(await s.toggle(syllabusPlan).count(), 1);
   for (const plan of plans) {
     const count = itemsOf(plan.planKey).length;
     assert.equal(
@@ -346,6 +393,10 @@ async function walkthrough() {
   await s.lessonRow(matchedLesson).click();
   await s.section.waitFor();
   await pause();
+  await s.lessonRow(weekly.mapped).click();
+  await s.section.getByRole("listitem").first().waitFor();
+  await s.section.scrollIntoViewIfNeeded();
+  await pause();
   await s.section.getByRole("listitem").last().scrollIntoViewIfNeeded();
   await page.mouse.wheel(0, 240);
   await pause();
@@ -384,6 +435,8 @@ try {
       0,
     );
     await capture(page, "empty", `${as}-lesson`);
+    await s.lessonRow(weekly.mapped).click();
+    await stateLine(s.section, "No lesson plan homework has been added yet.");
     await s.lessons
       .getByRole("button", { name: "Lesson homework", exact: true })
       .click();
@@ -402,6 +455,7 @@ try {
     await assertIndexRows(s);
     await assertMatched(s);
     await capture(page, "imported", `${as}-matched`);
+    await assertDated(page, s, as);
     await assertBrowse(page, s);
     if (as === "student") await capture(page, "imported", "student-unmatched");
     await assertIndexKeyboard(page, s);
