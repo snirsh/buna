@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import {
   blocksFromFile,
@@ -139,12 +139,21 @@ try {
   console.error(
     `${error.message} Nothing was written. Rerun with --copy-mismatch=first or --copy-mismatch=last.`,
   );
-  process.exit(1);
+  process.exitCode = 1;
 }
 
-await mkdir(dirname(outputPath), { recursive: true });
-await writeFile(outputPath, `${JSON.stringify(result.content, null, 2)}\n`);
-console.log(formatHomeworkReport(result.report));
-console.log(
-  `Wrote ${result.content.plans.length} plans and ${result.content.items.length} items to ${outputPath}.`,
-);
+if (result) {
+  await mkdir(dirname(outputPath), { recursive: true });
+  const temporary = `${outputPath}.${process.pid}.tmp`;
+  try {
+    await writeFile(temporary, `${JSON.stringify(result.content, null, 2)}\n`);
+    await rename(temporary, outputPath);
+  } catch (error) {
+    await unlink(temporary).catch(() => undefined);
+    throw error;
+  }
+  console.log(formatHomeworkReport(result.report));
+  console.log(
+    `Wrote ${result.content.plans.length} plans and ${result.content.items.length} items to ${outputPath}.`,
+  );
+}

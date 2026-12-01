@@ -56,11 +56,39 @@ export const blocksFileSchema = z
  * non-empty line is a paragraph. Backslash escapes are removed, so an
  * exported `1\. ` reads as a typed `1. `.
  */
+function fenceOpen(line: string): { marker: string; length: number } | null {
+  const match = /^(?:(`{3,})([^`]*)|(~{3,})(.*))$/u.exec(line);
+  if (!match) return null;
+  return match[1]
+    ? { marker: "`", length: match[1].length }
+    : { marker: "~", length: match[3].length };
+}
+
+function fenceClose(
+  line: string,
+  fence: { marker: string; length: number },
+): boolean {
+  const marker = fence.marker.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+  return new RegExp(`^${marker}{${fence.length},}\\s*$`, "u").test(line);
+}
+
 export function markdownBlocks(markdown: string): Block[] {
   const blocks: Block[] = [];
   let table: string[][] | null = null;
+  let fence: { marker: string; length: number } | null = null;
   for (const raw of markdown.replace(/^\uFEFF/u, "").split(/\r?\n/u)) {
     const line = raw.trim();
+    if (fence) {
+      if (fenceClose(line, fence)) fence = null;
+      table = null;
+      continue;
+    }
+    const opened = fenceOpen(line);
+    if (opened) {
+      fence = opened;
+      table = null;
+      continue;
+    }
     if (line.startsWith("|")) {
       const cells = line
         .replace(/^\|/u, "")
@@ -260,7 +288,7 @@ export function classify(
     return {
       kind: "homework-heading",
       square,
-      typedHashes: text.startsWith("###"),
+      typedHashes: /^###(?!#)\s/u.test(text),
     };
   if (
     !listItem &&
@@ -592,16 +620,22 @@ export function parseLessonHomework(
   if (plans.some((plan) => plan.resolution === "refused"))
     throw new HomeworkCopyMismatchError(report);
 
+  const titles = options.titles ?? {};
+  const matchers = options.matchers ?? {};
   const content: HomeworkContent = { plans: [], items: [] };
   for (const [planKey, copy] of kept) {
     if (copy.items.length === 0) continue;
     content.plans.push({
       planKey,
       revision: options.revision ?? 1,
-      title:
-        options.titles?.[planKey] ??
-        (planKey === "syllabus" ? "Course syllabus" : `Lesson plan ${planKey}`),
-      matchers: options.matchers?.[planKey] ?? defaultMatchers(planKey),
+      title: Object.hasOwn(titles, planKey)
+        ? titles[planKey]
+        : planKey === "syllabus"
+          ? "Course syllabus"
+          : `Lesson plan ${planKey}`,
+      matchers: Object.hasOwn(matchers, planKey)
+        ? matchers[planKey]
+        : defaultMatchers(planKey),
       source: copy.kind,
     });
     const ids = homeworkItemIds(

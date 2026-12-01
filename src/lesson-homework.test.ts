@@ -44,6 +44,7 @@ test("lesson 1 does not match lesson 12 or lesson 1b", () => {
   assert.equal(matchesLesson(one, titled("Lesson 1")), true);
   assert.equal(matchesLesson(one, titled("Lesson 1: colours")), true);
   assert.equal(matchesLesson(contains("שיעור 1"), titled("שיעור 12")), false);
+  assert.equal(matchesLesson(one, titled("Lesson 1\u{10400}")), false);
 });
 
 test("a title regex matches with the i and u flags", () => {
@@ -149,6 +150,8 @@ test("an item is Hebrew when its first letter is Hebrew, otherwise Romanian", ()
   assert.equal(homeworkItemLang("■ 1. כתבו שאלה."), "he");
   assert.equal(homeworkItemLang("Scrie trei propoziții."), "ro");
   assert.equal(homeworkItemLang("pisică | חתול"), "ro");
+  assert.equal(homeworkItemLang("־Scrie două propoziții."), "ro");
+  assert.equal(homeworkItemLang("..."), "ro");
 });
 
 test("the import file refuses duplicates, unknown plans and ids from another plan", () => {

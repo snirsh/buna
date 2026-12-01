@@ -170,8 +170,8 @@ function containsWhole(haystack: string, needle: string): boolean {
     at !== -1;
     at = haystack.indexOf(needle, at + 1)
   ) {
-    const before = haystack[at - 1] ?? "";
-    const after = haystack[at + needle.length] ?? "";
+    const before = Array.from(haystack.slice(0, at)).at(-1) ?? "";
+    const after = Array.from(haystack.slice(at + needle.length))[0] ?? "";
     if (!word.test(before) && !word.test(after)) return true;
   }
   return false;
@@ -214,5 +214,6 @@ export function plansForLesson<T extends Pick<CatalogPlan, "matchers">>(
  * Hebrew; otherwise Romanian, the language the notebook teaches.
  */
 export function homeworkItemLang(body: string): "he" | "ro" {
-  return hebrewText.test(body) ? "he" : "ro";
+  const letter = /\p{L}/u.exec(body)?.[0];
+  return letter && hebrewText.test(letter) ? "he" : "ro";
 }

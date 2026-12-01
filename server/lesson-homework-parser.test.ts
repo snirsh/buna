@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -389,7 +389,81 @@ test("docx reads Word numbering through numbering.xml, deflated entries, entitie
   );
 });
 
+test("docx list kind follows a numbering instance override before the abstract format", () => {
+  const document = `<?xml version="1.0"?><w:document ${W}><w:body>
+    <w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="8"/></w:numPr></w:pPr><w:r><w:t>Desenează un fluture</w:t></w:r></w:p>
+    <w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="9"/></w:numPr></w:pPr><w:r><w:t>Scrie trei propoziții</w:t></w:r></w:p>
+    <w:sectPr/>
+  </w:body></w:document>`;
+  const numbering = `<w:numbering ${W}>
+    <w:abstractNum w:abstractNumId="3"><w:lvl w:ilvl="0"><w:numFmt w:val="decimal"/></w:lvl></w:abstractNum>
+    <w:num w:numId="8"><w:abstractNumId w:val="3"/><w:lvlOverride w:ilvl="0"><w:lvl w:ilvl="0"><w:numFmt w:val="bullet"/></w:lvl></w:lvlOverride></w:num>
+    <w:num w:numId="9"><w:abstractNumId w:val="3"/><w:lvlOverride w:ilvl="0"><w:start w:val="4"/></w:lvlOverride></w:num>
+  </w:numbering>`;
+  assert.deepEqual(
+    docxBlocks(
+      zip({ "word/document.xml": document, "word/numbering.xml": numbering }),
+    ),
+    [
+      p("Desenează un fluture", null, "bullet"),
+      p("Scrie trei propoziții", null, "decimal"),
+    ],
+  );
+});
+
 // --------------------------------------------------------- lesson plans
+
+test("a fenced markdown example is not homework", () => {
+  const blocks = markdownBlocks(
+    [
+      "שיעורי בית",
+      "1. Scrie despre pălăria albastră",
+      "```",
+      "### שיעורי בית",
+      "1. Scrie un exemplu",
+      "```",
+      "2. Citește textul despre grădină",
+      "~~~~",
+      "### שיעורי בית",
+      "1. Alt exemplu",
+      "~~~~",
+    ].join("\n"),
+  );
+  assert.deepEqual(
+    items([{ kind: "lesson-plan", name: "plan-08", planKey: "08", blocks }]),
+    [
+      ["08", "numbered", "Scrie despre pălăria albastră", null],
+      ["08", "numbered", "Citește textul despre grădină", null],
+    ],
+  );
+});
+
+test("a later #### heading is not the trailing ### block and is kept", () => {
+  const result = parseLessonHomework([
+    lessonPlan("03", [
+      p("שיעורי בית"),
+      p("1. Scrie prețurile pe o foaie"),
+      p("#### שיעורי בית"),
+      ...Array.from({ length: 9 }, (_, index) =>
+        p(`${index + 1}. Exercițiu inventat ${index + 1}`),
+      ),
+    ]),
+  ]);
+  assert.equal(result.content.items.length, 10);
+  assert.equal(
+    result.report.plans[0]?.copies[0]?.skippedTrailingBlocks.length ?? 0,
+    0,
+  );
+});
+
+test("a plan key named constructor keeps the default title when only another plan is overridden", () => {
+  const result = parseLessonHomework(
+    [lessonPlan("constructor", [p("שיעורי בית"), p("1. Scrie un exemplu")])],
+    { titles: { "07": "Lecția 7: familia" } },
+  );
+  assert.equal(result.content.plans[0]?.title, "Lesson plan constructor");
+  assert.deepEqual(result.content.plans[0]?.matchers.titleContains, []);
+});
 
 test("a lesson-3 style block keeps plain, numbered and bullet lines and table rows under the heading", () => {
   assert.deepEqual(
@@ -1193,9 +1267,11 @@ test("the CLI refuses disagreeing copies with exit 1 and writes nothing; --copy-
       ],
     }),
   );
+  const previous = join(directory, "homework.json");
+  writeFileSync(previous, '{"plans":[],"items":[]}\n');
   const refused = runCli(directory, "sources.json", "homework.json");
   assert.equal(refused.status, 1);
-  assert.equal(existsSync(join(directory, "homework.json")), false);
+  assert.equal(readFileSync(previous, "utf8"), '{"plans":[],"items":[]}\n');
   assert.match(refused.stdout, /plan 05: 2 copies, DISAGREE: refused/u);
   assert.match(refused.stderr, /--copy-mismatch=first/u);
 

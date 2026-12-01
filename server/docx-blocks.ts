@@ -74,13 +74,23 @@ function listKinds(
         );
     }
   const abstractIds = new Map<string, string>();
+  const overrides = new Map<string, string>();
   for (const num of elements(root, "w:num")) {
     const abstractId = value(num, "w:abstractNumId");
     const numId = num.attributes.get("w:numId");
     if (numId && abstractId) abstractIds.set(numId, abstractId);
+    for (const override of elements(num, "w:lvlOverride")) {
+      const level =
+        override.attributes.get("w:ilvl") ?? value(override, "w:ilvl");
+      const format =
+        value(override, "w:numFmt") ??
+        value(child(override, "w:lvl"), "w:numFmt");
+      if (numId && level && format) overrides.set(`${numId}/${level}`, format);
+    }
   }
   return (numId, level) =>
-    formats.get(`${abstractIds.get(numId)}/${level}`) === "bullet"
+    (overrides.get(`${numId}/${level}`) ??
+      formats.get(`${abstractIds.get(numId)}/${level}`)) === "bullet"
       ? "bullet"
       : "decimal";
 }
