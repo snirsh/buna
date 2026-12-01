@@ -183,6 +183,12 @@ GRANT SELECT, INSERT ON TABLE lesson_homework_keys TO buna_keeper_scripts;
 
 So a backup taken as the keeper role, including the one `--apply` takes, leaves Snir's answers out. It lists `lesson_homework_attempts` under `skippedTables` in the file and names it on stderr. Any other table the role cannot read stops the backup, and it writes no file. A backup taken with the app's `DATABASE_URL` holds the answers.
 
+`npm run import:backup` refuses a file with `skippedTables` before it connects, names those tables, and imports nothing. To restore it anyway, without the answers, pass the flag. The import then warns on stderr that those tables are empty:
+
+```sh
+npm run import:backup -- --allow-partial <backup.json>
+```
+
 All three imports connect with `BUNA_KEEPER_DATABASE_URL`, falling back to `DATABASE_URL`, or `DATABASE_PATH` locally.
 
 ## Verify

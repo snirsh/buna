@@ -10,6 +10,7 @@ import { promisify } from "node:util";
 import fixture from "./lesson-homework.fixture.json" with { type: "json" };
 import example from "../scripts/lesson-homework-keys.example.json" with { type: "json" };
 import { backupDatabase } from "./backup.ts";
+import { readSnapshot, restoreSnapshot } from "./restore.ts";
 import { createApplication, type Config } from "./index.ts";
 import { Store } from "./store.ts";
 import {
@@ -346,9 +347,8 @@ test("answers saved in the same millisecond keep the order they were saved in", 
         );
         assert.equal(write.status, "recorded");
         if (write.status === "recorded") seqs.push(write.attempt.seq);
-        const [latest] = await store.latestHomeworkAttempts(
-          "owner@example.com",
-        );
+        const [latest] =
+          await store.latestHomeworkAttempts("owner@example.com");
         assert.equal(latest?.answer, `Zuzu ${at}`);
         assert.equal(latest?.seq, seqs.at(-1));
       }
@@ -418,6 +418,103 @@ test("a backup by a role that cannot read the answers skips and names that table
         (error: { code?: string }) => error.code === "42501",
       );
       await store.db.exec("RESET ROLE");
+    });
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("a restore refuses a keeper backup unless --allow-partial, then warns that the answers are empty", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "buna-keeper-restore-"));
+  const backups = join(directory, "backups");
+  try {
+    const [partialPath, fullPath] = await withStore(
+      join(directory, "source"),
+      async (store) => {
+        await store.addLessonHomework(content);
+        await store.addLessonHomeworkKeys(keys);
+        const student = await store.claim(
+          await store.invite("owner@example.com", "student"),
+          "long-enough-password",
+          "Teacher",
+        );
+        await store.recordHomeworkAttempt(student, {
+          itemId: unkeyed,
+          answer: "Zuzu.",
+        });
+        const full = await backupDatabase(store, backups);
+        await store.db.exec(`
+          CREATE ROLE keeper;
+          GRANT SELECT ON ALL TABLES IN SCHEMA public TO keeper;
+          REVOKE SELECT ON lesson_homework_attempts FROM keeper;
+          SET ROLE keeper;
+        `);
+        t.mock.method(process.stderr, "write", () => true);
+        const partial = await backupDatabase(store, join(backups, "keeper"));
+        t.mock.restoreAll();
+        await store.db.exec("RESET ROLE");
+        return [partial, full] as const;
+      },
+    );
+    const restoreScript = fileURLToPath(
+      new URL("../scripts/import-backup.ts", import.meta.url),
+    );
+    const run = (args: string[]) =>
+      promisify(execFile)(process.execPath, [restoreScript, ...args], {
+        env: { ...process.env, DATABASE_URL: "" },
+      }).catch((failed: { stderr: string; code: number }) => failed);
+
+    const refused = (await run([partialPath])) as {
+      stderr: string;
+      code: number;
+    };
+    assert.equal(refused.code, 1);
+    assert.match(refused.stderr, /left out: lesson_homework_attempts\./u);
+    assert.match(refused.stderr, /--allow-partial/u);
+    const allowed = (await run(["--allow-partial", partialPath])) as {
+      stderr: string;
+      code: number;
+    };
+    assert.equal(allowed.code, 1);
+    assert.match(allowed.stderr, /requires an explicit remote DATABASE_URL/u);
+    assert.doesNotMatch(allowed.stderr, /left out/u);
+
+    const partial = await readFile(partialPath, "utf8");
+    const full = await readFile(fullPath, "utf8");
+    assert.throws(
+      () => readSnapshot(partial, false),
+      /left out: lesson_homework_attempts\./u,
+    );
+    const answers = (store: Store) =>
+      store.db.query("SELECT item_id FROM lesson_homework_attempts");
+    await withStore(join(directory, "partial-destination"), async (store) => {
+      const warnings: string[] = [];
+      t.mock.method(process.stderr, "write", (text: string) => {
+        warnings.push(text);
+        return true;
+      });
+      await restoreSnapshot(store, readSnapshot(partial, true));
+      t.mock.restoreAll();
+      assert.deepEqual(warnings, [
+        "Restored without: lesson_homework_attempts. Those tables are empty.\n",
+      ]);
+      assert.equal((await answers(store)).rows.length, 0);
+      assert.equal(
+        (await store.db.query("SELECT item_id FROM lesson_homework_keys")).rows
+          .length,
+        keys.length,
+      );
+    });
+    await withStore(join(directory, "full-destination"), async (store) => {
+      const warnings: string[] = [];
+      t.mock.method(process.stderr, "write", (text: string) => {
+        warnings.push(text);
+        return true;
+      });
+      await restoreSnapshot(store, readSnapshot(full, false));
+      t.mock.restoreAll();
+      assert.deepEqual(warnings, []);
+      assert.deepEqual((await answers(store)).rows, [{ item_id: unkeyed }]);
     });
   } finally {
     await rm(directory, { recursive: true, force: true });
