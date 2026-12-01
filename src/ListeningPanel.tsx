@@ -1,4 +1,5 @@
 import {
+  Fragment,
   useEffect,
   useMemo,
   useReducer,
@@ -19,6 +20,7 @@ import {
   playbackActionLabel,
   playbackControls,
   playbackStatus,
+  scriptLines,
   speechChunks,
   speechRate,
   stepActionsShown,
@@ -106,11 +108,17 @@ export function ListeningPanel({
       dispatch({ type: "fail", run });
       return;
     }
-    const text = chunks[chunk];
+    const current = chunks[chunk];
+    if (!current) {
+      dispatch({ type: "fail", run });
+      return;
+    }
+    const { text, pitch } = current;
     const utterance = new SpeechSynthesisUtterance(text);
     utterance.voice = voice.voice;
     utterance.lang = voice.voice.lang;
     utterance.rate = speechRate[speed];
+    utterance.pitch = pitch;
     utterance.onend = () => dispatch({ type: "spoke", run });
     utterance.onerror = () => dispatch({ type: "fail", run });
     speaking.current = utterance;
@@ -292,7 +300,18 @@ export function Transcript({
         aria-label={heading}
         tabIndex={0}
       >
-        {script}
+        {scriptLines(script).map(({ speaker, text }, index) => (
+          <Fragment key={index}>
+            {index > 0 && "\n"}
+            {speaker === null ? (
+              text
+            ) : (
+              <>
+                <strong>{speaker}</strong>: {text}
+              </>
+            )}
+          </Fragment>
+        ))}
       </div>
     </div>
   );

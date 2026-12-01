@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { speakerMarkerProblems } from "./listening.ts";
 import {
   checkPracticeAnswer,
   normalizeAnswer,
@@ -81,6 +82,13 @@ const idSchema = z
   .max(80);
 const labelSchema = z.string().trim().min(1).max(80);
 const instructionSchema = z.string().trim().min(1).max(400);
+/**
+ * A listening passage is the script read aloud. A line that opens with a
+ * speaker marker, as in `[Ana] Bună ziua!`, shows the name in transcripts and
+ * is read without it. The first three marked speakers each get their own
+ * pitch, and later ones reuse those in turn. Unmarked lines, such as
+ * `Atenție: Trenul pleacă.`, are read as written.
+ */
 const passageSchema = z.string().trim().min(1).max(5000).optional();
 const promptSchema = z.string().trim().min(1).max(1000);
 const letterSchema = z.string().regex(/^[A-H]$/u);
@@ -371,7 +379,11 @@ export function examContentProblems(
   }
   for (const [groupId, list] of groups) {
     const first = list[0];
-    if (!first || list.length < 2) continue;
+    if (!first) continue;
+    const script = first.skill === "listening" ? passageOf(first) : null;
+    for (const problem of script ? speakerMarkerProblems(script) : [])
+      problems.push({ id: first.id, problem });
+    if (list.length < 2) continue;
     const positions = new Set<number>();
     for (const item of list) {
       if (positions.has(item.position))

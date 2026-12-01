@@ -224,7 +224,7 @@
     "grammarPoint": null,
     "payload": {
       "instruction": "Încercuiți litera variantei corecte.",
-      "passage": "Testică: Bună ziua! Am inventat un ceai albastru pentru teste și vreau să-l vând la piața de test, dar nu știu cât costă un borcan, cine îl cumpără și dacă ploaia de mâine, care este tot inventată, o să strice totul.\nUrsuleț: Bună ziua, Testică! Un borcan costă trei lei de test.\nTestică: Atunci vând zece borcane.",
+      "passage": "[Testică] Bună ziua! Am inventat un ceai albastru pentru teste și vreau să-l vând la piața de test, dar nu știu cât costă un borcan, cine îl cumpără și dacă ploaia de mâine, care este tot inventată, o să strice totul.\n[Ursuleț] Bună ziua, Testică! Un borcan costă trei lei de test.\n[Testică] Atunci vând zece borcane.",
       "stem": "Ce vrea să vândă Testică?",
       "options": [
         { "letter": "A", "text": "ceai albastru" },
@@ -249,7 +249,7 @@
     "grammarPoint": null,
     "payload": {
       "instruction": "Alegeți varianta care răspunde la întrebare.",
-      "passage": "Testică: Bună ziua! Am inventat un ceai albastru pentru teste și vreau să-l vând la piața de test, dar nu știu cât costă un borcan, cine îl cumpără și dacă ploaia de mâine, care este tot inventată, o să strice totul.\nUrsuleț: Bună ziua, Testică! Un borcan costă trei lei de test.\nTestică: Atunci vând zece borcane.",
+      "passage": "[Testică] Bună ziua! Am inventat un ceai albastru pentru teste și vreau să-l vând la piața de test, dar nu știu cât costă un borcan, cine îl cumpără și dacă ploaia de mâine, care este tot inventată, o să strice totul.\n[Ursuleț] Bună ziua, Testică! Un borcan costă trei lei de test.\n[Testică] Atunci vând zece borcane.",
       "stem": "Cât costă un borcan?",
       "options": [
         { "letter": "A", "text": "doi lei de test" },
