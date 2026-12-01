@@ -909,6 +909,7 @@
   }
   .segmented button:hover {
     background: #e8edef;
+    color: var(--ink);
   }
   .segmented button.selected {
     color: var(--ink);
