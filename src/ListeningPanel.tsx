@@ -108,7 +108,12 @@ export function ListeningPanel({
       dispatch({ type: "fail", run });
       return;
     }
-    const { text, pitch } = chunks[chunk];
+    const current = chunks[chunk];
+    if (!current) {
+      dispatch({ type: "fail", run });
+      return;
+    }
+    const { text, pitch } = current;
     const utterance = new SpeechSynthesisUtterance(text);
     utterance.voice = voice.voice;
     utterance.lang = voice.voice.lang;

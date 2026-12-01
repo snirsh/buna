@@ -153,15 +153,15 @@ export function nextPlayback(
 ): Playback {
   const rules = listeningRules[mode];
   switch (event.type) {
-    case "play":
+    case "play": {
       if (state.status === "playing") return state;
       if (state.status !== "ready" && !rules.replay) return state;
-      return {
-        status: "playing",
-        run: state.status === "ready" ? 1 : state.run + 1,
-        chunk: 0,
-        total: event.total,
-      };
+      const run = state.status === "ready" ? 1 : state.run + 1;
+      // A script with nothing to say (only speaker markers) fails at once
+      // instead of playing a chunk that does not exist.
+      if (event.total < 1) return { status: "failed", run };
+      return { status: "playing", run, chunk: 0, total: event.total };
+    }
     case "spoke":
       if (state.status !== "playing" || state.run !== event.run) return state;
       return state.chunk + 1 < state.total

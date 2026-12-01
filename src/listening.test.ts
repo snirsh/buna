@@ -438,3 +438,12 @@ test("a Romanian voice on the device wins over a network one", () => {
     network,
   );
 });
+
+test("a script with only speaker markers fails at once instead of playing", () => {
+  assert.deepEqual(speechChunks("[Ana]\n[Radu]"), []);
+  for (const mode of ["study", "exam"] as const)
+    assert.deepEqual(
+      nextPlayback(mode, { status: "ready" }, { type: "play", total: 0 }),
+      { status: "failed", run: 1 },
+    );
+});
