@@ -27,7 +27,7 @@ test("a lesson title matches its plan ignoring case, spacing and Unicode form", 
     matchesLesson(seven, titled("  LESSON   7 – Zuzu's hat  ")),
     true,
   );
-  assert.equal(matchesLesson(seven, titled("Romanian studies: שיעור 7")), true);
+  assert.equal(matchesLesson(seven, titled("Weekly class: שיעור 7")), true);
   assert.equal(
     matchesLesson(contains("lecție"), titled("Lecție".normalize("NFD"))),
     true,
@@ -64,11 +64,11 @@ test("a lesson matches a plan that lists its date, whatever its title", () => {
     lessonDates: ["2026-12-02"],
   };
   assert.equal(
-    matchesLesson(dated, { title: "Romanian Lesson", date: "2026-12-02" }),
+    matchesLesson(dated, { title: "Weekly class", date: "2026-12-02" }),
     true,
   );
   assert.equal(
-    matchesLesson(dated, { title: "Romanian Lesson", date: "2026-12-03" }),
+    matchesLesson(dated, { title: "Weekly class", date: "2026-12-03" }),
     false,
   );
   assert.equal(matchesLesson(dated, titled("Lesson 7")), true);

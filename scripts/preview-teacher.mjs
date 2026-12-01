@@ -62,11 +62,10 @@ await app.store.addExamItems(
   examItemSchema.array().parse([examFixture, ...examContent].flat()),
 );
 // PREVIEW_LESSON_HOMEWORK imports a lesson-plan homework file (import format),
-// or `fixture` for the invented test plans, and adds a lesson that plan 07
-// matches. Calendar sync only imports "Romanian Lesson" events, so the
-// matching lesson is a local one.
+// `fixture` for the invented test plans, or `empty` for none, and adds two
+// local lessons with invented titles: one plan 07 matches, one no plan matches.
 const lessonHomework = process.env.PREVIEW_LESSON_HOMEWORK;
-if (lessonHomework)
+if (lessonHomework && lessonHomework !== "empty")
   await app.store.addLessonHomework(
     homeworkContentSchema.parse(
       JSON.parse(
@@ -233,6 +232,15 @@ await app.store.save(
             title: "Lesson 7 · fixture practice",
             date: day,
             start: 600,
+            duration: 60,
+            status: "booked",
+            notes: "",
+          },
+          {
+            id: "preview-unmatched-lesson",
+            title: "Fixture conversation hour",
+            date: day,
+            start: 480,
             duration: 60,
             status: "booked",
             notes: "",

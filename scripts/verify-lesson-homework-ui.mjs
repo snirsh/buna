@@ -8,10 +8,10 @@ import { axeGate } from "./axe-gate.mjs";
 import fixture from "../server/lesson-homework.fixture.json" with { type: "json" };
 
 // Lesson-plan homework on the Lessons screen, read-only, on two disposable
-// previews: one with no catalog, one with the invented fixture plans and a
-// lesson that plan 07 matches. Student and teacher open the matched and the
-// unmatched lesson, browse to the index, and open a plan by keyboard; the
-// catalog request also fails once, 401s once, and recovers. Needs a build
+// previews, one with no catalog and one with the invented fixture plans. Each
+// has a lesson that plan 07 matches and one that no plan matches. Student and
+// teacher open both lessons, browse to the index, and open a plan by keyboard;
+// the catalog request also fails once, 401s once, and recovers. Needs a build
 // (`npm run verify:lesson-homework` builds). Screenshots and one walkthrough
 // video go to LESSON_HOMEWORK_OUTPUT, by default the artifacts folder next to
 // the repository, never into it. It runs Playwright's Chromium, or the
@@ -45,14 +45,13 @@ const itemsOf = (planKey) =>
     .sort((a, b) => a.position - b.position);
 const matchedPlan = fixture.plans.find((plan) => plan.planKey === "07");
 const matchedLesson = "Lesson 7 · fixture practice";
-const calendarLesson = "Romanian Lesson";
+const unmatchedLesson = "Fixture conversation hour";
 /** The spec, not the app's helper: Hebrew when the first letter is Hebrew. */
 const langOf = (text) => (/^[^\p{L}]*[֐-׿]/u.test(text) ? "he" : "ro");
 
 async function boot(catalog) {
-  const { PREVIEW_LESSON_HOMEWORK: _unset, ...env } = process.env;
   const server = spawn(process.execPath, [preview], {
-    env: catalog ? { ...env, PREVIEW_LESSON_HOMEWORK: catalog } : env,
+    env: { ...process.env, PREVIEW_LESSON_HOMEWORK: catalog },
     stdio: ["ignore", "pipe", "inherit"],
   });
   await new Promise((resolve, reject) => {
@@ -236,7 +235,7 @@ async function assertItems(scope, planKey, labelLevel) {
 }
 
 async function assertBrowse(page, s) {
-  await s.lessonRow(calendarLesson).click();
+  await s.lessonRow(unmatchedLesson).click();
   await stateLine(s.section, "No lesson plan matches this lesson.");
   await s.section
     .getByRole("button", { name: "Browse lesson plans", exact: true })
@@ -366,7 +365,7 @@ async function walkthrough() {
 let server = null;
 try {
   // No catalog: the screen works and says so quietly.
-  server = await boot(null);
+  server = await boot("empty");
   for (const as of ["student", "teacher"]) {
     const { context, page, ...s } = await open(as);
     await stateLine(s.index, "No lesson plans list homework yet.");
@@ -376,7 +375,7 @@ try {
     );
     assert.equal(await s.index.getByRole("button").count(), 0);
     if (as === "student") await capture(page, "empty", "student-lessons");
-    await s.lessonRow(calendarLesson).click();
+    await s.lessonRow(unmatchedLesson).click();
     await stateLine(s.section, "No lesson plan homework has been added yet.");
     assert.equal(
       await s.section
