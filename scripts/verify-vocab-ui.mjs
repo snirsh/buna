@@ -6,11 +6,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
+import { addDays, rateWord, todayInIsrael } from "../src/model.ts";
+import { ratingReschedules } from "../src/practice.ts";
 import { axeGate } from "./axe-gate.mjs";
 
-// Plays Tap practice on a disposable preview with invented words: choice
-// cards answered right and wrong, a match card with a deliberate miss, the
-// round summary, a keyboard-only pass, and the teacher's refusal. Needs a
+// Plays Tap practice on a disposable preview with invented words: the empty
+// state, choice cards answered right and wrong, a match card with a deliberate
+// miss, Hebrew and English prompts, the round summary, rescheduling as Type
+// practice does it, a keyboard-only pass, and the teacher's refusal. Needs a
 // build (`npm run verify:vocab` builds). Screenshots, the recording and
 // results.json go to VOCAB_OUTPUT, outside the repository by default.
 const origin = "http://localhost:3188";
@@ -32,28 +35,39 @@ const axe = axeGate();
 const blocked = [];
 const results = [];
 
-// Invented words only. Two sections, one verb with its infinitive marker, and
-// a definite-form pair (zalvă / zalva) that must never reach a card.
+// Invented words only. Two sections, one verb with its infinitive marker, six
+// English-only words (meaning and english both English, as the app saves
+// them), and a definite-form pair (zalvă / zalva) that must never reach a
+// card. Half the clean words are due and half come up in five days, so the
+// round rates both kinds.
+const today = todayInIsrael();
 const seed = [
-  ["brendu", "פלורט", "plorth", "Kelvo"],
-  ["mișcot", "גמזוז", "gamzoo", "Kelvo"],
-  ["trunel", "סרפלן", "sarfel", "Kelvo"],
-  ["pávoc", "דמבלוש", "dumblesh", "Kelvo"],
-  ["ghizdu", "קרנפוט", "karnpot", "Kelvo"],
-  ["olbăr", "זמלטון", "zimelton", "Kelvo"],
-  ["fescu", "בלגרוד", "belgrod", "Kelvo"],
-  ["a toflí", "לזמרפט", "to zimper", "Kelvo"],
-  ["zalvă", "טרבולה", "trabola", "Kelvo"],
-  ["zalva", "הטרבולה", "the trabola", "Kelvo"],
-  ["crișnel", "שפרדון", "shpardon", "Morsel"],
-  ["lumbeț", "חנגול", "hangol", "Morsel"],
-  ["dravo", "פטריסק", "patrisk", "Morsel"],
-  ["sânco", "גלנדור", "glandor", "Morsel"],
-  ["vreșpu", "מרקוזה", "markoza", "Morsel"],
-  ["tulbig", "צפרגון", "tsafragon", "Morsel"],
+  ["brendu", "פלורט", "plorth", "Kelvo", 0],
+  ["mișcot", "גמזוז", "gamzoo", "Kelvo", 5],
+  ["trunel", "wimble", "wimble", "Kelvo", 0],
+  ["pávoc", "דמבלוש", "dumblesh", "Kelvo", 5],
+  ["ghizdu", "to frindle", "to frindle", "Kelvo", 5],
+  ["olbăr", "זמלטון", "zimelton", "Kelvo", -2],
+  ["fescu", "quorble", "quorble", "Kelvo", 0],
+  ["a toflí", "לזמרפט", "to zimper", "Kelvo", 5],
+  ["zalvă", "טרבולה", "trabola", "Kelvo", 0],
+  ["zalva", "הטרבולה", "the trabola", "Kelvo", 0],
+  ["crișnel", "glimmet", "glimmet", "Morsel", 5],
+  ["lumbeț", "חנגול", "hangol", "Morsel", 0],
+  ["dravo", "snarvel", "snarvel", "Morsel", 5],
+  ["sânco", "גלנדור", "glandor", "Morsel", -1],
+  ["vreșpu", "plenth", "plenth", "Morsel", 0],
+  ["tulbig", "צפרגון", "tsafragon", "Morsel", 5],
 ];
-const roOf = new Map(seed.map(([ro, he]) => [he, ro]));
+const hebrewLetter = /[\u05d0-\u05ea]/u;
+/** The prompt a word shows: its Hebrew meaning, or its English one. */
+const promptOf = (meaning, english) =>
+  hebrewLetter.test(meaning) ? meaning : english;
+const roOf = new Map(
+  seed.map(([ro, meaning, english]) => [promptOf(meaning, english), ro]),
+);
 const neverShown = ["zalvă", "zalva"];
+const eligibleSeed = seed.length - neverShown.length;
 
 async function boot() {
   const server = spawn(process.execPath, [preview], {
@@ -163,8 +177,32 @@ const cardKind = async (page) => {
   const meta = await page.locator(".drill-card > .drill-meta").textContent();
   return meta.startsWith("Pick the Romanian") ? "choice" : "match";
 };
-const words = async (context) =>
-  (await (await context.request.get(origin + "/api/state")).json()).state.words;
+const shared = async (context) =>
+  (await context.request.get(origin + "/api/state")).json();
+async function saveWords(context, list) {
+  const current = await shared(context);
+  const saved = await context.request.put(origin + "/api/state", {
+    headers: { origin },
+    data: { revision: current.revision, state: { ...current.state, words: list } },
+  });
+  assert.equal(saved.status(), 200, "the invented words are saved");
+}
+const seeded = seed.map(([romanian, meaning, english, section, days]) => ({
+  id: randomUUID(),
+  romanian,
+  meaning,
+  english,
+  example: "",
+  connection: "",
+  source: "self",
+  reviewedByTeacher: false,
+  stage: days > 0 ? "learning" : "new",
+  due: addDays(today, days),
+  successes: days > 0 ? 1 : 0,
+  section,
+  alsoAccepted: { he: [], en: [] },
+}));
+const idOf = new Map(seeded.map(({ id, romanian }) => [romanian, id]));
 
 async function assertNoDuplicates(page) {
   const text = await card(page).innerText();
@@ -175,17 +213,26 @@ async function assertNoDuplicates(page) {
     );
 }
 
-async function answerChoice(page, right) {
-  const hebrew = (await page.locator(".drill-card .drill-prompt").textContent()).trim();
+async function answerChoice(page, decide) {
+  const prompt = page.locator(".drill-card .drill-prompt");
+  const hebrew = (await prompt.textContent()).trim();
   const answer = roOf.get(hebrew);
   assert.ok(answer, `a seeded word means ${hebrew}`);
+  const lang = await prompt.getAttribute("lang");
+  const dir = await prompt.getAttribute("dir");
+  assert.deepEqual(
+    { lang, dir },
+    hebrewLetter.test(hebrew) ? { lang: "he", dir: "auto" } : { lang: "en", dir: null },
+    `${hebrew} is marked as its own language`,
+  );
+  const right = decide(answer);
   const options = page.locator(".drill-choices .drill-choice");
   const texts = (await options.locator('span[lang="ro"]').allTextContents()).map((t) => t.trim());
   assert.equal(new Set(texts).size, 4, "four different options");
   assert.ok(texts.includes(answer), `${answer} is an option`);
   const pick = right ? answer : texts.find((text) => text !== answer);
   await options.filter({ has: page.locator(`span[lang="ro"]`, { hasText: new RegExp(`^${pick}$`, "u") }) }).click();
-  return { hebrew, answer, pick };
+  return { hebrew, lang, answer, pick, right };
 }
 
 async function check(page) {
@@ -195,7 +242,7 @@ async function check(page) {
 }
 
 async function tap(page, side, text) {
-  const column = page.getByRole("group", { name: side === "he" ? "Hebrew" : "Romanian" });
+  const column = page.getByRole("group", { name: side === "he" ? "Meaning" : "Romanian" });
   await column.locator(".drill-choice", { hasText: new RegExp(`^${text}`, "u") }).click();
 }
 
@@ -203,11 +250,17 @@ const servers = [];
 try {
   servers.push(await boot());
 
-  // 1. The preview's own words have English meanings: the empty state.
+  // 1. Three usable words, one of them English-only: the empty state.
   const { context: seedContext, page: seedPage } = await open();
+  await saveWords(seedContext, seeded.slice(0, 3));
   await seedPage.goto(origin + "/#/vocab");
+  await seedPage.reload();
   await seedPage.getByRole("heading", { name: "Not enough words yet" }).waitFor();
   const emptyCopy = (await seedPage.locator(".empty p").textContent()).trim();
+  assert.equal(
+    emptyCopy.replace(/\s+/gu, " "),
+    "Tap practice needs at least four words with a Hebrew or English meaning and a one-word Romanian spelling. 3 of your words qualify.",
+  );
   results.push({ step: "empty", copy: emptyCopy });
   await capture(seedPage, "vocab-empty");
 
@@ -260,30 +313,9 @@ try {
   await seedPage.goto(origin + "/#/vocab");
   await seedPage.getByRole("heading", { name: "Not enough words yet" }).waitFor();
 
-  // 2. Replace the word list with invented words through the student session.
-  const shared = await (await seedContext.request.get(origin + "/api/state")).json();
-  const due = shared.state.words[0].due;
-  const seeded = seed.map(([romanian, meaning, english, section]) => ({
-    id: randomUUID(),
-    romanian,
-    meaning,
-    english,
-    example: "",
-    connection: "",
-    source: "self",
-    reviewedByTeacher: false,
-    stage: "new",
-    due,
-    successes: 0,
-    section,
-    alsoAccepted: { he: [], en: [] },
-  }));
-  const saved = await seedContext.request.put(origin + "/api/state", {
-    headers: { origin },
-    data: { revision: shared.revision, state: { ...shared.state, words: seeded } },
-  });
-  assert.equal(saved.status(), 200, "the invented words are saved");
-  const before = await words(seedContext);
+  // 2. Replace the word list with every invented word through the student session.
+  await saveWords(seedContext, seeded);
+  const before = await shared(seedContext);
   await seedContext.close();
 
   // 3. A recorded round: choices right and wrong, matches with a miss.
@@ -302,12 +334,25 @@ try {
     let matches = 0;
     let expectedFirstTry = 0;
     let expectedWords = 0;
+    /** Rating per word id, as the student earned it. */
+    const ratings = new Map();
+    const langs = new Set();
+    const early = (ro) => seeded.find(({ romanian }) => romanian === ro).due > today;
+    let slipped = false;
     for (let kind = await cardKind(page); kind !== "summary"; kind = await cardKind(page)) {
       await assertNoDuplicates(page);
       if (kind === "choice") {
         choices++;
-        const right = choices !== 2;
-        const picked = await answerChoice(page, right);
+        // Miss the first word that isn't due yet, so a slip on an early word
+        // is checked to bring it back; the last choice is missed otherwise.
+        const picked = await answerChoice(page, (answer) => {
+          const miss = !slipped && (early(answer) || choices === 6);
+          slipped ||= miss;
+          return !miss;
+        });
+        const { right } = picked;
+        langs.add(`choice:${picked.lang}`);
+        ratings.set(idOf.get(picked.answer), right ? "easy" : "forgot");
         if (choices === 1) await capture(page, "vocab-choice");
         const heading = await check(page);
         assert.equal(heading, right ? "Correct" : "Not quite");
@@ -331,9 +376,20 @@ try {
         if (right) expectedFirstTry++;
       } else {
         matches++;
-        const hebrew = (
-          await page.getByRole("group", { name: "Hebrew" }).locator(".drill-choice").allTextContents()
-        ).map((text) => text.trim());
+        const meanings = page.getByRole("group", { name: "Meaning" });
+        const hebrew = (await meanings.locator(".drill-choice").allTextContents()).map(
+          (text) => text.trim(),
+        );
+        for (const tile of await meanings.locator(".drill-choice > span[lang]").all()) {
+          const text = (await tile.textContent()).trim();
+          const lang = await tile.getAttribute("lang");
+          assert.deepEqual(
+            { lang, dir: await tile.getAttribute("dir") },
+            hebrewLetter.test(text) ? { lang: "he", dir: "auto" } : { lang: "en", dir: null },
+            `the ${text} tile is marked as its own language`,
+          );
+          langs.add(`match:${lang}`);
+        }
         const romanian = (
           await page.getByRole("group", { name: "Romanian" }).locator(".drill-choice").allTextContents()
         ).map((text) => text.trim());
@@ -341,28 +397,31 @@ try {
         assert.deepEqual(
           [...romanian].sort(),
           hebrew.map((he) => roOf.get(he)).sort(),
-          "the Romanian tiles are the Hebrew tiles' words",
+          "the Romanian tiles are the meaning tiles' words",
         );
         const status = page.locator(".vocab-match-status");
         const miss = matches === 1;
+        // The miss goes on a word that isn't due yet when the card has one.
+        const first = Math.max(0, hebrew.findIndex((he) => early(roOf.get(he))));
+        const order = [hebrew[first], ...hebrew.filter((_, place) => place !== first)];
         if (miss) {
-          const wrong = romanian.find((ro) => ro !== roOf.get(hebrew[0]));
-          await tap(page, "he", hebrew[0]);
+          const wrong = romanian.find((ro) => ro !== roOf.get(order[0]));
+          await tap(page, "he", order[0]);
           await tap(page, "ro", wrong);
           assert.equal(
             (await status.textContent()).trim(),
-            `‘${hebrew[0]}’ and ‘${wrong}’ are not a pair. Try again.`,
+            `‘${order[0]}’ and ‘${wrong}’ are not a pair. Try again.`,
           );
           assert.equal(await page.locator(".drill-choice.selected").count(), 0, "a miss clears the pick");
         }
-        await tap(page, "ro", roOf.get(hebrew[1]));
-        await tap(page, "he", hebrew[1]);
+        await tap(page, "ro", roOf.get(order[1]));
+        await tap(page, "he", order[1]);
         assert.equal((await status.textContent()).trim(), "Pair found.");
         const matchedTile = page.locator(".drill-choice.matched").first();
         assert.equal(await matchedTile.getAttribute("aria-disabled"), "true");
         assert.equal(await matchedTile.evaluate((tile) => tile.disabled), false, "a matched tile stays focusable");
         if (miss) await capture(page, "vocab-match-progress");
-        for (const he of [hebrew[0], hebrew[2], hebrew[3]]) {
+        for (const he of [order[0], order[2], order[3]]) {
           await tap(page, "he", he);
           await tap(page, "ro", roOf.get(he));
         }
@@ -375,6 +434,9 @@ try {
         );
         assert.equal(await page.locator(".vocab-pairs li").count(), 4);
         if (miss) await capture(page, "vocab-match-done");
+        order.forEach((he, place) =>
+          ratings.set(idOf.get(roOf.get(he)), miss && place === 0 ? "difficult" : "easy"),
+        );
         results.push({ step: "match", hebrew, miss, heading });
         expectedWords += 4;
         expectedFirstTry += miss ? 3 : 4;
@@ -404,13 +466,68 @@ try {
       expectedFirstTry,
       "correct is true only for first-try words",
     );
-    const after = await words(context);
-    assert.deepEqual(
-      after.map(({ id, due, stage, successes }) => ({ id, due, stage, successes })),
-      before.map(({ id, due, stage, successes }) => ({ id, due, stage, successes })),
-      "tap practice reschedules no word",
-    );
     results.push({ step: "events", recorded: events.length });
+
+    // English-only words were prompts, marked lang="en", beside Hebrew ones.
+    assert.ok(langs.has("choice:en") || langs.has("match:en"), "an English prompt is shown");
+    assert.ok(langs.has("choice:he") || langs.has("match:he"), "a Hebrew prompt is shown");
+    results.push({ step: "languages", seen: [...langs].sort() });
+
+    // Every graded word moved exactly as Type practice would move it.
+    assert.equal(ratings.size, eligibleSeed, "every clean word was graded once");
+    const schedule = ({ id, due, stage, successes }) => ({ id, due, stage, successes });
+    const moved = before.state.words.filter((word) =>
+      ratings.has(word.id) && ratingReschedules(word, ratings.get(word.id), today),
+    );
+    const expected = before.state.words.map((word) =>
+      schedule(moved.includes(word) ? rateWord(word, ratings.get(word.id), today) : word),
+    );
+    let after = await shared(context);
+    for (let tries = 0; JSON.stringify(after.state.words.map(schedule)) !== JSON.stringify(expected); tries++) {
+      if (tries >= 50) break;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      after = await shared(context);
+    }
+    assert.deepEqual(after.state.words.map(schedule), expected, "words reschedule as rateWord says");
+    assert.equal(
+      after.state.reviewCount - before.state.reviewCount,
+      moved.length,
+      "each rescheduled word counts one review",
+    );
+    const cases = { easyDue: [], easyEarly: [], slip: [] };
+    for (const word of before.state.words) {
+      const rating = ratings.get(word.id);
+      if (!rating) continue;
+      const now = after.state.words.find(({ id }) => id === word.id);
+      const row = { romanian: word.romanian, rating, before: schedule(word), after: schedule(now) };
+      if (rating !== "easy") {
+        assert.ok(now.due <= addDays(today, 1), `${word.romanian} comes back by tomorrow`);
+        assert.equal(now.successes, 0, `${word.romanian} restarts its run`);
+        cases.slip.push(row);
+      } else if (word.due <= today) {
+        assert.ok(now.due > today, `${word.romanian} moves out`);
+        assert.equal(now.successes, word.successes + 1);
+        assert.equal(now.stage, "learning");
+        cases.easyDue.push(row);
+      } else {
+        assert.deepEqual(schedule(now), schedule(word), `${word.romanian} keeps its date`);
+        cases.easyEarly.push(row);
+      }
+    }
+    for (const [name, rows] of Object.entries(cases))
+      assert.ok(rows.length > 0, `the round covers ${name}`);
+    assert.ok(
+      cases.slip.some(({ before: { due } }) => due > today),
+      "a slip on a word not yet due still brings it back",
+    );
+    results.push({
+      step: "reschedule",
+      moved: moved.length,
+      easyDue: cases.easyDue.length,
+      easyEarly: cases.easyEarly.length,
+      slip: cases.slip.length,
+      rows: Object.values(cases).flat(),
+    });
 
     const video = page.video();
     await context.close();
@@ -478,7 +595,7 @@ try {
   await writeFile(join(output, "results.json"), JSON.stringify({ origin, results }, null, 2));
   console.table(results.map(({ step, ...rest }) => ({ step, detail: JSON.stringify(rest) })));
   console.log(
-    `Verified Tap practice: empty state, a round of ${results.find((r) => r.step === "summary").choices} choice and ${results.find((r) => r.step === "summary").matches} match cards with one wrong choice and one match miss, study events recorded with no rescheduling, a keyboard-only check, and the teacher refused. axe at 1280 and 390 with no serious or critical violations; 44px targets at 390. Output: ${output}`,
+    `Verified Tap practice: empty state, a round of ${results.find((r) => r.step === "summary").choices} choice and ${results.find((r) => r.step === "summary").matches} match cards with one wrong choice and one match miss, Hebrew and English prompts with their lang, study events recorded, words rescheduled as rateWord and ratingReschedules say, a keyboard-only check, and the teacher refused. axe at 1280 and 390 with no serious or critical violations; 44px targets at 390. Output: ${output}`,
   );
 } finally {
   axe.print();

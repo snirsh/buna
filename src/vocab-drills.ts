@@ -1,17 +1,22 @@
 import { z } from "zod";
-import type { Rating } from "./model.ts";
+import type { Rating, Word } from "./model.ts";
+import { ratingReschedules } from "./practice.ts";
 
 const tileSchema = z.object({ id: z.string().min(1), text: z.string().min(1) });
+/** A prompt is the word's Hebrew meaning, or its English one when it has no Hebrew. */
+const meaningLangSchema = z.enum(["he", "en"]);
+const meaningTileSchema = tileSchema.extend({ lang: meaningLangSchema });
 export const vocabCardSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("choice"),
     wordId: z.string().min(1),
     hebrew: z.string().min(1),
+    lang: meaningLangSchema,
     options: z.array(tileSchema).length(4),
   }),
   z.object({
     kind: z.literal("match"),
-    hebrew: z.array(tileSchema).length(4),
+    hebrew: z.array(meaningTileSchema).length(4),
     romanian: z.array(tileSchema).length(4),
   }),
 ]);
@@ -20,6 +25,8 @@ export const vocabRoundSchema = z.object({
   cards: z.array(vocabCardSchema),
 });
 export type VocabTile = z.infer<typeof tileSchema>;
+export type MeaningLang = z.infer<typeof meaningLangSchema>;
+export type MeaningTile = z.infer<typeof meaningTileSchema>;
 export type VocabCard = z.infer<typeof vocabCardSchema>;
 export type ChoiceCard = Extract<VocabCard, { kind: "choice" }>;
 export type MatchCard = Extract<VocabCard, { kind: "match" }>;
@@ -99,4 +106,20 @@ const worstFirst: readonly Rating[] = ["forgot", "difficult", "easy"];
 
 export function worstRating(ratings: readonly Rating[]): Rating {
   return worstFirst.find((rating) => ratings.includes(rating)) ?? "easy";
+}
+
+/**
+ * The marks that move a review date, by Type practice's rule: an easy word
+ * that isn't due yet keeps its date, and a slip always brings a word back.
+ */
+export function reschedulable(
+  marks: readonly Graded[],
+  words: readonly Word[],
+  today: string,
+): Graded[] {
+  const byId = new Map<string, Word>(words.map((word) => [word.id, word]));
+  return marks.filter(({ wordId, rating }) => {
+    const word = byId.get(wordId);
+    return word !== undefined && ratingReschedules(word, rating, today);
+  });
 }
