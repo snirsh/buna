@@ -4692,3 +4692,188 @@ kbd {
     gap: 2px;
   }
 }
+
+/* Read-only homework from the teacher's lesson plan: a block in an opened
+   lesson and an index under the lesson list. Lists keep the page's direction
+   so numbers and bullets stay on one side; each text block takes its own and
+   stays anchored at the start edge, as section names do. */
+.lesson-plan-homework {
+  margin-top: 24px;
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
+}
+.lesson-plan-homework > h4 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+.lesson-plan-source {
+  margin: 2px 0 12px;
+}
+.lesson-plan + .lesson-plan {
+  margin-top: 24px;
+}
+.lesson-plan-title {
+  overflow-wrap: anywhere;
+}
+.lesson-plan-state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 16px;
+  min-height: 44px;
+}
+.lesson-plan-action {
+  min-height: 44px;
+}
+.lesson-plan-items {
+  max-width: 65ch;
+  font-size: 15px;
+  line-height: 1.5;
+}
+.lesson-plan-group + .lesson-plan-group {
+  margin-top: 20px;
+}
+.lesson-plan-group > * {
+  margin: 0;
+}
+.lesson-plan-group > * + * {
+  margin-top: 8px;
+}
+.lesson-plan-group > :is(h4, h5) {
+  width: fit-content;
+  max-width: 100%;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: 0;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.lesson-plan-list,
+.lesson-plan-rows {
+  padding: 0;
+  list-style: none;
+}
+.lesson-plan-list {
+  display: grid;
+  gap: 8px;
+}
+.lesson-plan-list > li {
+  display: grid;
+  grid-template-columns: 2.5ch minmax(0, 1fr);
+  column-gap: 6px;
+}
+.lesson-plan-marker {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.lesson-plan-bullet {
+  display: flex;
+  align-items: center;
+  height: 1.5em;
+}
+.lesson-plan-bullet::before {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.lesson-plan-text,
+.lesson-plan-plain > p {
+  justify-self: start;
+  max-width: 100%;
+  margin: 0;
+  text-align: start;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.lesson-plan-plain {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+}
+.lesson-plan-rows {
+  border-top: 1px solid var(--line);
+}
+.lesson-plan-rows > li {
+  display: grid;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+.lesson-plans {
+  margin-top: 44px;
+  padding-top: 26px;
+  border-top: 1px solid var(--line);
+}
+.lesson-plans > h2 {
+  scroll-margin-top: 24px;
+}
+.lesson-plans > h2:focus {
+  outline: none;
+}
+.lesson-plan-entry > h3 {
+  font-size: 15px;
+  font-weight: 400;
+  line-height: 1.5;
+  letter-spacing: normal;
+}
+.lesson-plan-toggle {
+  width: 100%;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 17px;
+  padding: 22px 25px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  text-align: left;
+}
+.lesson-plan-toggle-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
+}
+.lesson-plan-toggle .lesson-plan-title {
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.025em;
+}
+.lesson-plan-toggle .lesson-plan-title:lang(he) {
+  letter-spacing: 0;
+}
+.lesson-plan-meta {
+  font-size: 11px;
+  color: var(--muted);
+}
+.assignment-open .lesson-plan-toggle > svg {
+  transform: rotate(180deg);
+}
+/* Booking actions after the read-only block are their own group, not its. */
+.lesson-plan-homework + .lesson-booking-actions {
+  margin-top: 24px;
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
+}
+.lesson-details .lesson-detail-actions .text-link {
+  min-height: 44px;
+}
+@media (max-width: 540px) {
+  .lesson-plan-toggle {
+    padding: 18px;
+    gap: 12px;
+  }
+  .lesson-plan-toggle .lesson-plan-title {
+    font-size: 16px;
+  }
+  .lesson-plan-meta {
+    font-size: 10px;
+  }
+}
