@@ -200,7 +200,8 @@ export class Store {
     `);
         await db.exec(`
       CREATE TABLE IF NOT EXISTS lesson_homework_keys(item_id TEXT PRIMARY KEY,answers TEXT NOT NULL,source TEXT NOT NULL);
-      CREATE TABLE IF NOT EXISTS lesson_homework_attempts(id TEXT PRIMARY KEY,user_email TEXT NOT NULL REFERENCES users(email),item_id TEXT NOT NULL,answer TEXT NOT NULL,result TEXT NOT NULL CHECK(result IN ('correct','incorrect','unchecked')),ts BIGINT NOT NULL);
+      CREATE TABLE IF NOT EXISTS lesson_homework_attempts(id TEXT PRIMARY KEY,user_email TEXT NOT NULL REFERENCES users(email),item_id TEXT NOT NULL,answer TEXT NOT NULL,result TEXT NOT NULL CHECK(result IN ('correct','incorrect','unchecked')),ts BIGINT NOT NULL,seq BIGSERIAL);
+      ALTER TABLE lesson_homework_attempts ADD COLUMN IF NOT EXISTS seq BIGSERIAL;
       CREATE INDEX IF NOT EXISTS lesson_homework_attempts_user_item ON lesson_homework_attempts(user_email,item_id,ts);
     `);
         await db
@@ -895,26 +896,35 @@ export class Store {
     if (!row) throw new ApiError(404, "Unknown homework item.");
     const accepted =
       row.answers === null ? null : storedAnswersSchema.parse(row.answers);
-    const fields = { itemId: input.itemId, answer: input.answer, ts: now };
-    const attempt: HomeworkAttempt = accepted
+    const check = accepted
       ? {
-          ...fields,
-          result: checkAnswer(input.answer, accepted) ? "correct" : "incorrect",
+          result: checkAnswer(input.answer, accepted)
+            ? ("correct" as const)
+            : ("incorrect" as const),
           accepted,
         }
-      : { ...fields, result: "unchecked" };
-    await this.db
-      .prepare(
-        "INSERT INTO lesson_homework_attempts(id,user_email,item_id,answer,result,ts) VALUES(?,?,?,?,?,?)",
-      )
-      .run(
-        randomUUID(),
-        actor.email,
-        attempt.itemId,
-        attempt.answer,
-        attempt.result,
-        now,
-      );
+      : { result: "unchecked" as const };
+    const { seq } = z.object({ seq: z.coerce.number() }).parse(
+      await this.db
+        .prepare(
+          "INSERT INTO lesson_homework_attempts(id,user_email,item_id,answer,result,ts) VALUES(?,?,?,?,?,?) RETURNING seq",
+        )
+        .get(
+          randomUUID(),
+          actor.email,
+          input.itemId,
+          input.answer,
+          check.result,
+          now,
+        ),
+    );
+    const attempt: HomeworkAttempt = {
+      itemId: input.itemId,
+      answer: input.answer,
+      ts: now,
+      seq,
+      ...check,
+    };
     return { status: "recorded", attempt };
   }
   /**
@@ -929,16 +939,17 @@ export class Store {
           answer: z.string(),
           result: z.enum(homeworkResults),
           ts: z.coerce.number(),
+          seq: z.coerce.number(),
           answers: z.string().nullable(),
         }),
       )
       .parse(
         await this.db
           .prepare(
-            `SELECT DISTINCT ON (a.item_id) a.item_id,a.answer,a.result,a.ts,k.answers
+            `SELECT DISTINCT ON (a.item_id) a.item_id,a.answer,a.result,a.ts,a.seq,k.answers
             FROM lesson_homework_attempts a LEFT JOIN lesson_homework_keys k ON k.item_id=a.item_id
             WHERE a.user_email=?
-            ORDER BY a.item_id,a.ts DESC,a.id DESC`,
+            ORDER BY a.item_id,a.ts DESC,a.seq DESC`,
           )
           .all(email),
       );
@@ -947,6 +958,7 @@ export class Store {
         itemId: row.item_id,
         answer: row.answer,
         ts: row.ts,
+        seq: row.seq,
         result: row.result,
         ...(row.result === "unchecked"
           ? {}

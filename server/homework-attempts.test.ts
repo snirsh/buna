@@ -304,8 +304,9 @@ test("a backup holds keys and answers, and records them empty when the tables ar
         row.item_id,
         row.answer,
         row.result,
+        Number(row.seq),
       ]),
-      [[unkeyed, "Zuzu.", "unchecked"]],
+      [[unkeyed, "Zuzu.", "unchecked", 1]],
     );
 
     const bare = await withStore(join(directory, "bare"), async (store) => {
@@ -320,6 +321,42 @@ test("a backup holds keys and answers, and records them empty when the tables ar
     assert.deepEqual(empty.tables.lesson_homework_keys, []);
     assert.deepEqual(empty.tables.lesson_homework_attempts, []);
     assert.equal(empty.tables.workspace?.length, 1);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("answers saved in the same millisecond keep the order they were saved in", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "buna-attempt-order-"));
+  try {
+    await withStore(join(directory, "database"), async (store) => {
+      await store.addLessonHomework(content);
+      await store.addLessonHomeworkKeys(keys);
+      const student = await store.claim(
+        await store.invite("owner@example.com", "student"),
+        "long-enough-password",
+        "Teacher",
+      );
+      const seqs: number[] = [];
+      for (let at = 0; at < 10; at += 1) {
+        const write = await store.recordHomeworkAttempt(
+          student,
+          { itemId: keyed, answer: `Zuzu ${at}` },
+          1_000,
+        );
+        assert.equal(write.status, "recorded");
+        if (write.status === "recorded") seqs.push(write.attempt.seq);
+        const [latest] = await store.latestHomeworkAttempts(
+          "owner@example.com",
+        );
+        assert.equal(latest?.answer, `Zuzu ${at}`);
+        assert.equal(latest?.seq, seqs.at(-1));
+      }
+      assert.deepEqual(
+        seqs,
+        [...seqs].sort((a, b) => a - b),
+      );
+    });
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

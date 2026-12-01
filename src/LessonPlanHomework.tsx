@@ -18,6 +18,7 @@ import {
   homeworkItemLang,
   normalizeAnswer,
   plansForLesson,
+  savedAfter,
   type CatalogItem,
   type CatalogPlan,
   type HomeworkAttempt,
@@ -62,7 +63,7 @@ function withNewer(
 ): Answers {
   const next = new Map(answers);
   for (const attempt of attempts)
-    if ((next.get(attempt.itemId)?.ts ?? -Infinity) < attempt.ts)
+    if (savedAfter(attempt, next.get(attempt.itemId)))
       next.set(attempt.itemId, attempt);
   return next;
 }

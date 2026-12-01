@@ -286,6 +286,7 @@ const attemptFields = {
   itemId: homeworkItemIdSchema,
   answer: z.string(),
   ts: z.number(),
+  seq: z.number().int(),
 };
 /**
  * One saved answer. A checked answer carries the book answers it was checked
@@ -300,6 +301,21 @@ export const homeworkAttemptSchema = z.discriminatedUnion("result", [
   z.object({ ...attemptFields, result: z.literal("unchecked") }),
 ]);
 export type HomeworkAttempt = z.infer<typeof homeworkAttemptSchema>;
+
+/**
+ * True when `attempt` was saved after `other`: a later `ts`, or the same
+ * millisecond and a later server `seq`, the order the server shows.
+ */
+export function savedAfter(
+  attempt: HomeworkAttempt,
+  other: HomeworkAttempt | undefined,
+): boolean {
+  return (
+    !other ||
+    attempt.ts > other.ts ||
+    (attempt.ts === other.ts && attempt.seq > other.seq)
+  );
+}
 
 /** What a POST does. The teacher's writes nothing and checks nothing. */
 export const homeworkAttemptWriteSchema = z.discriminatedUnion("status", [

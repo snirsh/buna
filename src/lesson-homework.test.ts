@@ -13,6 +13,7 @@ import {
   matchesLesson,
   normalizeAnswer,
   plansForLesson,
+  savedAfter,
   type CatalogPlan,
   type LessonMatchers,
 } from "./lesson-homework.ts";
@@ -408,4 +409,20 @@ test("the key file refuses empty, blank and duplicate keys, naming ids only", ()
     JSON.stringify(twice.error?.issues),
     /pisică secretă|Altceva/,
   );
+});
+
+test("an answer saved in the same millisecond is newer by its server order", () => {
+  const saved = (ts: number, seq: number) => ({
+    itemId: "hw:07:98b7f0a0a1",
+    answer: "Zuzu",
+    result: "unchecked" as const,
+    ts,
+    seq,
+  });
+  assert.equal(savedAfter(saved(1_000, 2), undefined), true);
+  assert.equal(savedAfter(saved(1_000, 2), saved(1_000, 1)), true);
+  assert.equal(savedAfter(saved(1_000, 1), saved(1_000, 2)), false);
+  assert.equal(savedAfter(saved(1_000, 2), saved(1_000, 2)), false);
+  assert.equal(savedAfter(saved(1_001, 1), saved(1_000, 9)), true);
+  assert.equal(savedAfter(saved(999, 9), saved(1_000, 1)), false);
 });
