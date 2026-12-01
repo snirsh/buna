@@ -438,17 +438,20 @@ test("a fenced markdown example is not homework", () => {
   );
 });
 
-test("a later #### heading is not the trailing ### block and is kept", () => {
-  const result = parseLessonHomework([
-    lessonPlan("03", [
-      p("שיעורי בית"),
-      p("1. Scrie prețurile pe o foaie"),
-      p("#### שיעורי בית"),
-      ...Array.from({ length: 9 }, (_, index) =>
-        p(`${index + 1}. Exercițiu inventat ${index + 1}`),
-      ),
-    ]),
-  ]);
+test("a later #### heading is not the trailing ### block and is kept even when skipping", () => {
+  const result = parseLessonHomework(
+    [
+      lessonPlan("03", [
+        p("שיעורי בית"),
+        p("1. Scrie prețurile pe o foaie"),
+        p("#### שיעורי בית"),
+        ...Array.from({ length: 9 }, (_, index) =>
+          p(`${index + 1}. Exercițiu inventat ${index + 1}`),
+        ),
+      ]),
+    ],
+    { skipTrailingMarkdown: true },
+  );
   assert.equal(result.content.items.length, 10);
   assert.equal(
     result.report.plans[0]?.copies[0]?.skippedTrailingBlocks.length ?? 0,
@@ -456,13 +459,16 @@ test("a later #### heading is not the trailing ### block and is kept", () => {
   );
 });
 
-test("a plan key named constructor keeps the default title when only another plan is overridden", () => {
-  const result = parseLessonHomework(
-    [lessonPlan("constructor", [p("שיעורי בית"), p("1. Scrie un exemplu")])],
-    { titles: { "07": "Lecția 7: familia" } },
-  );
-  assert.equal(result.content.plans[0]?.title, "Lesson plan constructor");
-  assert.deepEqual(result.content.plans[0]?.matchers.titleContains, []);
+test("a plan key named constructor keeps the default title with or without a titles object", () => {
+  const source = lessonPlan("constructor", [
+    p("שיעורי בית"),
+    p("1. Scrie un exemplu"),
+  ]);
+  for (const options of [{}, { titles: { "07": "Lecția 7: familia" } }]) {
+    const result = parseLessonHomework([source], options);
+    assert.equal(result.content.plans[0]?.title, "Lesson plan constructor");
+    assert.deepEqual(result.content.plans[0]?.matchers.titleContains, []);
+  }
 });
 
 test("a lesson-3 style block keeps plain, numbered and bullet lines and table rows under the heading", () => {
@@ -588,8 +594,16 @@ const withTrailing = (count: number) => [
   ),
 ];
 
-test("a large ### block after a collected block is skipped and reported; the flag keeps it", () => {
-  const skipped = parseLessonHomework([lessonPlan("03", withTrailing(9))]);
+test("a large ### block after a collected block is kept by default; skipTrailingMarkdown skips and reports it", () => {
+  const kept = parseLessonHomework([lessonPlan("03", withTrailing(9))]);
+  assert.equal(kept.content.items.length, 10);
+  assert.deepEqual(kept.report.plans[0].copies[0].skippedTrailingBlocks, []);
+
+  const skip = { skipTrailingMarkdown: true };
+  const skipped = parseLessonHomework(
+    [lessonPlan("03", withTrailing(9))],
+    skip,
+  );
   assert.deepEqual(
     skipped.content.items.map((item) => item.body),
     ["Scrie despre pălăria albastră"],
@@ -598,28 +612,29 @@ test("a large ### block after a collected block is skipped and reported; the fla
     skipped.report.plans[0].copies[0].skippedTrailingBlocks,
     [9],
   );
+  assert.match(
+    formatHomeworkReport(skipped.report),
+    /skipped a trailing ### block of 9 items \(--skip-trailing-markdown\)/u,
+  );
 
-  const kept = parseLessonHomework([lessonPlan("03", withTrailing(9))], {
-    includeTrailingMarkdown: true,
-  });
-  assert.equal(kept.content.items.length, 10);
-  assert.deepEqual(kept.report.plans[0].copies[0].skippedTrailingBlocks, []);
-
-  assert.equal(bodies([lessonPlan("03", withTrailing(8))]).length, 9);
+  assert.equal(bodies([lessonPlan("03", withTrailing(8))], skip).length, 9);
   assert.equal(
-    bodies([lessonPlan("03", withTrailing(9).slice(3))]).length,
+    bodies([lessonPlan("03", withTrailing(9).slice(3))], skip).length,
     9,
     "a ### block with nothing collected before it is the homework",
   );
   assert.equal(
-    bodies([
-      lessonPlan(
-        "03",
-        withTrailing(9).map((block, index) =>
-          index === 3 ? p("שיעורי בית", 3) : block,
+    bodies(
+      [
+        lessonPlan(
+          "03",
+          withTrailing(9).map((block, index) =>
+            index === 3 ? p("שיעורי בית", 3) : block,
+          ),
         ),
-      ),
-    ]).length,
+      ],
+      skip,
+    ).length,
     10,
     "a real heading style without typed ### is not a pasted block",
   );
@@ -931,6 +946,33 @@ test("disagreeing copies refuse by default; first or last picks one and is still
 
 // -------------------------------------------------------- syllabus, output
 
+test("plans 06b–20 default to their section titles; a manifest title wins; other plans keep Lesson plan NN", () => {
+  const plan = (planKey: string) =>
+    lessonPlan(planKey, [p("שיעורי בית"), p("1. Scrie un exemplu")]);
+  const titles = (options?: HomeworkParseOptions) =>
+    parseLessonHomework(
+      [
+        plan("02"),
+        plan("06b"),
+        plan("07"),
+        plan("20"),
+        { kind: "syllabus", name: "syllabus.md", blocks: plan("x").blocks },
+      ],
+      options,
+    ).content.plans.map((entry) => [entry.planKey, entry.title]);
+  assert.deepEqual(titles(), [
+    ["02", "Lesson plan 02"],
+    ["06b", "Countries & nationalities"],
+    ["07", "Days, months & time"],
+    ["20", "Final review & A1 self-test"],
+    ["syllabus", "Course syllabus"],
+  ]);
+  assert.deepEqual(titles({ titles: { "20": "Lecția 20: recapitulare" } })[3], [
+    "20",
+    "Lecția 20: recapitulare",
+  ]);
+});
+
 test("a syllabus is plan syllabus even when it opens with a table of contents of lessons 1–12", () => {
   const result = parseLessonHomework([
     {
@@ -1004,7 +1046,7 @@ test("output sorts plans, applies titles, matchers and revision, and ids come fr
     {
       planKey: "07",
       revision: 3,
-      title: "Lesson plan 07",
+      title: "Days, months & time",
       matchers: {
         titleContains: ["casa"],
         titleRegex: "^Lec",
@@ -1176,15 +1218,17 @@ test("the CLI parses the invented notebook into the import file and reports coun
   for (const [name, data] of Object.entries(sample))
     writeFileSync(join(directory, name), data);
 
-  const run = runCli(directory, "sources.json", "out/homework.json");
+  const run = runCli(directory, "sources.json", "out/homework.json", [
+    "--skip-trailing-markdown",
+  ]);
   assert.equal(run.status, 0, run.stderr);
   const counts = styleCounts(join(directory, "out/homework.json"));
   assert.deepEqual(counts.plans, [
     ["03", "lesson-plan", "Lesson plan 03"],
     ["04", "lesson-plan", "Lesson plan 04"],
-    ["06b", "booklet", "Lesson plan 06b"],
+    ["06b", "booklet", "Countries & nationalities"],
     ["07", "booklet", "Lecția 7: familia"],
-    ["20", "booklet", "Lesson plan 20"],
+    ["20", "booklet", "Final review & A1 self-test"],
     ["syllabus", "syllabus", "Course syllabus"],
   ]);
   // 03: 1 plain, 1 numbered, 1 bullet, 2 table rows (its 9-item ### paste skipped)
@@ -1240,12 +1284,17 @@ test("the CLI parses the invented notebook into the import file and reports coun
     false,
   );
 
-  const withPaste = runCli(directory, "sources.json", "out/with-paste.json", [
-    "--include-trailing-markdown",
-  ]);
+  const withPaste = runCli(directory, "sources.json", "out/with-paste.json");
   assert.equal(withPaste.status, 0, withPaste.stderr);
   const pasted = styleCounts(join(directory, "out/with-paste.json"));
   assert.deepEqual([pasted.numbered, pasted.perPlan["03"]], [17, 14]);
+  assert.doesNotMatch(withPaste.stdout, /skipped a trailing/u);
+
+  const oldFlag = runCli(directory, "sources.json", "out/old-flag.json", [
+    "--include-trailing-markdown",
+  ]);
+  assert.notEqual(oldFlag.status, 0);
+  assert.match(oldFlag.stderr, /Usage: .*--skip-trailing-markdown/u);
 });
 
 test("the CLI refuses disagreeing copies with exit 1 and writes nothing; --copy-mismatch=last writes", () => {
