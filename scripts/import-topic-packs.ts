@@ -10,9 +10,10 @@ import {
 } from "../src/topics.ts";
 
 // Inserts missing topic assignments into word_topics. A dry run unless
-// --apply. It never updates or deletes a row: a changed id is reported and
-// left as stored, and a correction ships as a new id. The app creates the
-// table. Take a backup before the first insert.
+// --apply. It never updates or deletes a row. A changed id, or a new id for a
+// spelling its sphere already holds, refuses the whole file: the report
+// prints, nothing is written and no backup is taken. The app creates the
+// table. A clean apply takes a backup before the first insert.
 const args = process.argv.slice(2);
 if (args.some((arg) => arg !== "--apply"))
   throw new Error("Usage: node scripts/import-topic-packs.ts [--apply]");
@@ -65,7 +66,8 @@ try {
   const plan = await store.compareTopicAssignments(assignments);
   let inserted = 0;
   let backup: string | null = null;
-  if (apply && plan.insert.length) {
+  const refused = plan.differed.length > 0 || plan.conflicts.length > 0;
+  if (apply && !refused && plan.insert.length) {
     await store.close();
     backup = await backupFirst();
     const writing = await Store.connect(path ?? "", url);
@@ -76,7 +78,7 @@ try {
     }
   }
   const report = {
-    mode: apply ? "applied" : "dry-run",
+    mode: !apply ? "dry-run" : refused ? "refused" : "applied",
     target: url ? `remote ${new URL(url).host}` : `local ${path}`,
     file,
     assignments: assignments.length,
@@ -87,9 +89,9 @@ try {
     backup,
   };
   console.log(JSON.stringify(report, null, 2));
-  if (plan.differed.length || plan.conflicts.length)
-    console.error(
-      `${plan.differed.length} differed and ${plan.conflicts.length} conflicts were left unchanged.`,
+  if (refused)
+    throw new Error(
+      `${plan.differed.length} differed and ${plan.conflicts.length} conflicts. Nothing was written.`,
     );
 } catch (error) {
   if ((error as { code?: unknown }).code === "42P01")

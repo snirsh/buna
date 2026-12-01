@@ -161,30 +161,25 @@ test("the import previews, backs up before inserting missing ids, and never rewr
         ],
       }),
     );
-    const differed = await run(differedPath, "--apply");
-    assert.equal(differed.exitCode, 0, differed.stderr);
-    const report = JSON.parse(differed.stdout) as {
-      inserted: number;
-      differed: { id: string }[];
-      conflicts: unknown[];
-    };
-    assert.equal(report.inserted, 1);
-    assert.equal(report.differed.length, 1);
-    assert.equal(report.differed[0]?.id, "fixture-family-mama");
-    const after = await stored();
-    assert.equal(
-      after.find((row) => row.id === "fixture-family-mama")?.wordKey,
-      "mamă",
-    );
-    assert.equal(
-      after.find((row) => row.id === "fixture-family-tata")?.wordKey,
-      "tată",
-      "a row missing from the file is not deleted",
-    );
-    assert.equal(
-      after.find((row) => row.id === "fixture-home-casa")?.wordKey,
-      "casă",
-    );
+    for (const args of [[], ["--apply"]]) {
+      const differed = await run(differedPath, ...args);
+      assert.equal(differed.exitCode, 1);
+      assert.match(
+        differed.stderr,
+        /1 differed and 0 conflicts\. Nothing was written\./,
+      );
+      const report = JSON.parse(differed.stdout) as {
+        mode: string;
+        differed: { id: string }[];
+        backup: null;
+      };
+      assert.equal(report.mode, args.length ? "refused" : "dry-run");
+      assert.equal(report.differed.length, 1);
+      assert.equal(report.differed[0]?.id, "fixture-family-mama");
+      assert.equal(report.backup, null);
+      assert.deepEqual(await stored(), saved, "the clean row is not inserted");
+      assert.equal((await readdir(backups)).length, 1);
+    }
 
     const conflictPath = join(directory, "conflict.json");
     await writeFile(
@@ -192,16 +187,35 @@ test("the import previews, backs up before inserting missing ids, and never rewr
       JSON.stringify({
         assignments: [
           { id: "fixture-family-extra", wordKey: "mamă", sphere: "family" },
+          { id: "fixture-home-casa", wordKey: "casă", sphere: "home" },
         ],
       }),
     );
-    const conflict = JSON.parse((await run(conflictPath, "--apply")).stdout) as {
+    const conflict = await run(conflictPath, "--apply");
+    assert.equal(conflict.exitCode, 1);
+    assert.match(
+      conflict.stderr,
+      /0 differed and 1 conflicts\. Nothing was written\./,
+    );
+    const conflictReport = JSON.parse(conflict.stdout) as {
       inserted: number;
       conflicts: { existingId: string }[];
     };
-    assert.equal(conflict.inserted, 0);
-    assert.equal(conflict.conflicts[0]?.existingId, "fixture-family-mama");
-    assert.equal((await stored()).length, 4);
+    assert.equal(conflictReport.inserted, 0);
+    assert.equal(
+      conflictReport.conflicts[0]?.existingId,
+      "fixture-family-mama",
+    );
+    assert.deepEqual(
+      await stored(),
+      saved,
+      "a conflicting file leaves word_topics unchanged",
+    );
+    assert.equal(
+      (await readdir(backups)).length,
+      1,
+      "a refused apply takes no backup",
+    );
 
     const broken = join(directory, "broken.json");
     await writeFile(
@@ -216,7 +230,7 @@ test("the import previews, backs up before inserting missing ids, and never rewr
     const refused = await run(broken, "--apply");
     assert.equal(refused.exitCode, 1);
     assert.match(refused.stderr, /breaks the topic-pack rules/);
-    assert.equal((await stored()).length, 4);
+    assert.equal((await stored()).length, 3);
     assert.match((await run(file, "--force")).stderr, /Usage:/);
     const long = join(directory, "long.json");
     await writeFile(
@@ -236,7 +250,7 @@ test("the import previews, backs up before inserting missing ids, and never rewr
     assert.equal(grown.exitCode, 1);
     assert.match(grown.stderr, /longer than 200 characters/);
     assert.equal((await readdir(backups)).length, backupsBefore);
-    assert.equal((await stored()).length, 4);
+    assert.equal((await stored()).length, 3);
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
