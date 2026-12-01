@@ -3061,6 +3061,7 @@ function HomeworkView({
   onAddWord: () => void;
 }) {
   const teacherName = useTeacherName();
+  const lessonPlans = useLessonPlans();
   const focusedTask = tasks.find((task) => task.id === initialTaskId);
   const [filter, setFilter] = useState(
     focusedTask?.work.kind ?? (role === "teacher" ? "submitted" : "todo"),
@@ -3242,6 +3243,7 @@ function HomeworkView({
                   : `Once ${teacherName} reviews an assignment, you can return to their feedback here.`}
           </Empty>
         )}
+        <LessonPlanIndex plans={lessonPlans} />
       </div>
     </>
   );

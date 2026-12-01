@@ -1197,6 +1197,9 @@
   .homework-list {
     max-width: 1000px;
   }
+  .homework-list .empty {
+    padding: 32px 20px 0;
+  }
   .assignment {
     border: 1px solid var(--line);
     border-radius: 9px;

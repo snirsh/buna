@@ -20,9 +20,9 @@ import {
 } from "./lesson-homework";
 
 /**
- * Read-only homework from the teacher's lesson-plan notebook on the Lessons
- * screen: under an opened lesson that a plan matches, and in an index
- * under the lesson list. One request per Lessons mount serves both.
+ * Read-only homework from the teacher's lesson-plan notebook: under an opened
+ * lesson that a plan matches, and in an index on the Lessons and Homework
+ * views. Each view's mount makes its own request.
  */
 
 type CatalogLoad =
@@ -130,7 +130,7 @@ export function LessonPlanHomework({
   );
 }
 
-/** Every plan with homework, under the lesson list. One opens at a time. */
+/** Every plan with homework, on the Lessons and Homework views. One opens at a time. */
 export function LessonPlanIndex({ plans }: { plans: LessonPlans }) {
   const id = useId();
   const [opened, setOpened] = useState<CatalogPlan["planKey"] | null>(null);
