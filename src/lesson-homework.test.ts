@@ -168,6 +168,42 @@ test("plansForLesson never ties the syllabus to a lesson, whatever its matchers"
     );
 });
 
+test("a synced lesson finds its plan by date, not by its generic title", () => {
+  // The parser's default matchers for a numbered plan.
+  const numbered = (planKey: string, lessonDates: string[] = []): Plan => {
+    const number = planKey.replace(/^0/u, "");
+    return {
+      planKey,
+      matchers: {
+        titleContains: [
+          `lesson ${number}`,
+          `plan ${planKey}`,
+          `שיעור ${number}`,
+        ],
+        titleRegex: null,
+        lessonDates,
+      },
+      source: "lesson-plan",
+    };
+  };
+  const plans = [
+    numbered("06b"),
+    numbered("07", ["2030-01-06"]),
+    numbered("08"),
+    numbered("20"),
+  ];
+  const weekly = (date: string) =>
+    plansForLesson({ title: "Fixture weekly class", date }, plans).map(
+      (plan) => plan.planKey,
+    );
+  assert.deepEqual(weekly("2030-01-06"), ["07"]);
+  assert.deepEqual(weekly("2030-01-13"), []);
+  assert.deepEqual(
+    plansForLesson(titled("Lesson 8"), plans).map((plan) => plan.planKey),
+    ["08"],
+  );
+});
+
 test("plan keys sort by number, a letter after its number, word keys last", () => {
   assert.deepEqual(
     ["syllabus", "20", "07", "06b", "02", "06"].sort(comparePlanKeys),

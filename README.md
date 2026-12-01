@@ -87,7 +87,7 @@ Deploy this version before importing into Neon. The app creates the tables on st
 
 ## Lesson plan homework
 
-The **Lessons** screen shows the homework from the teacher's lesson-plan notebook beside each lesson whose title matches a plan. This catalog is read-only and separate from assigned homework. Nothing in it becomes a task, and nobody edits it in the app. Signed-in people read it from `GET /api/lesson-homework`.
+The **Lessons** screen shows the homework from the teacher's lesson-plan notebook beside each lesson that a plan matches. This catalog is read-only and separate from assigned homework. Nothing in it becomes a task, and nobody edits it in the app. Signed-in people read it from `GET /api/lesson-homework`.
 
 The catalog is not in Git. `npm run parse:lesson-homework` writes it to `data/lesson-homework/homework.json`, and the import reads that file unless you set `LESSON_HOMEWORK_PATH`. `data/` is already ignored. Deploy this version first, or start the app once locally, so that it creates `lesson_homework_plans` and `lesson_homework`. Stop a local app before you import, because local PGlite allows one process. Back up before an import into production, run the dry run, read its counts, and then apply:
 
@@ -99,9 +99,40 @@ npm run import:lesson-homework -- --apply
 
 The import only inserts. It never updates or deletes a row. A stored plan revision or item with the same content counts as unchanged. An item whose only change is its position is listed under `moved` and keeps its stored position. A stored id with different content refuses the whole run, in the dry run and with `--apply`. An item id that does not come from its own text also refuses the run. The refusal names ids, never homework text.
 
-A lesson shows a plan when its title contains one of the plan's `titleContains` phrases as whole words (any case), matches its `titleRegex`, or falls on one of its `lessonDates`. Synced Google lessons all share one generic title, so dates are how a synced lesson finds its plan. The syllabus covers the whole course, so no lesson shows it, whatever its matchers say. Every plan with homework, the syllabus included, is also listed under the lessons. Each plan has a revision, and the catalog shows the highest one. To change a plan's title or matchers, import the plan again with the next revision. The comment in `scripts/import-lesson-homework.ts` lists every field. `server/lesson-homework.fixture.json` is invented. Its blue hats and its cat called Zuzu are not lesson material.
+### Lesson dates
 
-The import connects with `BUNA_KEEPER_DATABASE_URL`, falling back to `DATABASE_URL`, or `DATABASE_PATH` locally.
+Synced Google lessons all share one generic title, so a title cannot tell them apart. A private file maps each lesson date to the lesson plan it used instead. Keep it at `data/lesson-homework/dates.csv`, or set `LESSON_PLAN_DATES_PATH`. Never commit it: it records the real lesson dates. `scripts/lesson-plan-dates.example.csv` is an invented template:
+
+```csv
+date,plan
+2030-01-06,07
+2030-01-13,08
+```
+
+The header is exactly `date,plan`. Each row holds a lesson date (`YYYY-MM-DD`, Israel time) and a numbered lesson plan, such as `07` or `06b`. A row with no plan yet is skipped and counted under `skippedBlank`. A date can name a plan that is not imported yet. That lesson shows no homework until the plan is imported.
+
+Deploy this version first, or start the app once locally, so that it creates `lesson_plan_dates`. Stop a local app before you import. Back up before an import into production, run the dry run, read its counts, and then apply:
+
+```sh
+npm run backup
+npm run import:lesson-plan-dates
+npm run import:lesson-plan-dates -- --apply
+```
+
+The date import also only inserts. It never updates or deletes a row, and a stored date with the same plan counts as unchanged. Its output holds counts, never the mapping. The file is refused before the import connects to the database when a row:
+
+- names `syllabus` or any other plan that is not a number
+- has a date that does not exist, such as `2030-02-30`
+- does not have exactly two cells
+- gives a date a second, different plan
+
+A refusal names each refused row by its line number, its date cell, and its plan cell, never other cells. A date that is stored with a different plan refuses the whole run, in the dry run and with `--apply`. That refusal names the date and both plans. The import cannot change a stored date.
+
+### Which plan a lesson shows
+
+A lesson shows a plan when its date is mapped to the plan in `lesson_plan_dates`, its title contains one of the plan's `titleContains` phrases as whole words (any case), its title matches the plan's `titleRegex`, or it falls on one of the plan's own `lessonDates`. Synced lessons rely on the date table. Title matchers are for invented or renamed lesson titles. The syllabus covers the whole course, so no lesson shows it, whatever its matchers say. Every plan with homework, the syllabus included, is also listed under the lessons. Each plan has a revision, and the catalog shows the highest one. To change a plan's title or matchers, import the plan again with the next revision. The comments in `scripts/import-lesson-homework.ts` and `scripts/import-lesson-plan-dates.ts` list every field. `server/lesson-homework.fixture.json` is invented. Its blue hats and its cat called Zuzu are not lesson material.
+
+Both imports connect with `BUNA_KEEPER_DATABASE_URL`, falling back to `DATABASE_URL`, or `DATABASE_PATH` locally.
 
 ## Verify
 
