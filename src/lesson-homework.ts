@@ -245,11 +245,16 @@ const trailingPunctuation = /[\s.,!?;:…'"”“„«»’‘׳״׃]+$/u;
  * case, no diacritics, niqqud or cantillation (so ş, ș and s are one letter),
  * a maqaf read as a space, one space between words, and no punctuation or
  * quotes at the end. Punctuation inside stays: "da, sigur" is not "da sigur".
+ *
+ * Lower case is case-folded too, without a locale: final ς is σ and ß is ss,
+ * the Unicode full folds that lowercasing misses for letters a student types.
  */
 export function normalizeAnswer(value: string): string {
   return value
     .normalize("NFKC")
     .toLowerCase()
+    .replaceAll("ς", "σ")
+    .replaceAll("ß", "ss")
     .replaceAll("־", " ")
     .normalize("NFD")
     .replace(/\p{M}/gu, "")

@@ -334,6 +334,15 @@ test("Hebrew answers ignore niqqud and cantillation and keep their letters", () 
   differs("חתול", "כלב");
 });
 
+test("case variants that lower case leaves apart still match", () => {
+  same("ΚΟΣ ΤΑΣ", "κοσ τασ");
+  same("κος τας", "ΚΟΣ ΤΑΣ");
+  same("ΒΑΣ", "βας");
+  same("GROSS", "groß");
+  same("GROẞ", "gross");
+  differs("κοσ", "κοτ");
+});
+
 test("any accepted answer is enough", () => {
   const accepted = [
     "Zuzu are o pălărie albastră.",
