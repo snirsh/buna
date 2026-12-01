@@ -512,7 +512,8 @@ function sourceCopies(
 
 // ---------------------------------------------------------------- output
 
-export type CopyMismatch = "refuse" | "first" | "last";
+export type CopyPick = "first" | "last";
+export type CopyMismatch = "refuse" | CopyPick;
 
 export type HomeworkPlanReport = {
   planKey: string;
@@ -526,7 +527,7 @@ export type HomeworkPlanReport = {
 /** Counts and plan keys only, never item text. */
 export type HomeworkParseReport = { plans: HomeworkPlanReport[] };
 
-/** Copies of one plan disagree and `copyMismatch` is "refuse". Nothing should be written. */
+/** Copies of a plan disagree and neither `copyMismatchByPlan` nor `copyMismatch` picks one. Nothing should be written. */
 export class HomeworkCopyMismatchError extends Error {
   readonly report: HomeworkParseReport;
   constructor(report: HomeworkParseReport) {
@@ -534,7 +535,7 @@ export class HomeworkCopyMismatchError extends Error {
       .filter((plan) => plan.resolution === "refused")
       .map((plan) => plan.planKey);
     super(
-      `Copies of plan ${keys.join(", ")} disagree. Pick one with copyMismatch "first" or "last".`,
+      `Copies of plan ${keys.join(", ")} disagree. Pick one with copyMismatchByPlan, or with copyMismatch "first" or "last".`,
     );
     this.name = "HomeworkCopyMismatchError";
     this.report = report;
@@ -547,7 +548,10 @@ export type HomeworkParseOptions = {
   /** Matchers by key. Default `lesson 7`, `plan 07`, `שיעור 7`; none for word keys. */
   matchers?: Record<string, LessonMatchers>;
   revision?: number;
+  /** For a plan whose copies disagree and that has no pick in `copyMismatchByPlan`. Default "refuse". */
   copyMismatch?: CopyMismatch;
+  /** The copy to keep by plan key when that plan's copies disagree. No effect on agreeing or single copies. */
+  copyMismatchByPlan?: Readonly<Record<string, CopyPick>>;
   /** Leave out a large trailing typed-`###` block that may be a pasted copy. */
   skipTrailingMarkdown?: boolean;
   rules?: HomeworkRules;
@@ -590,8 +594,9 @@ function defaultMatchers(planKey: string): LessonMatchers {
 
 /**
  * Parses every source into the import file. Throws HomeworkCopyMismatchError
- * when copies of a plan disagree, unless `copyMismatch` picks one. The result
- * holds only plans with at least one item, sorted by plan key.
+ * when copies of a plan disagree, unless `copyMismatchByPlan` or
+ * `copyMismatch` picks one. The result holds only plans with at least one
+ * item, sorted by plan key.
  */
 export function parseLessonHomework(
   sources: readonly HomeworkSourceInput[],
@@ -599,6 +604,7 @@ export function parseLessonHomework(
 ): { content: HomeworkContent; report: HomeworkParseReport } {
   const rules = options.rules ?? homeworkRules;
   const copyMismatch = options.copyMismatch ?? "refuse";
+  const picks = options.copyMismatchByPlan ?? {};
   const byPlan = new Map<string, Copy[]>();
   for (const source of sources)
     for (const copy of sourceCopies(
@@ -620,9 +626,11 @@ export function parseLessonHomework(
         ? "single"
         : agree
           ? "identical"
-          : copyMismatch === "refuse"
-            ? "refused"
-            : copyMismatch;
+          : Object.hasOwn(picks, planKey)
+            ? picks[planKey]
+            : copyMismatch === "refuse"
+              ? "refused"
+              : copyMismatch;
     const index =
       resolution === "refused"
         ? null
