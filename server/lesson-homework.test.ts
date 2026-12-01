@@ -19,6 +19,7 @@ import { Store } from "./store.ts";
 import {
   homeworkCatalogSchema,
   homeworkContentSchema,
+  plansForLesson,
   type HomeworkContent,
   type HomeworkItem,
   type HomeworkPlan,
@@ -470,6 +471,57 @@ test("GET /api/lesson-homework serves the catalog to both signed-in people and n
         ["Pălăriile albastre", "Pălăriile albastre", "זוזו בשוק", "זוזו בשוק"],
       );
     }
+
+    // Dates from the date table join each plan's own lessonDates.
+    const dated: HomeworkPlan = {
+      ...plan("20"),
+      matchers: { ...plan("20").matchers, lessonDates: ["2030-02-03"] },
+    };
+    await app.store.addLessonHomework({
+      plans: [dated, { ...plan("21"), source: "syllabus" }],
+      items: [
+        ...items("20", ["Douăzeci."]),
+        ...items("21", ["Douăzeci și unu."]),
+      ],
+    });
+    await app.store.addLessonPlanDates(
+      [
+        ["2030-01-06", "07"],
+        ["2030-01-13", "08"],
+        ["2030-01-20", "20"],
+        ["2030-02-03", "20"],
+        ["2030-02-10", "21"],
+      ].map(([lessonDate = "", planKey = ""]) => ({
+        lessonDate,
+        planKey,
+        source: "csv" as const,
+      })),
+    );
+    for (const cookie of [owner, teacher]) {
+      const response = await call("/api/lesson-homework", "GET", cookie);
+      assert.equal(response.status, 200);
+      const { plans } = homeworkCatalogSchema.parse(await response.json());
+      assert.deepEqual(
+        plans.map((entry) => [entry.planKey, entry.matchers.lessonDates]),
+        [
+          ["03", []],
+          ["06b", []],
+          ["07", ["2030-01-06"]],
+          ["20", ["2030-01-20", "2030-02-03"]],
+          ["21", []],
+          ["syllabus", []],
+        ],
+      );
+      const weekly = (date: string) =>
+        plansForLesson({ title: "Fixture weekly class", date }, plans).map(
+          (entry) => entry.planKey,
+        );
+      assert.deepEqual(weekly("2030-01-06"), ["07"]);
+      assert.deepEqual(weekly("2030-01-13"), []);
+      assert.deepEqual(weekly("2030-02-10"), []);
+      assert.deepEqual(weekly("2030-03-03"), []);
+    }
+    assert.equal((await call("/api/lesson-homework")).status, 401);
   } finally {
     await new Promise<void>((resolve, reject) =>
       app.server.close((error) => (error ? reject(error) : resolve())),
@@ -479,13 +531,16 @@ test("GET /api/lesson-homework serves the catalog to both signed-in people and n
   }
 });
 
-test("a backup holds both lesson homework tables", async () => {
+test("a backup holds the lesson homework and lesson plan date tables", async () => {
   const directory = await mkdtemp(join(tmpdir(), "buna-homework-backup-"));
   try {
     const output = await withStore(
       join(directory, "database"),
       async (store) => {
         await store.addLessonHomework(content);
+        await store.addLessonPlanDates([
+          { lessonDate: "2030-01-06", planKey: "07", source: "csv" },
+        ]);
         return backupDatabase(store, join(directory, "backups"));
       },
     );
@@ -500,6 +555,29 @@ test("a backup holds both lesson homework tables", async () => {
       snapshot.tables.lesson_homework?.map((row) => row.id).sort(),
       content.items.map((item) => item.id).sort(),
     );
+    assert.deepEqual(snapshot.tables.lesson_plan_dates, [
+      { lesson_date: "2030-01-06", plan_key: "07", source: "csv" },
+    ]);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("a backup of a database without the lesson plan date table records it empty", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "buna-dates-backup-"));
+  try {
+    const output = await withStore(
+      join(directory, "database"),
+      async (store) => {
+        await store.db.exec("DROP TABLE lesson_plan_dates");
+        return backupDatabase(store, join(directory, "backups"));
+      },
+    );
+    const snapshot = JSON.parse(await readFile(output, "utf8")) as {
+      tables: Record<string, unknown[]>;
+    };
+    assert.deepEqual(snapshot.tables.lesson_plan_dates, []);
+    assert.equal(snapshot.tables.workspace?.length, 1);
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

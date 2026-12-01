@@ -14,7 +14,7 @@ import {
 // Do not commit the manifest, the exports, or the output: `data/` is gitignored.
 //
 //   node scripts/parse-lesson-homework.ts [--copy-mismatch=refuse|first|last]
-//                                         [--include-trailing-markdown]
+//                                         [--skip-trailing-markdown]
 //
 // Manifest: LESSON_HOMEWORK_SOURCES, or data/lesson-homework/sources.json.
 // Output:   LESSON_HOMEWORK_PATH, or data/lesson-homework/homework.json.
@@ -42,6 +42,10 @@ import {
 // from its banners. A syllabus is always the plan "syllabus", even when it
 // opens with a table of contents listing lessons 1-12.
 //
+// Titles: the manifest's "titles" first. Plans 06b-20 default to the English
+// section labels in docs/VOCABULARY-SYNC.md, "syllabus" to "Course syllabus",
+// and any other plan to "Lesson plan NN".
+//
 // What each line is (server/lesson-homework-parser.ts `classify`), first match wins:
 //   banner             "PLANURI DE LECȚIE 07" in a paragraph or any table cell.
 //                      Ț, Ţ or T, any case, the number may carry a letter (06b).
@@ -65,8 +69,9 @@ import {
 // homework heading, lesson heading, banner, or level 1/2 heading. It keeps
 // numbered, bullet and plain lines and table rows. Every block in a source
 // joins the same plan. A block under a typed "### שיעורי בית" heading that
-// follows an already collected block and has more than 8 items is a pasted
-// copy: it is skipped and reported unless --include-trailing-markdown.
+// follows an already collected block and has more than 8 items may be a
+// pasted copy. It is kept unless --skip-trailing-markdown, which skips and
+// reports it.
 //
 // booklet: each banner starts a copy of the plan it names. Content before the
 // first banner is plan 06b. Homework starts at the segment's first homework
@@ -88,14 +93,13 @@ import {
 // never prints item text.
 
 const usage =
-  "Usage: node scripts/parse-lesson-homework.ts [--copy-mismatch=refuse|first|last] [--include-trailing-markdown]";
+  "Usage: node scripts/parse-lesson-homework.ts [--copy-mismatch=refuse|first|last] [--skip-trailing-markdown]";
 let copyMismatch: CopyMismatch = "refuse";
-let includeTrailingMarkdown = false;
+let skipTrailingMarkdown = false;
 for (const arg of process.argv.slice(2)) {
   const mismatch = /^--copy-mismatch=(refuse|first|last)$/u.exec(arg)?.[1];
   if (mismatch) copyMismatch = mismatch as CopyMismatch;
-  else if (arg === "--include-trailing-markdown")
-    includeTrailingMarkdown = true;
+  else if (arg === "--skip-trailing-markdown") skipTrailingMarkdown = true;
   else throw new Error(usage);
 }
 
@@ -131,7 +135,7 @@ try {
     matchers: manifest.matchers,
     revision: manifest.revision,
     copyMismatch,
-    includeTrailingMarkdown,
+    skipTrailingMarkdown,
   });
 } catch (error) {
   if (!(error instanceof HomeworkCopyMismatchError)) throw error;

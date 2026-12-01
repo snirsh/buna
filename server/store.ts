@@ -42,6 +42,7 @@ import {
   comparePlanKeys,
   homeworkItemSchema,
   homeworkPlanSchema,
+  isSyllabusPlan,
   type HomeworkCatalog,
   type HomeworkContent,
   type HomeworkItem,
@@ -52,6 +53,12 @@ import {
   mismatchedItemIds,
   type HomeworkImportReport,
 } from "./lesson-homework.ts";
+import {
+  compareLessonPlanDates,
+  lessonPlanDateSchema,
+  type LessonPlanDate,
+  type LessonPlanDatesReport,
+} from "./lesson-plan-dates.ts";
 
 export const actorSchema = z.object({
   email: z.email(),
@@ -177,6 +184,9 @@ export class Store {
       CREATE TABLE IF NOT EXISTS lesson_homework_plans(plan_key TEXT NOT NULL,revision INTEGER NOT NULL,title TEXT NOT NULL,matchers TEXT NOT NULL,source TEXT NOT NULL,PRIMARY KEY(plan_key,revision));
       CREATE TABLE IF NOT EXISTS lesson_homework(id TEXT PRIMARY KEY,plan_key TEXT NOT NULL,position INTEGER NOT NULL,body TEXT NOT NULL,style TEXT NOT NULL,group_label TEXT,source TEXT NOT NULL);
       CREATE INDEX IF NOT EXISTS lesson_homework_plan ON lesson_homework(plan_key,position);
+    `);
+        await db.exec(`
+      CREATE TABLE IF NOT EXISTS lesson_plan_dates(lesson_date TEXT PRIMARY KEY,plan_key TEXT NOT NULL,source TEXT NOT NULL);
     `);
         await db
           .prepare("INSERT INTO workspace VALUES(1,?,0) ON CONFLICT DO NOTHING")
@@ -582,20 +592,37 @@ export class Store {
       items: items.map((row) => homeworkItemFromRow(row)),
     };
   }
-  /** Each plan's latest revision with its items. A plan with no items is left out. */
+  /**
+   * Each plan's latest revision with its items. A plan with no items is left
+   * out. A plan's `lessonDates` also hold the dates mapped to it, except the
+   * syllabus's; a date mapped to a plan that is not here adds nothing.
+   */
   async lessonHomeworkCatalog(): Promise<HomeworkCatalog> {
     const { plans, items } = await this.lessonHomework();
     const latest = new Map<string, HomeworkPlan>();
     for (const plan of plans)
       if (plan.revision > (latest.get(plan.planKey)?.revision ?? 0))
         latest.set(plan.planKey, plan);
+    const mapped = new Map<string, string[]>();
+    for (const { lessonDate, planKey } of await this.lessonPlanDates())
+      mapped.set(planKey, [...(mapped.get(planKey) ?? []), lessonDate]);
     return {
       plans: [...latest.values()]
         .sort((a, b) => comparePlanKeys(a.planKey, b.planKey))
         .map((plan) => ({
           planKey: plan.planKey,
           title: plan.title,
-          matchers: plan.matchers,
+          matchers: isSyllabusPlan(plan)
+            ? plan.matchers
+            : {
+                ...plan.matchers,
+                lessonDates: [
+                  ...new Set([
+                    ...plan.matchers.lessonDates,
+                    ...(mapped.get(plan.planKey) ?? []),
+                  ]),
+                ].sort(),
+              },
           source: plan.source,
           items: items
             .filter((item) => item.planKey === plan.planKey)
@@ -671,6 +698,74 @@ export class Store {
       )
         throw new Error(
           "The lesson homework import wrote a different number of rows than it compared. Nothing was saved.",
+        );
+      return report;
+    });
+  }
+  /** Every stored lesson date and its plan, by date. */
+  async lessonPlanDates(): Promise<LessonPlanDate[]> {
+    const rows = await this.db
+      .prepare(
+        "SELECT lesson_date,plan_key,source FROM lesson_plan_dates ORDER BY lesson_date",
+      )
+      .all();
+    return rows.map((row) => lessonPlanDateFromRow(row));
+  }
+  /**
+   * How an insert-only import of `rows` would change lesson_plan_dates. Reads
+   * only. Throws, naming each date and both plans, when a date is stored with
+   * a different plan.
+   */
+  async compareLessonPlanDates(
+    rows: readonly LessonPlanDate[],
+  ): Promise<LessonPlanDatesReport> {
+    const stored = await this.lessonPlanDates();
+    const report = compareLessonPlanDates(stored, rows);
+    if (report.conflicts.length) {
+      const storedPlan = new Map(
+        stored.map((row) => [row.lessonDate, row.planKey]),
+      );
+      const filePlan = new Map(
+        rows.map((row) => [row.lessonDate, row.planKey]),
+      );
+      throw new Error(
+        `The lesson plan date import was refused. Nothing was written. Stored with a different plan: ${report.conflicts
+          .map(
+            (date) =>
+              `${date} (stored ${storedPlan.get(date)}, file ${filePlan.get(date)})`,
+          )
+          .join(", ")}.`,
+      );
+    }
+    return report;
+  }
+  /**
+   * Inserts the dates that are missing. Never updates or deletes, and writes
+   * nothing when `compareLessonPlanDates` refuses.
+   */
+  async addLessonPlanDates(
+    rows: readonly LessonPlanDate[],
+  ): Promise<LessonPlanDatesReport> {
+    return this.db.bookingLock(async () => {
+      const report = await this.compareLessonPlanDates(rows);
+      const written = await this.db.query(
+        `INSERT INTO lesson_plan_dates(lesson_date,plan_key,source)
+        SELECT lesson_date,plan_key,source
+        FROM json_to_recordset($1::json) AS x(lesson_date TEXT,plan_key TEXT,source TEXT)
+        ON CONFLICT DO NOTHING`,
+        [
+          JSON.stringify(
+            rows.map((row) => ({
+              lesson_date: row.lessonDate,
+              plan_key: row.planKey,
+              source: row.source,
+            })),
+          ),
+        ],
+      );
+      if (written.changes !== report.insert)
+        throw new Error(
+          "The lesson plan date import wrote a different number of rows than it compared. Nothing was saved.",
         );
       return report;
     });
@@ -855,8 +950,7 @@ export class Store {
     const [item] = row ? readExamRows([row]).items : [];
     if (!item) throw new ApiError(404, "This drill is no longer available.");
     const result = checkExamAnswer(item, input.answer, input.strict);
-    const score =
-      result.score === 1 ? "1" : result.score === 0 ? "0" : "0.4";
+    const score = result.score === 1 ? "1" : result.score === 0 ? "0" : "0.4";
     await this.db
       .prepare(
         "INSERT INTO exam_attempts(id,user_email,item_id,mock_id,answer,score,seconds,strict,attempted_at) VALUES(?,?,?,?,?,?,?,?,?)",
@@ -901,9 +995,7 @@ export class Store {
       )
       .parse(
         await this.db
-          .prepare(
-            "SELECT id, word_key, sphere FROM word_topics ORDER BY id",
-          )
+          .prepare("SELECT id, word_key, sphere FROM word_topics ORDER BY id")
           .all(),
       );
     return rows.map((row) =>
@@ -1126,6 +1218,19 @@ function homeworkItemFromRow(row: unknown): HomeworkItem {
     body: record.body,
     style: record.style,
     groupLabel: record.group_label,
+    source: record.source,
+  });
+}
+const lessonPlanDateRowSchema = z.object({
+  lesson_date: z.string(),
+  plan_key: z.string(),
+  source: z.string(),
+});
+function lessonPlanDateFromRow(row: unknown): LessonPlanDate {
+  const record = lessonPlanDateRowSchema.parse(row);
+  return lessonPlanDateSchema.parse({
+    lessonDate: record.lesson_date,
+    planKey: record.plan_key,
     source: record.source,
   });
 }

@@ -7,6 +7,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { createApplication } from "../server/index.ts";
 import { addDays, stateSchema } from "../src/model.ts";
 import { homeworkContentSchema } from "../src/lesson-homework.ts";
+import { parseLessonPlanDatesCsv } from "../server/lesson-plan-dates.ts";
 import { previewAliases, previewWords } from "./preview-words.ts";
 import { jerusalemDate, jerusalemTime } from "../server/calendar.ts";
 import sentences from "../server/practice-sentences.fixture.json" with { type: "json" };
@@ -64,6 +65,10 @@ await app.store.addExamItems(
 // PREVIEW_LESSON_HOMEWORK imports a lesson-plan homework file (import format),
 // `fixture` for the invented test plans, or `empty` for none, and adds two
 // local lessons with invented titles: one plan 07 matches, one no plan matches.
+// It also imports the invented date template and adds three lessons that share
+// one generic title, as synced lessons do: the template maps the first date to
+// plan 07 and the second to plan 08, which the fixture lacks. The third date
+// is not mapped.
 const lessonHomework = process.env.PREVIEW_LESSON_HOMEWORK;
 if (lessonHomework && lessonHomework !== "empty")
   await app.store.addLessonHomework(
@@ -78,6 +83,17 @@ if (lessonHomework && lessonHomework !== "empty")
       ),
     ),
   );
+const weeklyDates = ["2030-01-06", "2030-01-13", "2030-01-20"];
+if (lessonHomework) {
+  const dates = parseLessonPlanDatesCsv(
+    await readFile(
+      new URL("lesson-plan-dates.example.csv", import.meta.url),
+      "utf8",
+    ),
+  );
+  if (dates.refused.length) throw new Error(dates.refused.join("\n"));
+  await app.store.addLessonPlanDates(dates.rows);
+}
 // Mail the preview pretended to send, decoded, for GET /preview/mail.
 const sentMail = [];
 let day = addDays(jerusalemDate(), 1);
@@ -245,6 +261,15 @@ await app.store.save(
             status: "booked",
             notes: "",
           },
+          ...weeklyDates.map((date) => ({
+            id: `preview-weekly-${date}`,
+            title: "Fixture weekly class",
+            date,
+            start: 600,
+            duration: 60,
+            status: "booked",
+            notes: "",
+          })),
         ]
       : current.state.lessons,
     words,

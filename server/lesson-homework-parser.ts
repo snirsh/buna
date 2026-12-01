@@ -152,8 +152,8 @@ export type SourceRules = {
   keep: readonly HomeworkItemStyle[];
   /** Inside a block every `■` line is a group label, never a stop. */
   squareLinesAreLabels: boolean;
-  /** Skip a typed-`###` block of more than `largeBlockItems` items that follows a collected block. */
-  skipTrailingMarkdown: boolean;
+  /** A typed-`###` block of more than `largeBlockItems` items that follows a collected block may be a pasted copy. */
+  trailingMarkdownIsCopy: boolean;
 };
 
 export type HomeworkRules = {
@@ -173,7 +173,7 @@ const lessonPlanRules: SourceRules = {
   afterStop: "next-heading",
   keep: ["numbered", "bullet", "plain", "table"],
   squareLinesAreLabels: false,
-  skipTrailingMarkdown: true,
+  trailingMarkdownIsCopy: true,
 };
 
 /** Every stop and include rule, per source kind. Pass a changed copy as `options.rules`. */
@@ -191,7 +191,7 @@ export const homeworkRules: HomeworkRules = {
       afterStop: "unattributed",
       keep: ["numbered", "bullet", "table"],
       squareLinesAreLabels: true,
-      skipTrailingMarkdown: false,
+      trailingMarkdownIsCopy: false,
     },
   },
 };
@@ -395,7 +395,7 @@ function collectSegment(
   lines: Line[],
   kindRules: SourceRules,
   rules: HomeworkRules,
-  includeTrailingMarkdown: boolean,
+  skipTrailingMarkdown: boolean,
 ) {
   const blocks: OpenBlock[] = [];
   let open: OpenBlock | null = null;
@@ -446,8 +446,8 @@ function collectSegment(
   const skippedTrailingBlocks: number[] = [];
   for (const block of blocks) {
     if (
-      kindRules.skipTrailingMarkdown &&
-      !includeTrailingMarkdown &&
+      skipTrailingMarkdown &&
+      kindRules.trailingMarkdownIsCopy &&
       block.typedHashes &&
       items.length > 0 &&
       block.items.length > rules.largeBlockItems
@@ -466,7 +466,7 @@ function collectSegment(
 function sourceCopies(
   source: HomeworkSourceInput,
   rules: HomeworkRules,
-  includeTrailingMarkdown: boolean,
+  skipTrailingMarkdown: boolean,
 ): Copy[] {
   const lines = source.blocks
     .filter((block) => block.kind === "table" || block.text.trim() !== "")
@@ -477,7 +477,7 @@ function sourceCopies(
         segmentLines,
         rules.sources[source.kind],
         rules,
-        includeTrailingMarkdown,
+        skipTrailingMarkdown,
       );
       if (!collected) return [];
       const { items } = collected;
@@ -542,15 +542,36 @@ export class HomeworkCopyMismatchError extends Error {
 }
 
 export type HomeworkParseOptions = {
-  /** Plan title by key. Default `Lesson plan 07`, or `Course syllabus`. */
+  /** Plan title by key. Default: `defaultTitles` (06b–20, syllabus), else `Lesson plan 02`. */
   titles?: Record<string, string>;
   /** Matchers by key. Default `lesson 7`, `plan 07`, `שיעור 7`; none for word keys. */
   matchers?: Record<string, LessonMatchers>;
   revision?: number;
   copyMismatch?: CopyMismatch;
-  includeTrailingMarkdown?: boolean;
+  /** Leave out a large trailing typed-`###` block that may be a pasted copy. */
+  skipTrailingMarkdown?: boolean;
   rules?: HomeworkRules;
 };
+
+/** Public English labels of the vocabulary sections (docs/VOCABULARY-SYNC.md). */
+const defaultTitles = new Map([
+  ["06b", "Countries & nationalities"],
+  ["07", "Days, months & time"],
+  ["08", "Food, drink & ordering at a restaurant"],
+  ["09", "Shopping, prices, colors & clothes"],
+  ["10", "Daily routine & verbs"],
+  ["11", "Describing people & places"],
+  ["12", "Getting around town, transport & directions"],
+  ["13", "My home: rooms & furniture"],
+  ["14", "Weather & seasons"],
+  ["15", "Free time & hobbies"],
+  ["16", "Body & health: at the doctor"],
+  ["17", "Future plans"],
+  ["18", "What did you do yesterday? Past tense"],
+  ["19", "Travel: airport & hotel"],
+  ["20", "Final review & A1 self-test"],
+  ["syllabus", "Course syllabus"],
+]);
 
 const sameItems = (a: readonly DraftItem[], b: readonly DraftItem[]) =>
   JSON.stringify(a.map((item) => [item.style, item.body, item.groupLabel])) ===
@@ -583,7 +604,7 @@ export function parseLessonHomework(
     for (const copy of sourceCopies(
       source,
       rules,
-      options.includeTrailingMarkdown ?? false,
+      options.skipTrailingMarkdown ?? false,
     ))
       byPlan.set(copy.planKey, [...(byPlan.get(copy.planKey) ?? []), copy]);
 
@@ -630,9 +651,7 @@ export function parseLessonHomework(
       revision: options.revision ?? 1,
       title: Object.hasOwn(titles, planKey)
         ? titles[planKey]
-        : planKey === "syllabus"
-          ? "Course syllabus"
-          : `Lesson plan ${planKey}`,
+        : (defaultTitles.get(planKey) ?? `Lesson plan ${planKey}`),
       matchers: Object.hasOwn(matchers, planKey)
         ? matchers[planKey]
         : defaultMatchers(planKey),
@@ -685,7 +704,7 @@ export function formatHomeworkReport(report: HomeworkParseReport): string {
         parts.push(`${copy.skippedLines} plain lines skipped`);
       for (const size of copy.skippedTrailingBlocks)
         parts.push(
-          `skipped a trailing ### block of ${size} items (--include-trailing-markdown keeps it)`,
+          `skipped a trailing ### block of ${size} items (--skip-trailing-markdown)`,
         );
       if (copy.unattributedBlocks)
         parts.push(
