@@ -2,10 +2,11 @@ import { createServer } from "node:http";
 import { rmSync } from "node:fs";
 import { mkdtemp, readdir, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { randomBytes, randomUUID } from "node:crypto";
 import { createApplication } from "../server/index.ts";
 import { addDays, stateSchema } from "../src/model.ts";
+import { homeworkContentSchema } from "../src/lesson-homework.ts";
 import { previewAliases, previewWords } from "./preview-words.ts";
 import { jerusalemDate, jerusalemTime } from "../server/calendar.ts";
 import sentences from "../server/practice-sentences.fixture.json" with { type: "json" };
@@ -60,6 +61,23 @@ const examContent = await Promise.all(
 await app.store.addExamItems(
   examItemSchema.array().parse([examFixture, ...examContent].flat()),
 );
+// PREVIEW_LESSON_HOMEWORK imports a lesson-plan homework file (import format),
+// `fixture` for the invented test plans, or `empty` for none, and adds two
+// local lessons with invented titles: one plan 07 matches, one no plan matches.
+const lessonHomework = process.env.PREVIEW_LESSON_HOMEWORK;
+if (lessonHomework && lessonHomework !== "empty")
+  await app.store.addLessonHomework(
+    homeworkContentSchema.parse(
+      JSON.parse(
+        await readFile(
+          lessonHomework === "fixture"
+            ? new URL("../server/lesson-homework.fixture.json", import.meta.url)
+            : resolve(lessonHomework),
+          "utf8",
+        ),
+      ),
+    ),
+  );
 // Mail the preview pretended to send, decoded, for GET /preview/mail.
 const sentMail = [];
 let day = addDays(jerusalemDate(), 1);
@@ -206,6 +224,29 @@ await app.store.setSecret(
 await app.store.save(
   stateSchema.parse({
     ...current.state,
+    lessons: lessonHomework
+      ? [
+          ...current.state.lessons,
+          {
+            id: "preview-plan-lesson",
+            title: "Lesson 7 · fixture practice",
+            date: day,
+            start: 600,
+            duration: 60,
+            status: "booked",
+            notes: "",
+          },
+          {
+            id: "preview-unmatched-lesson",
+            title: "Fixture conversation hour",
+            date: day,
+            start: 480,
+            duration: 60,
+            status: "booked",
+            notes: "",
+          },
+        ]
+      : current.state.lessons,
     words,
     homework: [
       {

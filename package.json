@@ -18,6 +18,8 @@
     "backup": "node --env-file-if-exists=.env scripts/backup.ts",
     "migrate:sqlite": "node --env-file-if-exists=.env scripts/migrate-sqlite.ts",
     "import:backup": "node --env-file-if-exists=.env scripts/import-backup.ts",
+    "import:lesson-homework": "node --env-file-if-exists=.env scripts/import-lesson-homework.ts",
+    "parse:lesson-homework": "node scripts/parse-lesson-homework.ts",
     "preview:teacher": "npm run build && node scripts/preview-teacher.mjs",
     "verify:rescheduling": "node scripts/verify-rescheduling-ui.mjs",
     "verify:practice": "node scripts/verify-practice-ui.mjs",
@@ -32,7 +34,8 @@
     "verify:forgiving": "npm run build && node scripts/verify-forgiving-ui.mjs",
     "verify:vocab": "npm run build && node scripts/verify-vocab-ui.mjs",
     "verify:listening": "node scripts/verify-listening-ui.mjs",
-    "verify:segmented": "node scripts/verify-segmented-ui.mjs"
+    "verify:segmented": "node scripts/verify-segmented-ui.mjs",
+    "verify:lesson-homework": "npm run build && node scripts/verify-lesson-homework-ui.mjs"
   },
   "dependencies": {
     "@electric-sql/pglite": "0.5.10",

@@ -38,6 +38,20 @@ import {
   type TopicAssignment,
   type TopicImportPlan,
 } from "../src/topics.ts";
+import {
+  comparePlanKeys,
+  homeworkItemSchema,
+  homeworkPlanSchema,
+  type HomeworkCatalog,
+  type HomeworkContent,
+  type HomeworkItem,
+  type HomeworkPlan,
+} from "../src/lesson-homework.ts";
+import {
+  compareHomeworkContent,
+  mismatchedItemIds,
+  type HomeworkImportReport,
+} from "./lesson-homework.ts";
 
 export const actorSchema = z.object({
   email: z.email(),
@@ -158,6 +172,11 @@ export class Store {
         await db.exec(`
       CREATE TABLE IF NOT EXISTS word_topics(id TEXT PRIMARY KEY,word_key TEXT NOT NULL,sphere TEXT NOT NULL);
       CREATE UNIQUE INDEX IF NOT EXISTS word_topics_word_sphere ON word_topics(word_key,sphere);
+    `);
+        await db.exec(`
+      CREATE TABLE IF NOT EXISTS lesson_homework_plans(plan_key TEXT NOT NULL,revision INTEGER NOT NULL,title TEXT NOT NULL,matchers TEXT NOT NULL,source TEXT NOT NULL,PRIMARY KEY(plan_key,revision));
+      CREATE TABLE IF NOT EXISTS lesson_homework(id TEXT PRIMARY KEY,plan_key TEXT NOT NULL,position INTEGER NOT NULL,body TEXT NOT NULL,style TEXT NOT NULL,group_label TEXT,source TEXT NOT NULL);
+      CREATE INDEX IF NOT EXISTS lesson_homework_plan ON lesson_homework(plan_key,position);
     `);
         await db
           .prepare("INSERT INTO workspace VALUES(1,?,0) ON CONFLICT DO NOTHING")
@@ -542,6 +561,119 @@ export class Store {
         phraseIdentity,
       ),
     };
+  }
+  /** Every stored plan revision and homework item. */
+  async lessonHomework(): Promise<{
+    plans: HomeworkPlan[];
+    items: HomeworkItem[];
+  }> {
+    const plans = await this.db
+      .prepare(
+        "SELECT plan_key,revision,title,matchers,source FROM lesson_homework_plans ORDER BY plan_key,revision",
+      )
+      .all();
+    const items = await this.db
+      .prepare(
+        "SELECT id,plan_key,position,body,style,group_label,source FROM lesson_homework ORDER BY plan_key,position,id",
+      )
+      .all();
+    return {
+      plans: plans.map((row) => homeworkPlanFromRow(row)),
+      items: items.map((row) => homeworkItemFromRow(row)),
+    };
+  }
+  /** Each plan's latest revision with its items. A plan with no items is left out. */
+  async lessonHomeworkCatalog(): Promise<HomeworkCatalog> {
+    const { plans, items } = await this.lessonHomework();
+    const latest = new Map<string, HomeworkPlan>();
+    for (const plan of plans)
+      if (plan.revision > (latest.get(plan.planKey)?.revision ?? 0))
+        latest.set(plan.planKey, plan);
+    return {
+      plans: [...latest.values()]
+        .sort((a, b) => comparePlanKeys(a.planKey, b.planKey))
+        .map((plan) => ({
+          planKey: plan.planKey,
+          title: plan.title,
+          matchers: plan.matchers,
+          source: plan.source,
+          items: items
+            .filter((item) => item.planKey === plan.planKey)
+            .sort(
+              (a, b) =>
+                a.position - b.position ||
+                (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+            )
+            .map(({ id, position, body, style, groupLabel }) => ({
+              id,
+              position,
+              body,
+              style,
+              groupLabel,
+            })),
+        }))
+        .filter((plan) => plan.items.length > 0),
+    };
+  }
+  /**
+   * How an insert-only import of `content` would change the homework tables.
+   * Reads only. Throws, naming ids and never item text, when the import must
+   * be refused: a stored id or plan revision holds different content, or an
+   * item id does not come from its own body.
+   */
+  async compareLessonHomework(
+    content: HomeworkContent,
+  ): Promise<HomeworkImportReport> {
+    const report = compareHomeworkContent(await this.lessonHomework(), content);
+    const mismatched = mismatchedItemIds(content.items);
+    if (report.conflicts.length || mismatched.length)
+      throw new Error(
+        [
+          "The lesson homework import was refused. Nothing was written.",
+          report.conflicts.length
+            ? `Stored with different content: ${report.conflicts.join(", ")}.`
+            : "",
+          mismatched.length
+            ? `Id does not come from its body: ${mismatched.join(", ")}.`
+            : "",
+        ]
+          .filter(Boolean)
+          .join(" "),
+      );
+    return report;
+  }
+  /**
+   * Inserts the plan revisions and items that are missing. Never updates or
+   * deletes, and writes nothing when `compareLessonHomework` refuses.
+   */
+  async addLessonHomework(
+    content: HomeworkContent,
+  ): Promise<HomeworkImportReport> {
+    return this.db.bookingLock(async () => {
+      const report = await this.compareLessonHomework(content);
+      const plans = await this.db.query(
+        `INSERT INTO lesson_homework_plans(plan_key,revision,title,matchers,source)
+        SELECT plan_key,revision,title,matchers,source
+        FROM json_to_recordset($1::json) AS x(plan_key TEXT,revision INTEGER,title TEXT,matchers TEXT,source TEXT)
+        ON CONFLICT DO NOTHING`,
+        [homeworkPlanRows(content.plans)],
+      );
+      const items = await this.db.query(
+        `INSERT INTO lesson_homework(id,plan_key,position,body,style,group_label,source)
+        SELECT id,plan_key,position,body,style,group_label,source
+        FROM json_to_recordset($1::json) AS x(id TEXT,plan_key TEXT,position INTEGER,body TEXT,style TEXT,group_label TEXT,source TEXT)
+        ON CONFLICT DO NOTHING`,
+        [homeworkItemRows(content.items)],
+      );
+      if (
+        plans.changes !== report.plans.insert ||
+        items.changes !== report.items.insert
+      )
+        throw new Error(
+          "The lesson homework import wrote a different number of rows than it compared. Nothing was saved.",
+        );
+      return report;
+    });
   }
   /** Appends a student's attempt. A retry with the same id writes nothing. */
   async recordStudyAttempt(
@@ -935,5 +1067,65 @@ function phraseFromRow(row: unknown): Phrase {
     gloss: record.gloss,
     ...(record.hebrew ? { hebrew: record.hebrew } : {}),
     tags: asJson(record.tags),
+  });
+}
+const homeworkPlanRows = (plans: readonly HomeworkPlan[]) =>
+  JSON.stringify(
+    plans.map((plan) => ({
+      plan_key: plan.planKey,
+      revision: plan.revision,
+      title: plan.title,
+      matchers: JSON.stringify(plan.matchers),
+      source: plan.source,
+    })),
+  );
+const homeworkItemRows = (items: readonly HomeworkItem[]) =>
+  JSON.stringify(
+    items.map((item) => ({
+      id: item.id,
+      plan_key: item.planKey,
+      position: item.position,
+      body: item.body,
+      style: item.style,
+      group_label: item.groupLabel,
+      source: item.source,
+    })),
+  );
+const homeworkPlanRowSchema = z.object({
+  plan_key: z.string(),
+  revision: z.coerce.number(),
+  title: z.string(),
+  matchers: z.string(),
+  source: z.string(),
+});
+function homeworkPlanFromRow(row: unknown): HomeworkPlan {
+  const record = homeworkPlanRowSchema.parse(row);
+  return homeworkPlanSchema.parse({
+    planKey: record.plan_key,
+    revision: record.revision,
+    title: record.title,
+    matchers: JSON.parse(record.matchers),
+    source: record.source,
+  });
+}
+const homeworkItemRowSchema = z.object({
+  id: z.string(),
+  plan_key: z.string(),
+  position: z.coerce.number(),
+  body: z.string(),
+  style: z.string(),
+  group_label: z.string().nullable(),
+  source: z.string(),
+});
+function homeworkItemFromRow(row: unknown): HomeworkItem {
+  const record = homeworkItemRowSchema.parse(row);
+  return homeworkItemSchema.parse({
+    id: record.id,
+    planKey: record.plan_key,
+    position: record.position,
+    body: record.body,
+    style: record.style,
+    groupLabel: record.group_label,
+    source: record.source,
   });
 }

@@ -136,6 +136,11 @@ import {
   readPendingBooking,
 } from "./Rescheduling";
 import { CalendarConnection } from "./CalendarConnection";
+import {
+  LessonPlanHomework,
+  LessonPlanIndex,
+  useLessonPlans,
+} from "./LessonPlanHomework";
 import { SharedSettings } from "./SharedSettings";
 
 import {
@@ -3266,6 +3271,7 @@ function Lessons({
   const [proposing, setProposing] = useState<string | null>(null);
   const [proposalRefresh, setProposalRefresh] = useState(0);
   const [booking, setBooking] = useState(() => readPendingBooking() !== null);
+  const lessonPlans = useLessonPlans();
   const bookingRef = useRef<HTMLElement>(null);
   useEffect(() => {
     if (booking) {
@@ -3316,178 +3322,187 @@ function Lessons({
         }}
       />
       <div className="lessons-layout">
-        <section className="lesson-list" aria-label="Your lessons">
-          {lessons.length === 0 && (
-            <p className="quiet">
-              Your lesson list is empty. Book a lesson when you’re ready.
-            </p>
-          )}
-          {groupLessons(lessons, TODAY).map((group) => (
-            <section
-              key={group.id}
-              className={`lesson-group lesson-group-${group.id}`}
-              aria-labelledby={`lesson-group-${group.id}`}
-            >
-              <h2
-                className="lesson-group-title"
-                id={`lesson-group-${group.id}`}
+        <div>
+          <section className="lesson-list" aria-label="Your lessons">
+            {lessons.length === 0 && (
+              <p className="quiet">
+                Your lesson list is empty. Book a lesson when you’re ready.
+              </p>
+            )}
+            {groupLessons(lessons, TODAY).map((group) => (
+              <section
+                key={group.id}
+                className={`lesson-group lesson-group-${group.id}`}
+                aria-labelledby={`lesson-group-${group.id}`}
               >
-                {group.label}
-                <span className="lesson-group-count">
-                  {group.lessons.length}
-                </span>
-              </h2>
-              {group.lessons.map((lesson) => (
-                <article
-                  id={`lesson-${lesson.id}`}
-                  className={`lesson-list-item ${opened === lesson.id ? "lesson-expanded" : ""}`}
-                  key={lesson.id}
+                <h2
+                  className="lesson-group-title"
+                  id={`lesson-group-${group.id}`}
                 >
-                  <button
-                    className="lesson-row"
-                    aria-expanded={opened === lesson.id}
-                    onClick={() =>
-                      onOpen(opened === lesson.id ? null : lesson.id)
-                    }
+                  {group.label}
+                  <span className="lesson-group-count">
+                    {group.lessons.length}
+                  </span>
+                </h2>
+                {group.lessons.map((lesson) => (
+                  <article
+                    id={`lesson-${lesson.id}`}
+                    className={`lesson-list-item ${opened === lesson.id ? "lesson-expanded" : ""}`}
+                    key={lesson.id}
                   >
-                    <span className="date-block">
-                      <span>
-                        {new Intl.DateTimeFormat("en", {
-                          month: "short",
-                          timeZone: "UTC",
-                        }).format(new Date(`${lesson.date}T12:00:00Z`))}
-                      </span>
-                      <strong>{Number(lesson.date.slice(-2))}</strong>
-                    </span>
-                    <span className="lesson-row-copy">
-                      <h3>{lesson.title}</h3>
-                      <span>
-                        {new Intl.DateTimeFormat("en-GB", {
-                          weekday: "short",
-                          timeZone: "UTC",
-                        }).format(new Date(`${lesson.date}T12:00:00Z`))}{" "}
-                        · {formatTime(lesson.start)}–
-                        {formatTime(lesson.start + lesson.duration)} ·{" "}
-                        {lesson.duration} min
-                      </span>
-                      {lesson.origin.kind === "google" && (
-                        <small className="imported-source">
-                          From Google Calendar
-                        </small>
-                      )}
-                    </span>
-                    <Status
-                      tone={
-                        lesson.status === "completed"
-                          ? "green"
-                          : group.id === "past"
-                            ? "neutral"
-                            : "blue"
+                    <button
+                      className="lesson-row"
+                      aria-expanded={opened === lesson.id}
+                      onClick={() =>
+                        onOpen(opened === lesson.id ? null : lesson.id)
                       }
                     >
-                      {lesson.status === "completed"
-                        ? lesson.origin.kind === "google"
-                          ? "Past"
-                          : "Completed"
-                        : group.id === "past"
-                          ? "Past"
-                          : "Booked"}
-                    </Status>
-                    <Icon icon={ChevronDown} size={18} />
-                  </button>
-                  {opened === lesson.id && (
-                    <div className="lesson-details">
-                      {lesson.origin.kind === "google" && (
-                        <p className="imported-detail">
-                          Date and time are imported from Google Calendar.
-                          Suggest another time below, or change the event in
-                          Google Calendar and sync.
-                        </p>
-                      )}
-                      <label>
-                        Lesson notes
-                        <textarea
-                          rows={4}
-                          value={lesson.notes}
-                          onChange={(event) =>
-                            onChange(
-                              lessons.map((item) =>
-                                item.id === lesson.id
-                                  ? { ...item, notes: event.target.value }
-                                  : item,
-                              ),
-                            )
-                          }
-                          placeholder="What did you cover? What comes next?"
-                        />
-                      </label>
-                      {lesson.origin.kind === "google" &&
-                        lesson.status === "booked" && (
-                          <>
-                            <div className="lesson-booking-actions">
-                              <button
-                                className="button button-secondary"
-                                aria-expanded={proposing === lesson.id}
-                                onClick={() =>
-                                  setProposing(
-                                    proposing === lesson.id ? null : lesson.id,
-                                  )
-                                }
-                              >
-                                {proposing === lesson.id
-                                  ? "Close suggestion"
-                                  : "Suggest another time"}
-                              </button>
-                              <CancelLesson
-                                notify={notify}
-                                onRefresh={() =>
-                                  setProposalRefresh((value) => value + 1)
-                                }
-                                lesson={lesson}
-                                canChange={canChange}
-                                onComplete={(saved) => {
-                                  onWorkspace(saved);
-                                  setProposalRefresh((value) => value + 1);
-                                }}
-                              />
-                            </div>
-                            {proposing === lesson.id && (
-                              <ProposalComposer
-                                role={role}
-                                lesson={lesson}
-                                canChange={canChange}
-                                onCreated={() =>
-                                  setProposalRefresh((value) => value + 1)
-                                }
-                              />
-                            )}
-                          </>
+                      <span className="date-block">
+                        <span>
+                          {new Intl.DateTimeFormat("en", {
+                            month: "short",
+                            timeZone: "UTC",
+                          }).format(new Date(`${lesson.date}T12:00:00Z`))}
+                        </span>
+                        <strong>{Number(lesson.date.slice(-2))}</strong>
+                      </span>
+                      <span className="lesson-row-copy">
+                        <h3>{lesson.title}</h3>
+                        <span>
+                          {new Intl.DateTimeFormat("en-GB", {
+                            weekday: "short",
+                            timeZone: "UTC",
+                          }).format(new Date(`${lesson.date}T12:00:00Z`))}{" "}
+                          · {formatTime(lesson.start)}–
+                          {formatTime(lesson.start + lesson.duration)} ·{" "}
+                          {lesson.duration} min
+                        </span>
+                        {lesson.origin.kind === "google" && (
+                          <small className="imported-source">
+                            From Google Calendar
+                          </small>
                         )}
-                      <div className="lesson-detail-actions">
-                        <button className="text-link" onClick={onHomework}>
-                          Lesson homework
-                          <ArrowRight size={15} />
-                        </button>
+                      </span>
+                      <Status
+                        tone={
+                          lesson.status === "completed"
+                            ? "green"
+                            : group.id === "past"
+                              ? "neutral"
+                              : "blue"
+                        }
+                      >
+                        {lesson.status === "completed"
+                          ? lesson.origin.kind === "google"
+                            ? "Past"
+                            : "Completed"
+                          : group.id === "past"
+                            ? "Past"
+                            : "Booked"}
+                      </Status>
+                      <Icon icon={ChevronDown} size={18} />
+                    </button>
+                    {opened === lesson.id && (
+                      <div className="lesson-details">
+                        {lesson.origin.kind === "google" && (
+                          <p className="imported-detail">
+                            Date and time are imported from Google Calendar.
+                            Suggest another time below, or change the event in
+                            Google Calendar and sync.
+                          </p>
+                        )}
+                        <label>
+                          Lesson notes
+                          <textarea
+                            rows={4}
+                            value={lesson.notes}
+                            onChange={(event) =>
+                              onChange(
+                                lessons.map((item) =>
+                                  item.id === lesson.id
+                                    ? { ...item, notes: event.target.value }
+                                    : item,
+                                ),
+                              )
+                            }
+                            placeholder="What did you cover? What comes next?"
+                          />
+                        </label>
+                        <LessonPlanHomework
+                          lesson={lesson}
+                          plans={lessonPlans}
+                        />
                         {lesson.origin.kind === "google" &&
-                          role === "student" && (
-                            <a
-                              className="text-link"
-                              href={lesson.origin.url}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                            >
-                              Open in Google Calendar
-                              <ArrowRight size={15} />
-                            </a>
+                          lesson.status === "booked" && (
+                            <>
+                              <div className="lesson-booking-actions">
+                                <button
+                                  className="button button-secondary"
+                                  aria-expanded={proposing === lesson.id}
+                                  onClick={() =>
+                                    setProposing(
+                                      proposing === lesson.id
+                                        ? null
+                                        : lesson.id,
+                                    )
+                                  }
+                                >
+                                  {proposing === lesson.id
+                                    ? "Close suggestion"
+                                    : "Suggest another time"}
+                                </button>
+                                <CancelLesson
+                                  notify={notify}
+                                  onRefresh={() =>
+                                    setProposalRefresh((value) => value + 1)
+                                  }
+                                  lesson={lesson}
+                                  canChange={canChange}
+                                  onComplete={(saved) => {
+                                    onWorkspace(saved);
+                                    setProposalRefresh((value) => value + 1);
+                                  }}
+                                />
+                              </div>
+                              {proposing === lesson.id && (
+                                <ProposalComposer
+                                  role={role}
+                                  lesson={lesson}
+                                  canChange={canChange}
+                                  onCreated={() =>
+                                    setProposalRefresh((value) => value + 1)
+                                  }
+                                />
+                              )}
+                            </>
                           )}
+                        <div className="lesson-detail-actions">
+                          <button className="text-link" onClick={onHomework}>
+                            Lesson homework
+                            <ArrowRight size={15} />
+                          </button>
+                          {lesson.origin.kind === "google" &&
+                            role === "student" && (
+                              <a
+                                className="text-link"
+                                href={lesson.origin.url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                              >
+                                Open in Google Calendar
+                                <ArrowRight size={15} />
+                              </a>
+                            )}
+                        </div>
                       </div>
-                    </div>
-                  )}
-                </article>
-              ))}
-            </section>
-          ))}
-        </section>
+                    )}
+                  </article>
+                ))}
+              </section>
+            ))}
+          </section>
+          <LessonPlanIndex plans={lessonPlans} />
+        </div>
         <aside className="scheduling-aside">
           <Icon icon={CalendarDays} size={25} />
           <h2>A rhythm that fits.</h2>
