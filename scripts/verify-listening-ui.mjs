@@ -273,6 +273,19 @@ try {
     dialogue.some((line) => line.text === "Ursuleț: Bună ziua, Testică!"),
     "the second speaker's line is read with its name",
   );
+  const own = "Alegeți varianta care răspunde la întrebare.";
+  assert.equal(
+    (await s.card.locator("h2").textContent())?.trim(),
+    "Încercuiți litera variantei corecte.",
+    "the step heading keeps the first question's instruction",
+  );
+  const questions = s.card.locator(".drill-questions > li");
+  assert.equal(await questions.nth(0).getByText(own).count(), 0);
+  assert.equal(
+    await questions.nth(1).getByText(own).count(),
+    1,
+    "a question whose instruction differs from the heading shows its own",
+  );
   await s.choose(1, "A");
   await s.choose(2, "C");
   s.attempts.failNext = "fixture-listen-c-2";

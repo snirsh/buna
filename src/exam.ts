@@ -330,6 +330,15 @@ export function drillSteps(queue: readonly PublicExamItem[]): DrillStep[] {
   return steps;
 }
 
+/** A group may mix instructions, but the card heading shows only the first. */
+export function ownInstruction(
+  step: DrillStep,
+  item: PublicExamItem,
+): string | null {
+  const own = item.payload.instruction;
+  return own === step.items[0].payload.instruction ? null : own;
+}
+
 export function grammarPointsFor(
   items: readonly PublicExamItem[],
   skill: ExamSkill,

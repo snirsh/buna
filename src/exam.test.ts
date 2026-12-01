@@ -8,6 +8,7 @@ import {
   examContentProblems,
   examItemSchema,
   filterExamItems,
+  ownInstruction,
   recommendedInstruction,
   toPublicExamItem,
   type ExamItem,
@@ -54,7 +55,8 @@ test("the fixture is tiny, fake, and valid for every item type", () => {
   assert.match(text, /Testică/);
   assert.match(text, /inventat/);
   for (const entry of fixture)
-    assert.equal(entry.payload.instruction, recommendedInstruction[entry.itemType]);
+    if (entry.id !== "fixture-listen-c-2")
+      assert.equal(entry.payload.instruction, recommendedInstruction[entry.itemType]);
 });
 
 test("true/false accepts A or F, and the Romanian words, in either case", () => {
@@ -287,6 +289,11 @@ test("a listening group is one step under its script, and other items stay singl
     ],
   );
   assert.match(listening[2]?.script ?? "", /^Testică: .*\nUrsuleț: /u);
+  assert.deepEqual(
+    listening.map((step) => step.items.map((entry) => ownInstruction(step, entry))),
+    [[null, null], [null], [null, "Alegeți varianta care răspunde la întrebare."]],
+    "only a question whose instruction differs from the heading repeats it",
+  );
 
   const language = drillSteps(
     filterExamItems(items, { ...listeningFilter, skill: "language" }),

@@ -17,6 +17,7 @@ import {
   filterExamItems,
   formatPoints,
   grammarPointsFor,
+  ownInstruction,
   partBlurb,
   partsForSkill,
   skillLabel,
@@ -477,6 +478,7 @@ export function ExamDrills({ onPractice }: { onPractice: () => void }) {
         {step.items.map((item, position) => {
           const number = position + 1;
           const result = results.get(item.id);
+          const instruction = ownInstruction(step, item);
           return (
             <li key={item.id}>
               <span className="drill-letter" aria-hidden="true">
@@ -484,6 +486,11 @@ export function ExamDrills({ onPractice }: { onPractice: () => void }) {
               </span>
               <div>
                 <span className="sr-only">Question {number}. </span>
+                {instruction && (
+                  <p className="quiet" lang="ro">
+                    {instruction}
+                  </p>
+                )}
                 <Prompt item={item} />
                 {feedback && result ? (
                   <ItemFeedback
