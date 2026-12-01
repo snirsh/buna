@@ -3,11 +3,14 @@ import type { ReactNode } from "react";
 import { dateLabel, TODAY, type Word } from "./model.ts";
 import { hebrewText } from "./hebrew.ts";
 import {
+  TOPIC_GROUPS,
   topicCoverage,
   topicSphere,
   wordsInTopic,
   weakestTopic,
   type TopicAssignment,
+  type TopicCoverage,
+  type TopicGroupId,
   type TopicId,
 } from "./topics.ts";
 
@@ -73,6 +76,55 @@ function Meter({
         </>
       )}
     </span>
+  );
+}
+
+function TopicCard({
+  topic,
+  onPack,
+}: {
+  topic: TopicCoverage;
+  onPack: (id: TopicId) => void;
+}) {
+  const tone =
+    topic.words === 0
+      ? "No words yet"
+      : topic.known === topic.words
+        ? "Covered"
+        : topic.known * 2 < topic.words
+          ? "Needs work"
+          : "In progress";
+  return (
+    <button
+      className="topic-card"
+      type="button"
+      onClick={() => onPack(topic.sphere)}
+    >
+      <TopicNames id={topic.sphere} />
+      <Meter known={topic.known} learning={topic.learning} fresh={topic.new} />
+      <span className="topic-counts">
+        <span>{count(topic.known)} known</span>
+        <span>{count(topic.learning)} learning</span>
+        <span>{count(topic.new)} new</span>
+      </span>
+      <span className="topic-practice-done">
+        Practice done {count(topic.practiceDone)} of {count(topic.words)}
+        {topic.due > 0 ? ` · ${count(topic.due)} due` : ""}
+      </span>
+      <span
+        className={`status ${
+          tone === "Covered"
+            ? "status-green"
+            : tone === "Needs work"
+              ? "status-yellow"
+              : tone === "In progress"
+                ? "status-blue"
+                : ""
+        }`}
+      >
+        {tone}
+      </span>
+    </button>
   );
 }
 
@@ -235,16 +287,19 @@ export function Topics({
     );
   }
   const weak = weakestTopic(report);
+  const inGroup = (group: TopicGroupId) =>
+    report.topics.filter((topic) => topicSphere(topic.sphere).group === group);
   return (
     <>
       <div className="page-heading">
         <div>
           <h1>Which topics are thin.</h1>
           <p>
-            Twelve spheres from the B1 exam. Known means familiar: three Easy
-            reviews in a row. Practice done means the word has been reviewed at
-            least once. Labels sit beside the word list, so a sync does not
-            move them.
+            {count(inGroup("exam").length)} topics from the B1 exam and{" "}
+            {count(inGroup("everyday").length)} for everyday language. Known
+            means familiar: three Easy reviews in a row. Practice done means the
+            word has been reviewed at least once. Labels sit beside the word
+            list, so a sync does not move them.
           </p>
         </div>
       </div>
@@ -267,57 +322,20 @@ export function Topics({
           {report.unassigned === 1 ? "word is" : "words are"} not in a topic yet.
         </p>
       )}
-      <div className="topic-grid">
-        {report.topics.map((topic) => {
-          const sphere = topicSphere(topic.sphere);
-          const tone =
-            topic.words === 0
-              ? "No words yet"
-              : topic.known === topic.words
-                ? "Covered"
-                : topic.known * 2 < topic.words
-                  ? "Needs work"
-                  : "In progress";
-          return (
-            <button
-              className="topic-card"
-              type="button"
-              key={topic.sphere}
-              onClick={() => onPack(topic.sphere)}
-              aria-label={`${sphere.en}, \u2067${sphere.he}\u2069. ${count(topic.known)} known, ${count(topic.learning)} learning, ${count(topic.new)} new. ${tone}.`}
-            >
-              <TopicNames id={topic.sphere} />
-              <Meter
-                known={topic.known}
-                learning={topic.learning}
-                fresh={topic.new}
-              />
-              <span className="topic-counts">
-                <span>{count(topic.known)} known</span>
-                <span>{count(topic.learning)} learning</span>
-                <span>{count(topic.new)} new</span>
-              </span>
-              <span className="topic-practice-done">
-                Practice done {count(topic.practiceDone)} of {count(topic.words)}
-                {topic.due > 0 ? ` · ${count(topic.due)} due` : ""}
-              </span>
-              <span
-                className={`status ${
-                  tone === "Covered"
-                    ? "status-green"
-                    : tone === "Needs work"
-                      ? "status-yellow"
-                      : tone === "In progress"
-                        ? "status-blue"
-                        : ""
-                }`}
-              >
-                {tone}
-              </span>
-            </button>
-          );
-        })}
-      </div>
+      {TOPIC_GROUPS.map((group) => (
+        <section
+          className="topic-group"
+          key={group.id}
+          aria-labelledby={`topic-group-${group.id}`}
+        >
+          <h2 id={`topic-group-${group.id}`}>{group.label}</h2>
+          <div className="topic-grid">
+            {inGroup(group.id).map((topic) => (
+              <TopicCard key={topic.sphere} topic={topic} onPack={onPack} />
+            ))}
+          </div>
+        </section>
+      ))}
     </>
   );
 }

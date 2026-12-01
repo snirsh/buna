@@ -57,6 +57,22 @@ test("Snir retains vocabulary, topics, practice, and account settings", () => {
   );
 });
 
+test("the everyday topics open as packs and as practice rounds", () => {
+  assert.equal(packFromHash("#/topics?pack=time"), "time");
+  assert.equal(packFromHash("#/topics?pack=people"), "people");
+  assert.equal(topicFromHash("#/practice?topic=countries"), "countries");
+  assert.equal(topicFromHash("#/practice?topic=basics"), "basics");
+  assert.equal(
+    canonicalHash("student", "#/topics?pack=time"),
+    "#/topics?pack=time",
+  );
+  assert.equal(
+    canonicalHash("student", "#/practice?topic=countries&x=1"),
+    "#/practice?topic=countries",
+  );
+  assert.equal(canonicalHash("teacher", "#/topics?pack=people"), "#/today");
+});
+
 test("Calendar management links open Lessons for either participant", async () => {
   const { lessonEventFromHash } = await import("./navigation.ts");
   const hash = "#/lessons?event=source%2Blesson";

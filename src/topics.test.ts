@@ -5,9 +5,12 @@ import { wordKey } from "./word-key.ts";
 import {
   normalizeTopicAssignment,
   planTopicImport,
+  TOPIC_GROUPS,
   topicCoverage,
   topicFileProblems,
+  topicIdSchema,
   topicPackFileSchema,
+  topicSpheres,
   weakestTopic,
   wordsInTopic,
   type TopicAssignment,
@@ -93,7 +96,99 @@ test("coverage counts known, learning, new, practice, and due once per sphere", 
   assert.equal(bySphere.health.missing, 1);
   assert.equal(bySphere.city.words, 0);
   assert.equal(report.unassigned, 1);
-  assert.equal(report.topics.length, 12);
+  assert.equal(report.topics.length, topicSpheres.length);
+});
+
+test("there are twelve B1 exam topics, then four everyday-language topics", () => {
+  assert.deepEqual(
+    TOPIC_GROUPS.map((group) => group.id),
+    ["exam", "everyday"],
+  );
+  assert.deepEqual(
+    topicSpheres.map((sphere) => sphere.group),
+    [...Array(12).fill("exam"), ...Array(4).fill("everyday")],
+  );
+  assert.deepEqual(
+    topicSpheres
+      .filter((sphere) => sphere.group === "everyday")
+      .map((sphere) => sphere.id),
+    ["time", "countries", "people", "basics"],
+  );
+  assert.equal(new Set(topicSpheres.map((sphere) => sphere.id)).size, 16);
+  assert.deepEqual(
+    topicIdSchema.options,
+    topicSpheres.map((sphere) => sphere.id),
+  );
+  assert.equal(topicIdSchema.safeParse("nope").success, false);
+});
+
+test("a topic file can file words under the everyday topics", () => {
+  const file = topicPackFileSchema.parse({
+    assignments: [
+      { id: "time-luni", wordKey: "luni", sphere: "time" },
+      { id: "time-marti", wordKey: "marți", sphere: "time" },
+      { id: "countries-romania", wordKey: "România", sphere: "countries" },
+      { id: "people-inalt", wordKey: "înalt", sphere: "people" },
+      { id: "basics-si", wordKey: "și", sphere: "basics" },
+    ],
+  });
+  assert.deepEqual(topicFileProblems(file), []);
+  const plan = planTopicImport([], file.assignments);
+  assert.deepEqual(
+    plan.insert.map((row) => [row.id, row.sphere]),
+    [
+      ["time-luni", "time"],
+      ["time-marti", "time"],
+      ["countries-romania", "countries"],
+      ["people-inalt", "people"],
+      ["basics-si", "basics"],
+    ],
+  );
+  assert.deepEqual([plan.differed, plan.conflicts], [[], []]);
+  assert.equal(
+    topicPackFileSchema.safeParse({
+      assignments: [{ id: "nope-luni", wordKey: "luni", sphere: "nope" }],
+    }).success,
+    false,
+  );
+});
+
+test("coverage, the weakest topic and a pack work for everyday topics", () => {
+  const words = [
+    word("luni", "familiar", "2026-12-20"),
+    word("marți", "new", today),
+    word("înalt", "learning", today, 1),
+    word("și", "new", today),
+  ];
+  const assignments: Pick<TopicAssignment, "wordKey" | "sphere">[] = [
+    { wordKey: "luni", sphere: "time" },
+    { wordKey: "marți", sphere: "time" },
+    { wordKey: "înalt", sphere: "people" },
+    { wordKey: "România", sphere: "countries" },
+  ];
+  const report = topicCoverage(words, assignments, today);
+  const bySphere = Object.fromEntries(
+    report.topics.map((topic) => [topic.sphere, topic]),
+  );
+  assert.deepEqual(bySphere.time, {
+    sphere: "time",
+    words: 2,
+    known: 1,
+    learning: 0,
+    new: 1,
+    practiceDone: 1,
+    due: 1,
+    missing: 0,
+  });
+  assert.equal(bySphere.people.learning, 1);
+  assert.equal(bySphere.countries.missing, 1);
+  assert.equal(bySphere.basics.words, 0);
+  assert.equal(report.unassigned, 1);
+  assert.equal(weakestTopic(report)?.sphere, "people");
+  assert.deepEqual(
+    wordsInTopic(words, assignments, "time").map((row) => row.romanian),
+    ["luni", "marți"],
+  );
 });
 
 test("a forgotten word still counts as practice done, and accents do not fold", () => {

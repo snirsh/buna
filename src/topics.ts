@@ -2,43 +2,91 @@ import { z } from "zod";
 import type { Word } from "./model.ts";
 import { wordKey } from "./word-key.ts";
 
+/** How the coverage page groups the topics, in display order. */
+export const TOPIC_GROUPS = [
+  { id: "exam", label: "B1 exam topics" },
+  { id: "everyday", label: "Everyday language" },
+] as const;
+export type TopicGroupId = (typeof TOPIC_GROUPS)[number]["id"];
+
 /**
- * The B1 exam's topic spheres. Labels only: no exam items, and no assignment
- * of the synced word list. A word joins a sphere through `word_topics`.
+ * The B1 exam's topic spheres, then everyday-language topics. Labels only: no
+ * exam items, and no assignment of the synced word list. A word joins a
+ * sphere through `word_topics`.
  */
 export const TOPIC_SPHERES = [
-  { id: "family", en: "Family", he: "משפחה", ro: "Familie" },
-  { id: "home", en: "Home", he: "בית", ro: "Casă" },
-  { id: "city", en: "City", he: "עיר", ro: "Oraș" },
-  { id: "shopping", en: "Shopping", he: "קניות", ro: "Cumpărături" },
-  { id: "health", en: "Health", he: "בריאות", ro: "Sănătate" },
-  { id: "travel", en: "Travel", he: "נסיעות", ro: "Călătorii" },
-  { id: "work", en: "Work", he: "עבודה", ro: "Muncă" },
-  { id: "education", en: "Education", he: "לימודים", ro: "Educație" },
-  { id: "leisure", en: "Leisure", he: "פנאי", ro: "Timp liber" },
-  { id: "food", en: "Food", he: "אוכל", ro: "Mâncare" },
-  { id: "weather", en: "Weather", he: "מזג אוויר", ro: "Vremea" },
-  { id: "services", en: "Services", he: "שירותים", ro: "Servicii" },
+  { id: "family", group: "exam", en: "Family", he: "משפחה", ro: "Familie" },
+  { id: "home", group: "exam", en: "Home", he: "בית", ro: "Casă" },
+  { id: "city", group: "exam", en: "City", he: "עיר", ro: "Oraș" },
+  {
+    id: "shopping",
+    group: "exam",
+    en: "Shopping",
+    he: "קניות",
+    ro: "Cumpărături",
+  },
+  { id: "health", group: "exam", en: "Health", he: "בריאות", ro: "Sănătate" },
+  { id: "travel", group: "exam", en: "Travel", he: "נסיעות", ro: "Călătorii" },
+  { id: "work", group: "exam", en: "Work", he: "עבודה", ro: "Muncă" },
+  {
+    id: "education",
+    group: "exam",
+    en: "Education",
+    he: "לימודים",
+    ro: "Educație",
+  },
+  { id: "leisure", group: "exam", en: "Leisure", he: "פנאי", ro: "Timp liber" },
+  { id: "food", group: "exam", en: "Food", he: "אוכל", ro: "Mâncare" },
+  {
+    id: "weather",
+    group: "exam",
+    en: "Weather",
+    he: "מזג אוויר",
+    ro: "Vremea",
+  },
+  {
+    id: "services",
+    group: "exam",
+    en: "Services",
+    he: "שירותים",
+    ro: "Servicii",
+  },
+  {
+    id: "time",
+    group: "everyday",
+    en: "Time, dates & routine",
+    he: "זמן, תאריכים ושגרה",
+    ro: "Timp, date și rutină",
+  },
+  {
+    id: "countries",
+    group: "everyday",
+    en: "Countries & nationalities",
+    he: "מדינות ולאומים",
+    ro: "Țări și naționalități",
+  },
+  {
+    id: "people",
+    group: "everyday",
+    en: "People & description",
+    he: "תיאור אנשים",
+    ro: "Oameni și descrieri",
+  },
+  {
+    id: "basics",
+    group: "everyday",
+    en: "Basics & grammar",
+    he: "יסודות ודקדוק",
+    ro: "Bazele și gramatică",
+  },
 ] as const;
 
-export const topicIdSchema = z.enum([
-  "family",
-  "home",
-  "city",
-  "shopping",
-  "health",
-  "travel",
-  "work",
-  "education",
-  "leisure",
-  "food",
-  "weather",
-  "services",
-]);
+export const topicIdSchema = z.enum(TOPIC_SPHERES.map((sphere) => sphere.id));
 export type TopicId = z.infer<typeof topicIdSchema>;
 
 export interface TopicSphere {
   id: TopicId;
+  group: TopicGroupId;
   en: string;
   he: string;
   ro: string;
