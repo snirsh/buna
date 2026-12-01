@@ -46,10 +46,10 @@ const optionalTables = new Set([
   "lesson_homework_attempts",
 ]);
 
+/** Each of `names` that exists, and whether this role may read it. */
 async function presentTables(store: Store, names: string[]) {
-  if (names.length === 0) return new Set<string>();
   const found = await store.db.query(
-    `SELECT c.relname AS name
+    `SELECT c.relname AS name, has_table_privilege(c.oid, 'SELECT') AS readable
        FROM pg_catalog.pg_class AS c
        JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace
       WHERE n.nspname = current_schema()
@@ -57,11 +57,11 @@ async function presentTables(store: Store, names: string[]) {
         AND c.relname = ANY($1)`,
     [names],
   );
-  return new Set(
-    found.rows.map((row) => {
-      const name = (row as { name: string }).name;
-      return name;
-    }),
+  return new Map(
+    (found.rows as { name: string; readable: boolean }[]).map((row) => [
+      row.name,
+      row.readable,
+    ]),
   );
 }
 
@@ -72,7 +72,9 @@ async function presentTables(store: Store, names: string[]) {
  * cannot be read. If a study, writing, exam, topic, lesson homework, lesson
  * plan date, homework key or homework answer table is missing, it is recorded
  * as an empty array so a backup taken before Store.open creates them still
- * succeeds and stays read-only.
+ * succeeds and stays read-only. One of those tables that this role may not
+ * read, such as the answers for the keeper role, is left out, listed under
+ * `skippedTables`, and named on stderr.
  */
 export async function backupDatabase(
   store: Store,
@@ -84,23 +86,36 @@ export async function backupDatabase(
     `buna-${new Date().toISOString().replaceAll(":", "-")}.json`,
   );
   const snapshot: Record<string, unknown[]> = {};
+  const skippedTables: string[] = [];
   await store.db.transaction(async () => {
     await store.db.query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ");
     const optionalPresent = await presentTables(store, [...optionalTables]);
     for (const table of tables) {
-      if (optionalTables.has(table) && !optionalPresent.has(table)) {
-        snapshot[table] = [];
-        continue;
+      if (optionalTables.has(table)) {
+        const readable = optionalPresent.get(table);
+        if (readable === undefined) {
+          snapshot[table] = [];
+          continue;
+        }
+        if (!readable) {
+          skippedTables.push(table);
+          continue;
+        }
       }
       snapshot[table] = (await store.db.query(`SELECT * FROM ${table}`)).rows;
     }
   });
+  if (skippedTables.length > 0)
+    process.stderr.write(
+      `Skipped, this role cannot read: ${skippedTables.join(", ")}\n`,
+    );
   await writeFile(
     output,
     JSON.stringify(
       {
         format: "buna-postgres-v1",
         createdAt: new Date().toISOString(),
+        ...(skippedTables.length > 0 ? { skippedTables } : {}),
         tables: snapshot,
       },
       null,

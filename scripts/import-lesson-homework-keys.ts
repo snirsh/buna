@@ -144,9 +144,10 @@ function backupChildEnv(databaseUrl: string | null): NodeJS.ProcessEnv {
 }
 async function backupFirst(): Promise<string> {
   const script = fileURLToPath(new URL("./backup.ts", import.meta.url));
-  const { stdout } = await execute(process.execPath, [script], {
+  const { stdout, stderr } = await execute(process.execPath, [script], {
     env: backupChildEnv(url),
   });
+  process.stderr.write(stderr);
   const saved = stdout.match(/saved to (.+)\n/u);
   if (!saved)
     throw new Error("Backup did not report a file. Nothing was written.");

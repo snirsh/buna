@@ -325,6 +325,60 @@ test("a backup holds keys and answers, and records them empty when the tables ar
   }
 });
 
+test("a backup by a role that cannot read the answers skips and names that table", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "buna-keeper-backup-"));
+  try {
+    await withStore(join(directory, "database"), async (store) => {
+      await store.addLessonHomework(content);
+      await store.addLessonHomeworkKeys(keys);
+      const student = await store.claim(
+        await store.invite("owner@example.com", "student"),
+        "long-enough-password",
+        "Teacher",
+      );
+      await store.recordHomeworkAttempt(student, {
+        itemId: unkeyed,
+        answer: "Zuzu.",
+      });
+      await store.db.exec(`
+        CREATE ROLE keeper;
+        GRANT SELECT ON ALL TABLES IN SCHEMA public TO keeper;
+        REVOKE SELECT ON lesson_homework_attempts FROM keeper;
+        SET ROLE keeper;
+      `);
+      const warnings: string[] = [];
+      t.mock.method(process.stderr, "write", (text: string) => {
+        warnings.push(text);
+        return true;
+      });
+      const output = await backupDatabase(store, join(directory, "backups"));
+      t.mock.restoreAll();
+      const snapshot = JSON.parse(await readFile(output, "utf8")) as {
+        skippedTables: string[];
+        tables: Record<string, Record<string, unknown>[]>;
+      };
+      assert.deepEqual(snapshot.skippedTables, ["lesson_homework_attempts"]);
+      assert.equal("lesson_homework_attempts" in snapshot.tables, false);
+      assert.equal(snapshot.tables.lesson_homework_keys?.length, keys.length);
+      assert.equal(snapshot.tables.users?.length, 1);
+      assert.deepEqual(warnings, [
+        "Skipped, this role cannot read: lesson_homework_attempts\n",
+      ]);
+
+      await store.db.exec(
+        "RESET ROLE; REVOKE SELECT ON users FROM keeper; SET ROLE keeper",
+      );
+      await assert.rejects(
+        backupDatabase(store, join(directory, "backups")),
+        (error: { code?: string }) => error.code === "42501",
+      );
+      await store.db.exec("RESET ROLE");
+    });
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 test("the key import previews, backs up and inserts, and refuses conflicts, unknown ids and bad files by id", async () => {
   const directory = await mkdtemp(join(tmpdir(), "buna-homework-keys-"));
   const databasePath = join(directory, "database");
