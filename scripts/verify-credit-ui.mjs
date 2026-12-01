@@ -39,7 +39,7 @@ const publicPage = (name) => ({
   ready: "body > footer",
   scope: "body > footer",
   texts: [],
-  links: ["About Bună", "Privacy", "Contact Snir"],
+  links: ["About Bună", "Privacy", "Open an issue on GitHub"],
 });
 const screens = [
   {
