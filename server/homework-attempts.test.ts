@@ -459,9 +459,13 @@ test("a restore refuses a keeper backup unless --allow-partial, then warns that 
     const restoreScript = fileURLToPath(
       new URL("../scripts/import-backup.ts", import.meta.url),
     );
+    const env: NodeJS.ProcessEnv = { ...process.env, DATABASE_URL: "" };
+    delete env.VERCEL;
+    delete env.VERCEL_ENV;
+    delete env.NODE_ENV;
     const run = (args: string[]) =>
       promisify(execFile)(process.execPath, [restoreScript, ...args], {
-        env: { ...process.env, DATABASE_URL: "" },
+        env,
       }).catch((failed: { stderr: string; code: number }) => failed);
 
     const refused = (await run([partialPath])) as {
