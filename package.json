@@ -19,6 +19,7 @@
     "migrate:sqlite": "node --env-file-if-exists=.env scripts/migrate-sqlite.ts",
     "import:backup": "node --env-file-if-exists=.env scripts/import-backup.ts",
     "import:lesson-homework": "node --env-file-if-exists=.env scripts/import-lesson-homework.ts",
+    "import:lesson-homework-keys": "node --env-file-if-exists=.env scripts/import-lesson-homework-keys.ts",
     "import:lesson-plan-dates": "node --env-file-if-exists=.env scripts/import-lesson-plan-dates.ts",
     "parse:lesson-homework": "node scripts/parse-lesson-homework.ts",
     "preview:teacher": "npm run build && node scripts/preview-teacher.mjs",

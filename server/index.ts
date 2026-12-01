@@ -45,7 +45,12 @@ import { buildVocabRound } from "./vocab-round.ts";
 import { checkSentenceAnswer, sentencesFor } from "../src/sentences.ts";
 import { sentenceLoader } from "./sentences.ts";
 import { topicResponseSchema } from "../src/topics.ts";
-import { homeworkCatalogSchema } from "../src/lesson-homework.ts";
+import {
+  homeworkAttemptInputSchema,
+  homeworkAttemptsSchema,
+  homeworkAttemptWriteSchema,
+  homeworkCatalogSchema,
+} from "../src/lesson-homework.ts";
 export type Config = CalendarConfig & {
   allowedOrigins: string[];
   databasePath: string;
@@ -631,6 +636,34 @@ export async function createApplication(config: Config) {
             homeworkCatalogSchema.parse(await store.lessonHomeworkCatalog()),
             { "Cache-Control": "no-store" },
           );
+        if (
+          url.pathname === "/api/lesson-homework/attempts" &&
+          method === "POST"
+        ) {
+          const input = homeworkAttemptInputSchema.parse(await body(request));
+          return json(
+            response,
+            200,
+            homeworkAttemptWriteSchema.parse(
+              await store.recordHomeworkAttempt(actor, input),
+            ),
+          );
+        }
+        if (
+          url.pathname === "/api/lesson-homework/attempts" &&
+          method === "GET"
+        ) {
+          const email =
+            actor.role === "student" ? actor.email : config.ownerEmail;
+          return json(
+            response,
+            200,
+            homeworkAttemptsSchema.parse({
+              attempts: email ? await store.latestHomeworkAttempts(email) : [],
+            }),
+            { "Cache-Control": "no-store" },
+          );
+        }
         if (url.pathname === "/api/exam/drills" && method === "GET") {
           owner(actor);
           return json(

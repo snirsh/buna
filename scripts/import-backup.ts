@@ -33,6 +33,8 @@ const snapshotSchema = z.object({
     lesson_homework_plans: z.array(row).default([]),
     lesson_homework: z.array(row).default([]),
     lesson_plan_dates: z.array(row).default([]),
+    lesson_homework_keys: z.array(row).default([]),
+    lesson_homework_attempts: z.array(row).default([]),
   }),
 });
 const file = process.argv[2];

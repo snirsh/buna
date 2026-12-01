@@ -2,6 +2,7 @@ import { Database } from "./database.ts";
 import {
   createHash,
   randomBytes,
+  randomUUID,
   scryptSync,
   timingSafeEqual,
 } from "node:crypto";
@@ -39,19 +40,28 @@ import {
   type TopicImportPlan,
 } from "../src/topics.ts";
 import {
+  checkAnswer,
   comparePlanKeys,
+  homeworkAttemptSchema,
   homeworkItemSchema,
   homeworkPlanSchema,
+  homeworkResults,
   isSyllabusPlan,
+  type HomeworkAttempt,
+  type HomeworkAttemptInput,
+  type HomeworkAttemptWrite,
   type HomeworkCatalog,
   type HomeworkContent,
   type HomeworkItem,
+  type HomeworkKey,
   type HomeworkPlan,
 } from "../src/lesson-homework.ts";
 import {
   compareHomeworkContent,
+  compareHomeworkKeys,
   mismatchedItemIds,
   type HomeworkImportReport,
+  type HomeworkKeysReport,
 } from "./lesson-homework.ts";
 import {
   compareLessonPlanDates,
@@ -187,6 +197,11 @@ export class Store {
     `);
         await db.exec(`
       CREATE TABLE IF NOT EXISTS lesson_plan_dates(lesson_date TEXT PRIMARY KEY,plan_key TEXT NOT NULL,source TEXT NOT NULL);
+    `);
+        await db.exec(`
+      CREATE TABLE IF NOT EXISTS lesson_homework_keys(item_id TEXT PRIMARY KEY,answers TEXT NOT NULL,source TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS lesson_homework_attempts(id TEXT PRIMARY KEY,user_email TEXT NOT NULL REFERENCES users(email),item_id TEXT NOT NULL,answer TEXT NOT NULL,result TEXT NOT NULL CHECK(result IN ('correct','incorrect','unchecked')),ts BIGINT NOT NULL);
+      CREATE INDEX IF NOT EXISTS lesson_homework_attempts_user_item ON lesson_homework_attempts(user_email,item_id,ts);
     `);
         await db
           .prepare("INSERT INTO workspace VALUES(1,?,0) ON CONFLICT DO NOTHING")
@@ -599,6 +614,16 @@ export class Store {
    */
   async lessonHomeworkCatalog(): Promise<HomeworkCatalog> {
     const { plans, items } = await this.lessonHomework();
+    const keyed = new Set(
+      z
+        .array(z.object({ item_id: z.string() }))
+        .parse(
+          await this.db
+            .prepare("SELECT item_id FROM lesson_homework_keys")
+            .all(),
+        )
+        .map((row) => row.item_id),
+    );
     const latest = new Map<string, HomeworkPlan>();
     for (const plan of plans)
       if (plan.revision > (latest.get(plan.planKey)?.revision ?? 0))
@@ -637,6 +662,7 @@ export class Store {
               body,
               style,
               groupLabel,
+              hasKey: keyed.has(id),
             })),
         }))
         .filter((plan) => plan.items.length > 0),
@@ -769,6 +795,164 @@ export class Store {
         );
       return report;
     });
+  }
+  /** Every stored book answer key, by item id. */
+  private async lessonHomeworkKeys(): Promise<Map<string, string[]>> {
+    const rows = z
+      .array(z.object({ item_id: z.string(), answers: z.string() }))
+      .parse(
+        await this.db
+          .prepare("SELECT item_id,answers FROM lesson_homework_keys")
+          .all(),
+      );
+    return new Map(
+      rows.map((row) => [row.item_id, storedAnswersSchema.parse(row.answers)]),
+    );
+  }
+  /**
+   * How an insert-only import of `keys` would change lesson_homework_keys.
+   * Reads only. Throws, naming ids and never answer text, when a stored key
+   * holds different answers or an id is not a lesson homework item.
+   */
+  async compareLessonHomeworkKeys(
+    keys: readonly HomeworkKey[],
+  ): Promise<HomeworkKeysReport> {
+    const items = z
+      .array(z.object({ id: z.string() }))
+      .parse(await this.db.prepare("SELECT id FROM lesson_homework").all());
+    const report = compareHomeworkKeys(
+      await this.lessonHomeworkKeys(),
+      new Set(items.map((item) => item.id)),
+      keys,
+    );
+    if (report.conflicts.length || report.unknownItems.length)
+      throw new Error(
+        [
+          "The lesson homework key import was refused. Nothing was written.",
+          report.conflicts.length
+            ? `Stored with different answers: ${report.conflicts.join(", ")}.`
+            : "",
+          report.unknownItems.length
+            ? `Not a lesson homework item: ${report.unknownItems.join(", ")}.`
+            : "",
+        ]
+          .filter(Boolean)
+          .join(" "),
+      );
+    return report;
+  }
+  /**
+   * Inserts the keys that are missing, as book answers. Never updates or
+   * deletes, and writes nothing when `compareLessonHomeworkKeys` refuses.
+   */
+  async addLessonHomeworkKeys(
+    keys: readonly HomeworkKey[],
+  ): Promise<HomeworkKeysReport> {
+    return this.db.bookingLock(async () => {
+      const report = await this.compareLessonHomeworkKeys(keys);
+      const written = await this.db.query(
+        `INSERT INTO lesson_homework_keys(item_id,answers,source)
+        SELECT item_id,answers,source
+        FROM json_to_recordset($1::json) AS x(item_id TEXT,answers TEXT,source TEXT)
+        ON CONFLICT DO NOTHING`,
+        [
+          JSON.stringify(
+            keys.map((key) => ({
+              item_id: key.itemId,
+              answers: JSON.stringify(key.answers),
+              source: "book",
+            })),
+          ),
+        ],
+      );
+      if (written.changes !== report.insert)
+        throw new Error(
+          "The lesson homework key import wrote a different number of rows than it compared. Nothing was saved.",
+        );
+      return report;
+    });
+  }
+  /**
+   * Saves Snir's answer to a lesson homework item, checked against the item's
+   * book answers when it has them. The teacher's call reads and writes nothing.
+   */
+  async recordHomeworkAttempt(
+    actor: Actor,
+    input: HomeworkAttemptInput,
+    now = Date.now(),
+  ): Promise<HomeworkAttemptWrite> {
+    if (actor.role !== "student") return { status: "teacher-skipped" };
+    const row = z
+      .object({ answers: z.string().nullable() })
+      .optional()
+      .parse(
+        await this.db
+          .prepare(
+            "SELECT k.answers FROM lesson_homework h LEFT JOIN lesson_homework_keys k ON k.item_id=h.id WHERE h.id=?",
+          )
+          .get(input.itemId),
+      );
+    if (!row) throw new ApiError(404, "Unknown homework item.");
+    const accepted =
+      row.answers === null ? null : storedAnswersSchema.parse(row.answers);
+    const fields = { itemId: input.itemId, answer: input.answer, ts: now };
+    const attempt: HomeworkAttempt = accepted
+      ? {
+          ...fields,
+          result: checkAnswer(input.answer, accepted) ? "correct" : "incorrect",
+          accepted,
+        }
+      : { ...fields, result: "unchecked" };
+    await this.db
+      .prepare(
+        "INSERT INTO lesson_homework_attempts(id,user_email,item_id,answer,result,ts) VALUES(?,?,?,?,?,?)",
+      )
+      .run(
+        randomUUID(),
+        actor.email,
+        attempt.itemId,
+        attempt.answer,
+        attempt.result,
+        now,
+      );
+    return { status: "recorded", attempt };
+  }
+  /**
+   * The email's latest answer per item, by item id. A checked answer carries
+   * its item's book answers; nothing else does.
+   */
+  async latestHomeworkAttempts(email: string): Promise<HomeworkAttempt[]> {
+    const rows = z
+      .array(
+        z.object({
+          item_id: z.string(),
+          answer: z.string(),
+          result: z.enum(homeworkResults),
+          ts: z.coerce.number(),
+          answers: z.string().nullable(),
+        }),
+      )
+      .parse(
+        await this.db
+          .prepare(
+            `SELECT DISTINCT ON (a.item_id) a.item_id,a.answer,a.result,a.ts,k.answers
+            FROM lesson_homework_attempts a LEFT JOIN lesson_homework_keys k ON k.item_id=a.item_id
+            WHERE a.user_email=?
+            ORDER BY a.item_id,a.ts DESC,a.id DESC`,
+          )
+          .all(email),
+      );
+    return rows.map((row) =>
+      homeworkAttemptSchema.parse({
+        itemId: row.item_id,
+        answer: row.answer,
+        ts: row.ts,
+        result: row.result,
+        ...(row.result === "unchecked"
+          ? {}
+          : { accepted: storedAnswersSchema.parse(row.answers) }),
+      }),
+    );
   }
   /** Appends a student's attempt. A retry with the same id writes nothing. */
   async recordStudyAttempt(
@@ -1221,6 +1405,11 @@ function homeworkItemFromRow(row: unknown): HomeworkItem {
     source: record.source,
   });
 }
+/** A key's answers column: a JSON array of strings. */
+const storedAnswersSchema = z
+  .string()
+  .transform((text) => JSON.parse(text))
+  .pipe(z.array(z.string()).min(1));
 const lessonPlanDateRowSchema = z.object({
   lesson_date: z.string(),
   plan_key: z.string(),

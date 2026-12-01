@@ -203,6 +203,7 @@ test("the store catalog shows each plan's latest revision and hides plans with n
           body: "כתבו לזוזו.",
           style: "numbered",
           groupLabel: null,
+          hasKey: false,
         },
       ]);
     });
@@ -460,6 +461,7 @@ test("GET /api/lesson-homework serves the catalog to both signed-in people and n
           assert.deepEqual(Object.keys(item).sort(), [
             "body",
             "groupLabel",
+            "hasKey",
             "id",
             "position",
             "style",

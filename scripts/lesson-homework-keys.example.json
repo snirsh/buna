@@ -1,0 +1,23 @@
+{
+  "keys": [
+    {
+      "itemId": "hw:03:7c8669c1a6",
+      "answers": ["pălării albastre"]
+    },
+    {
+      "itemId": "hw:06b:6b1a772e39",
+      "answers": ["מה צבע האוטובוס?"]
+    },
+    {
+      "itemId": "hw:07:98b7f0a0a1",
+      "answers": [
+        "Zuzu are o pălărie albastră.",
+        "Pălăria lui Zuzu este albastră."
+      ]
+    },
+    {
+      "itemId": "hw:07:e2f66451cb",
+      "answers": ["Pisica Zuzu cumpără o pălărie albastră."]
+    }
+  ]
+}

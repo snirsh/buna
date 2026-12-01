@@ -2,12 +2,16 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import fixture from "../server/lesson-homework.fixture.json" with { type: "json" };
 import {
+  checkAnswer,
   comparePlanKeys,
+  homeworkAttemptInputSchema,
   homeworkContentSchema,
   homeworkItemLang,
+  homeworkKeysFileSchema,
   homeworkPlanSchema,
   lessonMatchersSchema,
   matchesLesson,
+  normalizeAnswer,
   plansForLesson,
   type CatalogPlan,
   type LessonMatchers,
@@ -256,4 +260,143 @@ test("the import file refuses duplicates, unknown plans and ids from another pla
     }),
     /does not belong to plan 07/,
   );
+});
+
+const same = (a: string, b: string) =>
+  assert.equal(checkAnswer(a, [b]), true, `${a} should match ${b}`);
+const differs = (a: string, b: string) =>
+  assert.equal(checkAnswer(a, [b]), false, `${a} should not match ${b}`);
+
+test("an answer matches ignoring compatibility forms, case and spacing", () => {
+  same("ＺＵＺＵ", "Zuzu");
+  same("ﬁe", "fie");
+  same("ZUZU ARE O PĂLĂRIE", "zuzu are o pălărie");
+  same("  Zuzu \t are\n o   pălărie  ", "Zuzu are o pălărie");
+  differs("Zuzuare o pălărie", "Zuzu are o pălărie");
+});
+
+test("an answer matches without Romanian diacritics, and cedilla equals comma below", () => {
+  same("casa", "casă");
+  same("palarie", "pălărie");
+  same("in", "în");
+  same("caine", "câine");
+  same("sapte tari", "șapte țări");
+  same("şapte ţări", "șapte țări");
+  same("ŞAPTE ŢĂRI", "ȘAPTE ȚĂRI");
+  same("Şi", "și");
+  differs("casă mare", "casă");
+});
+
+test("trailing punctuation and quotes are dropped; punctuation inside counts", () => {
+  for (const mark of [
+    ".",
+    ",",
+    "!",
+    "?",
+    ";",
+    ":",
+    "…",
+    "'",
+    '"',
+    "”",
+    "“",
+    "„",
+    "«",
+    "»",
+    "’",
+    "‘",
+    "׳",
+    "״",
+  ])
+    same(`albastră${mark}`, "albastră");
+  same("Zuzu are o pălărie!?”  ", "Zuzu are o pălărie.");
+  same("albastră .", "albastră");
+  differs("da sigur", "da, sigur");
+  differs("ab", "a.b");
+  assert.equal(normalizeAnswer("a.b"), "a.b");
+  assert.equal(normalizeAnswer("Da, sigur."), "da, sigur");
+  differs("Da!", "„Da!”");
+});
+
+test("Hebrew answers ignore niqqud and cantillation and keep their letters", () => {
+  same("חָתוּל", "חתול");
+  same("חָת֖וּל", "חתול");
+  same("מה צבע האוטובוס", "מה צבע האוטובוס?");
+  same("בית־ספר", "בית ספר");
+  assert.equal(normalizeAnswer("כובע כחול"), "כובע כחול");
+  differs("כובע כחולמ", "כובע כחולם");
+  differs("חתול", "כלב");
+});
+
+test("any accepted answer is enough", () => {
+  const accepted = [
+    "Zuzu are o pălărie albastră.",
+    "Pălăria lui Zuzu este albastră.",
+  ];
+  assert.equal(checkAnswer("palaria lui zuzu este albastra", accepted), true);
+  assert.equal(checkAnswer("Zuzu are o pălărie verde.", accepted), false);
+});
+
+test("blank or punctuation-only text normalizes to nothing and is not an answer", () => {
+  for (const blank of ["", "   ", "...", "?!", "„”", " … "]) {
+    assert.equal(normalizeAnswer(blank), "", JSON.stringify(blank));
+    assert.equal(
+      homeworkAttemptInputSchema.safeParse({
+        itemId: "hw:07:98b7f0a0a1",
+        answer: blank,
+      }).success,
+      false,
+      JSON.stringify(blank),
+    );
+  }
+  assert.deepEqual(
+    homeworkAttemptInputSchema.parse({
+      itemId: "hw:07:98b7f0a0a1",
+      answer: "  Zuzu.  ",
+    }),
+    { itemId: "hw:07:98b7f0a0a1", answer: "Zuzu." },
+  );
+  for (const refused of [
+    { itemId: "hw:07:98b7f0a0a1", answer: "a".repeat(501) },
+    { itemId: "07:98b7f0a0a1", answer: "Zuzu" },
+    { itemId: "hw:07:98b7f0a0a1", answer: "Zuzu", extra: true },
+  ])
+    assert.equal(homeworkAttemptInputSchema.safeParse(refused).success, false);
+});
+
+test("the key file refuses empty, blank and duplicate keys, naming ids only", () => {
+  const key = (answers: unknown, itemId = "hw:07:98b7f0a0a1") => ({
+    itemId,
+    answers,
+  });
+  assert.deepEqual(
+    homeworkKeysFileSchema.parse({ keys: [key(["  albastră  "])] }),
+    { keys: [key(["albastră"])] },
+  );
+  for (const keys of [
+    [key([])],
+    [key([""])],
+    [key(["albastră", "  "])],
+    [key(["?!"])],
+    [key(["a".repeat(501)])],
+    [key(Array.from({ length: 51 }, (_, at) => `Zuzu ${at}`))],
+    [key(["albastră"], "hw:07:zz")],
+    [{ ...key(["albastră"]), source: "book" }],
+  ])
+    assert.equal(
+      homeworkKeysFileSchema.safeParse({ keys }).success,
+      false,
+      JSON.stringify(keys).slice(0, 80),
+    );
+  assert.equal(
+    homeworkKeysFileSchema.safeParse({ keys: [], extra: [] }).success,
+    false,
+  );
+  const twice = homeworkKeysFileSchema.safeParse({
+    keys: [key(["Zuzu are o pisică secretă."]), key(["Altceva."])],
+  });
+  assert.equal(twice.success, false);
+  const messages = JSON.stringify(twice.error?.issues);
+  assert.match(messages, /hw:07:98b7f0a0a1/);
+  assert.doesNotMatch(messages, /pisică secretă|Altceva/);
 });
