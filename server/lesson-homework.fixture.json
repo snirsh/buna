@@ -1,0 +1,127 @@
+{
+  "plans": [
+    {
+      "planKey": "03",
+      "revision": 1,
+      "title": "Plan 03: Zuzu goes to market",
+      "matchers": {
+        "titleContains": ["lesson 3", "plan 03", "שיעור 3"],
+        "titleRegex": null
+      },
+      "source": "lesson-plan"
+    },
+    {
+      "planKey": "06b",
+      "revision": 1,
+      "title": "Plan 06b: Hats on the bus",
+      "matchers": {
+        "titleContains": ["lesson 6b"],
+        "titleRegex": "\\bplan\\s*0?6b\\b"
+      },
+      "source": "lesson-plan"
+    },
+    {
+      "planKey": "07",
+      "revision": 1,
+      "title": "Lesson 7: Zuzu's blue hat",
+      "matchers": {
+        "titleContains": ["lesson 7", "plan 07", "שיעור 7"],
+        "titleRegex": null
+      },
+      "source": "booklet"
+    },
+    {
+      "planKey": "syllabus",
+      "revision": 1,
+      "title": "Course outline",
+      "matchers": {
+        "titleContains": [],
+        "titleRegex": null
+      },
+      "source": "syllabus"
+    }
+  ],
+  "items": [
+    {
+      "id": "hw:03:7ebda04686",
+      "planKey": "03",
+      "position": 0,
+      "body": "Repetă culorile cu Zuzu: albastru, roșu, verde.",
+      "style": "plain",
+      "groupLabel": null,
+      "source": "lesson-plan"
+    },
+    {
+      "id": "hw:03:e60583df20",
+      "planKey": "03",
+      "position": 1,
+      "body": "pălărie | כובע | albastră",
+      "style": "table",
+      "groupLabel": null,
+      "source": "lesson-plan"
+    },
+    {
+      "id": "hw:06b:6b1a772e39",
+      "planKey": "06b",
+      "position": 0,
+      "body": "כתבו שלוש שאלות לזוזו על האוטובוס הכחול.",
+      "style": "bullet",
+      "groupLabel": null,
+      "source": "lesson-plan"
+    },
+    {
+      "id": "hw:06b:aec47041f4",
+      "planKey": "06b",
+      "position": 1,
+      "body": "Ascultă cântecul despre pălării și notează cuvintele noi.",
+      "style": "bullet",
+      "groupLabel": null,
+      "source": "lesson-plan"
+    },
+    {
+      "id": "hw:07:98b7f0a0a1",
+      "planKey": "07",
+      "position": 0,
+      "body": "Scrie trei propoziții despre pălăria albastră a lui Zuzu.",
+      "style": "numbered",
+      "groupLabel": "■ Pălăriile albastre",
+      "source": "booklet"
+    },
+    {
+      "id": "hw:07:b0ffc025f5",
+      "planKey": "07",
+      "position": 1,
+      "body": "Desenează o pălărie și scrie culoarea ei în română.",
+      "style": "numbered",
+      "groupLabel": "■ Pălăriile albastre",
+      "source": "booklet"
+    },
+    {
+      "id": "hw:07:e2f66451cb",
+      "planKey": "07",
+      "position": 2,
+      "body": "תרגמו לרומנית: החתול זוזו קונה כובע כחול.",
+      "style": "numbered",
+      "groupLabel": "■ זוזו בשוק",
+      "source": "booklet"
+    },
+    {
+      "id": "hw:07:a63816475a",
+      "planKey": "07",
+      "position": 3,
+      "body": "pisică | חתול | Zuzu",
+      "style": "table",
+      "groupLabel": "■ זוזו בשוק",
+      "source": "booklet"
+    },
+    {
+      "id": "hw:syllabus:b61a431823",
+      "planKey": "syllabus",
+      "position": 0,
+      "body": "Fiecare lecție se termină cu o pălărie albastră nouă.",
+      "style": "plain",
+      "groupLabel": null,
+      "source": "syllabus"
+    }
+  ]
+}

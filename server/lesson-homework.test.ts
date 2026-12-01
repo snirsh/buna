@@ -1,0 +1,506 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { createHash, randomBytes } from "node:crypto";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
+import fixture from "./lesson-homework.fixture.json" with { type: "json" };
+import { backupDatabase } from "./backup.ts";
+import { createApplication, type Config } from "./index.ts";
+import {
+  compareHomeworkContent,
+  homeworkItemIds,
+  mismatchedItemIds,
+} from "./lesson-homework.ts";
+import { Store } from "./store.ts";
+import {
+  homeworkCatalogSchema,
+  homeworkContentSchema,
+  type HomeworkContent,
+  type HomeworkItem,
+  type HomeworkPlan,
+} from "../src/lesson-homework.ts";
+
+const content = homeworkContentSchema.parse(fixture);
+const script = fileURLToPath(
+  new URL("../scripts/import-lesson-homework.ts", import.meta.url),
+);
+
+const hash = (body: string) =>
+  createHash("sha256").update(body).digest("hex").slice(0, 10);
+
+function plan(
+  planKey: string,
+  revision = 1,
+  title = `Plan ${planKey}`,
+): HomeworkPlan {
+  return {
+    planKey,
+    revision,
+    title,
+    matchers: { titleContains: [`plan ${planKey}`], titleRegex: null },
+    source: "lesson-plan",
+  };
+}
+function items(planKey: string, bodies: string[]): HomeworkItem[] {
+  const ids = homeworkItemIds(planKey, bodies);
+  return bodies.map((body, position) => ({
+    id: ids[position] ?? "",
+    planKey,
+    position,
+    body,
+    style: "numbered",
+    groupLabel: null,
+    source: "lesson-plan",
+  }));
+}
+async function withStore<T>(path: string, run: (store: Store) => Promise<T>) {
+  const store = await Store.open(path);
+  try {
+    return await run(store);
+  } finally {
+    await store.close();
+  }
+}
+
+test("item ids hash the normalized body, survive an earlier insert, and number repeats", () => {
+  const before = homeworkItemIds("07", ["Zuzu are o pălărie.", "Desenează-l."]);
+  assert.deepEqual(before, [
+    `hw:07:${hash("Zuzu are o pălărie.")}`,
+    `hw:07:${hash("Desenează-l.")}`,
+  ]);
+  assert.deepEqual(
+    homeworkItemIds("07", [
+      "Un rând nou.",
+      "Zuzu are o pălărie.",
+      "Desenează-l.",
+    ]).slice(1),
+    before,
+  );
+  assert.deepEqual(homeworkItemIds("07", ["  Zuzu are\n o pălărie. "]), [
+    before[0],
+  ]);
+  const repeat = `hw:07:${hash("Repetă.")}`;
+  assert.deepEqual(
+    homeworkItemIds("07", ["Repetă.", "Altceva.", "Repetă.", "Repetă."]),
+    [repeat, `hw:07:${hash("Altceva.")}`, `${repeat}-2`, `${repeat}-3`],
+  );
+  assert.notEqual(homeworkItemIds("06b", ["Repetă."])[0], repeat);
+});
+
+test("the fixture is valid and every id comes from its own body", () => {
+  assert.deepEqual(mismatchedItemIds(content.items), []);
+  for (const { planKey } of content.plans) {
+    const own = content.items.filter((item) => item.planKey === planKey);
+    assert.deepEqual(
+      own.map((item) => item.id),
+      homeworkItemIds(
+        planKey,
+        own.map((item) => item.body),
+      ),
+      planKey,
+    );
+  }
+  const seven = content.plans.find((entry) => entry.planKey === "07");
+  assert.deepEqual(seven?.matchers, {
+    titleContains: ["lesson 7", "plan 07", "שיעור 7"],
+    titleRegex: null,
+  });
+  assert.equal(seven?.source, "booklet");
+  assert.deepEqual(content.plans.map((entry) => entry.planKey).sort(), [
+    "03",
+    "06b",
+    "07",
+    "syllabus",
+  ]);
+});
+
+test("compare reports inserts, unchanged rows, moved items and conflicts", () => {
+  const stored = {
+    plans: [plan("07")],
+    items: items("07", ["Unu.", "Doi.", "Trei."]),
+  };
+  const [one, two, three] = stored.items;
+  if (!one || !two || !three) throw new Error("Items missing.");
+  const added = items("07", ["Patru."])[0];
+  if (!added) throw new Error("Item missing.");
+  assert.deepEqual(
+    compareHomeworkContent(stored, {
+      plans: [plan("07"), plan("07", 2, "Plan 07, renamed")],
+      items: [
+        one,
+        { ...two, position: 5, body: "  Doi. " },
+        { ...added, position: 3 },
+      ],
+    }),
+    {
+      plans: { inFile: 2, insert: 1, unchanged: 1 },
+      items: { inFile: 3, insert: 1, unchanged: 2, moved: [two.id] },
+      conflicts: [],
+    },
+  );
+  assert.deepEqual(
+    compareHomeworkContent(stored, {
+      plans: [plan("07", 1, "Plan 07, renamed")],
+      items: [
+        { ...one, style: "bullet" },
+        { ...three, groupLabel: "■ Zuzu" },
+      ],
+    }).conflicts,
+    ["07@1", one.id, three.id].sort(),
+  );
+});
+
+test("the store catalog shows each plan's latest revision and hides plans with no items", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "buna-homework-store-"));
+  try {
+    await withStore(join(directory, "database"), async (store) => {
+      assert.deepEqual(await store.lessonHomeworkCatalog(), { plans: [] });
+      const seven = items("07", ["Scrie despre Zuzu.", "Desenează o pălărie."]);
+      await store.addLessonHomework({
+        plans: [plan("syllabus"), plan("07"), plan("20"), plan("06b")],
+        items: [
+          ...items("syllabus", ["O pălărie pe lecție."]),
+          { ...seven[1]!, position: 0 },
+          { ...seven[0]!, position: 0 },
+          ...items("06b", ["כתבו לזוזו."]),
+        ],
+      });
+      await store.addLessonHomework({
+        plans: [plan("07", 2, "Plan 07: Zuzu's blue hat")],
+        items: items("07", ["Un rând nou."]).map((item) => ({
+          ...item,
+          position: 1,
+        })),
+      });
+      const catalog = await store.lessonHomeworkCatalog();
+      assert.deepEqual(
+        catalog.plans.map((entry) => [entry.planKey, entry.title]),
+        [
+          ["06b", "Plan 06b"],
+          ["07", "Plan 07: Zuzu's blue hat"],
+          ["syllabus", "Plan syllabus"],
+        ],
+      );
+      const [first, second] = [seven[0]!.id, seven[1]!.id].sort();
+      assert.deepEqual(
+        catalog.plans[1]?.items.map((item) => item.id),
+        [first, second, homeworkItemIds("07", ["Un rând nou."])[0]],
+      );
+      assert.deepEqual(catalog.plans[0]?.items, [
+        {
+          id: homeworkItemIds("06b", ["כתבו לזוזו."])[0],
+          position: 0,
+          body: "כתבו לזוזו.",
+          style: "numbered",
+          groupLabel: null,
+        },
+      ]);
+    });
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("the store refuses a conflicting import whole and writes nothing", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "buna-homework-refuse-"));
+  try {
+    await withStore(join(directory, "database"), async (store) => {
+      await store.addLessonHomework(content);
+      const before = await store.lessonHomework();
+      const [first] = content.items;
+      if (!first) throw new Error("Fixture item missing.");
+      const fresh = items("07", ["Un rând nou."]);
+      for (const refused of [
+        {
+          ...content,
+          items: [...fresh, { ...first, style: "bullet" as const }],
+        },
+        {
+          plans: [{ ...content.plans[0]!, title: "Renamed" }, plan("20")],
+          items: items("20", ["Douăzeci."]),
+        },
+        { ...content, items: [{ ...fresh[0]!, id: "hw:07:0123456789" }] },
+      ] satisfies HomeworkContent[])
+        await assert.rejects(store.addLessonHomework(refused), /refused/);
+      assert.deepEqual(await store.lessonHomework(), before);
+    });
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("the import script previews, inserts only missing rows, and refuses changed content", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "buna-homework-import-"));
+  const databasePath = join(directory, "database");
+  const file = join(directory, "homework.json");
+  const moved = join(directory, "moved.json");
+  const edited = join(directory, "edited.json");
+  const [first, second] = content.items;
+  if (!first || !second) throw new Error("Fixture items missing.");
+  const secret = "Zuzu poartă în secret o pălărie verde.";
+  await writeFile(file, JSON.stringify(content));
+  await writeFile(
+    moved,
+    JSON.stringify({
+      ...content,
+      items: content.items.map((item) =>
+        item.id === second.id ? { ...item, position: 9 } : item,
+      ),
+    }),
+  );
+  await writeFile(
+    edited,
+    JSON.stringify({
+      ...content,
+      items: content.items.map((item) =>
+        item.id === first.id ? { ...item, body: secret } : item,
+      ),
+    }),
+  );
+  const run = async (
+    path: string | null,
+    args: string[] = [],
+    cwd?: string,
+  ) => {
+    const env: NodeJS.ProcessEnv = {
+      ...process.env,
+      BUNA_KEEPER_DATABASE_URL: "",
+      DATABASE_URL: "",
+      DATABASE_PATH: databasePath,
+    };
+    if (path === null) delete env.LESSON_HOMEWORK_PATH;
+    else env.LESSON_HOMEWORK_PATH = path;
+    const done: { stdout: string; stderr: string; code?: number } =
+      await promisify(execFile)(process.execPath, [script, ...args], {
+        env,
+        ...(cwd ? { cwd } : {}),
+      }).catch(
+        (failed: { stdout: string; stderr: string; code: number }) => failed,
+      );
+    return { ...done, exitCode: done.code ?? 0 };
+  };
+  const stored = () =>
+    withStore(databasePath, (store) => store.lessonHomework());
+  try {
+    const early = await run(file, ["--apply"]);
+    assert.equal(early.exitCode, 1);
+    assert.match(early.stderr, /does not exist yet\. Deploy the app first/);
+    await (await Store.open(databasePath)).close();
+
+    const missing = await run(null, [], directory);
+    assert.equal(missing.exitCode, 1);
+    assert.match(
+      missing.stderr,
+      /No lesson homework at data\/lesson-homework\/homework\.json/,
+    );
+    assert.match((await run(file, ["--force"])).stderr, /Usage:/);
+
+    const preview = await run(file);
+    assert.equal(preview.exitCode, 0, preview.stderr);
+    assert.deepEqual(JSON.parse(preview.stdout), {
+      mode: "dry-run",
+      target: `local ${databasePath}`,
+      file,
+      deletes: 0,
+      updates: 0,
+      plans: { inFile: 4, wouldInsert: 4, unchanged: 0 },
+      items: { inFile: 9, wouldInsert: 9, unchanged: 0, moved: [] },
+    });
+    assert.deepEqual(await stored(), { plans: [], items: [] });
+
+    const applied = JSON.parse((await run(file, ["--apply"])).stdout);
+    assert.equal(applied.mode, "applied");
+    assert.deepEqual(applied.plans, { inFile: 4, inserted: 4, unchanged: 0 });
+    assert.deepEqual(applied.items, {
+      inFile: 9,
+      inserted: 9,
+      unchanged: 0,
+      moved: [],
+    });
+    const byKey = (a: { id: string }, b: { id: string }) =>
+      a.id < b.id ? -1 : 1;
+    const after = await stored();
+    assert.deepEqual(
+      [...after.items].sort(byKey),
+      [...content.items].sort(byKey),
+    );
+    assert.equal(after.plans.length, 4);
+
+    const again = JSON.parse((await run(file, ["--apply"])).stdout);
+    assert.deepEqual(again.plans, { inFile: 4, inserted: 0, unchanged: 4 });
+    assert.deepEqual(again.items, {
+      inFile: 9,
+      inserted: 0,
+      unchanged: 9,
+      moved: [],
+    });
+
+    const shuffled = await run(moved, ["--apply"]);
+    assert.equal(shuffled.exitCode, 0, shuffled.stderr);
+    assert.deepEqual(JSON.parse(shuffled.stdout).items.moved, [second.id]);
+    assert.deepEqual(await stored(), after);
+
+    for (const args of [[], ["--apply"]]) {
+      const refused = await run(edited, args);
+      assert.equal(refused.exitCode, 1, args.join(" "));
+      assert.equal(refused.stdout, "");
+      assert.ok(refused.stderr.includes(first.id), refused.stderr);
+      assert.ok(!refused.stderr.includes(secret), refused.stderr);
+      assert.ok(!refused.stderr.includes("pălărie verde"), refused.stderr);
+    }
+    assert.deepEqual(await stored(), after);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+function settings(path: string): Config {
+  return {
+    origin: "http://127.0.0.1",
+    allowedOrigins: ["http://127.0.0.1"],
+    ownerEmail: "owner@example.com",
+    teacherEmail: "teacher@example.com",
+    teacherName: "Teacher",
+    vacationsCalendarTitle: null,
+    googleClientId: "",
+    googleClientSecret: "",
+    encryptionKey: randomBytes(32).toString("base64"),
+    databasePath: path,
+    databaseUrl: null,
+    vercel: false,
+    port: 0,
+    production: false,
+  };
+}
+
+test("GET /api/lesson-homework serves the catalog to both signed-in people and nothing else", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "buna-homework-http-"));
+  const config = settings(join(directory, "database"));
+  const app = await createApplication(config);
+  await new Promise<void>((resolve) =>
+    app.server.listen(0, "127.0.0.1", resolve),
+  );
+  const address = app.server.address();
+  if (!address || typeof address === "string")
+    throw new Error("No test server address");
+  config.origin = `http://127.0.0.1:${address.port}`;
+  config.allowedOrigins = [config.origin];
+  const call = (path: string, method = "GET", cookie = "") =>
+    fetch(config.origin + path, {
+      method,
+      headers: {
+        Origin: config.origin,
+        "Content-Type": "application/json",
+        ...(cookie ? { Cookie: cookie } : {}),
+      },
+      ...(method === "GET" ? {} : { body: JSON.stringify(content) }),
+    });
+  const claim = async (email: string, role: "student" | "teacher") => {
+    const response = await fetch(config.origin + "/api/claim", {
+      method: "POST",
+      headers: { Origin: config.origin, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        token: await app.store.invite(email, role),
+        password: "long-enough-password",
+      }),
+    });
+    assert.equal(response.status, 200);
+    return response.headers.get("set-cookie")?.split(";")[0] ?? "";
+  };
+  try {
+    assert.equal((await call("/api/lesson-homework")).status, 401);
+    const owner = await claim("owner@example.com", "student");
+    const teacher = await claim("teacher@example.com", "teacher");
+    const empty = await call("/api/lesson-homework", "GET", owner);
+    assert.equal(empty.status, 200);
+    assert.equal(empty.headers.get("cache-control"), "no-store");
+    assert.deepEqual(await empty.json(), { plans: [] });
+
+    for (const method of ["POST", "PUT", "PATCH", "DELETE"]) {
+      const write = await call("/api/lesson-homework", method, teacher);
+      assert.ok(write.status >= 400, `${method} ${write.status}`);
+    }
+    assert.deepEqual(await app.store.lessonHomework(), {
+      plans: [],
+      items: [],
+    });
+
+    await app.store.addLessonHomework(content);
+    for (const cookie of [owner, teacher]) {
+      const response = await call("/api/lesson-homework", "GET", cookie);
+      assert.equal(response.status, 200);
+      assert.equal(response.headers.get("cache-control"), "no-store");
+      const body = (await response.json()) as {
+        plans: { planKey: string; items: Record<string, unknown>[] }[];
+      };
+      assert.deepEqual(homeworkCatalogSchema.parse(body), body);
+      assert.deepEqual(
+        body.plans.map((entry) => entry.planKey),
+        ["03", "06b", "07", "syllabus"],
+      );
+      for (const entry of body.plans) {
+        assert.deepEqual(Object.keys(entry).sort(), [
+          "items",
+          "matchers",
+          "planKey",
+          "source",
+          "title",
+        ]);
+        for (const item of entry.items)
+          assert.deepEqual(Object.keys(item).sort(), [
+            "body",
+            "groupLabel",
+            "id",
+            "position",
+            "style",
+          ]);
+      }
+      const seven = body.plans.find((entry) => entry.planKey === "07");
+      assert.deepEqual(
+        seven?.items.map((item) => item.groupLabel),
+        [
+          "■ Pălăriile albastre",
+          "■ Pălăriile albastre",
+          "■ זוזו בשוק",
+          "■ זוזו בשוק",
+        ],
+      );
+    }
+  } finally {
+    await new Promise<void>((resolve, reject) =>
+      app.server.close((error) => (error ? reject(error) : resolve())),
+    );
+    await app.store.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("a backup holds both lesson homework tables", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "buna-homework-backup-"));
+  try {
+    const output = await withStore(
+      join(directory, "database"),
+      async (store) => {
+        await store.addLessonHomework(content);
+        return backupDatabase(store, join(directory, "backups"));
+      },
+    );
+    const snapshot = JSON.parse(await readFile(output, "utf8")) as {
+      tables: Record<string, { id?: string; plan_key: string }[]>;
+    };
+    assert.deepEqual(
+      snapshot.tables.lesson_homework_plans?.map((row) => row.plan_key).sort(),
+      ["03", "06b", "07", "syllabus"],
+    );
+    assert.deepEqual(
+      snapshot.tables.lesson_homework?.map((row) => row.id).sort(),
+      content.items.map((item) => item.id).sort(),
+    );
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});

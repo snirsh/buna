@@ -45,6 +45,7 @@ import { buildVocabRound } from "./vocab-round.ts";
 import { checkSentenceAnswer, sentencesFor } from "../src/sentences.ts";
 import { sentenceLoader } from "./sentences.ts";
 import { topicResponseSchema } from "../src/topics.ts";
+import { homeworkCatalogSchema } from "../src/lesson-homework.ts";
 export type Config = CalendarConfig & {
   allowedOrigins: string[];
   databasePath: string;
@@ -621,6 +622,13 @@ export async function createApplication(config: Config) {
               prompts: await store.writingPrompts(),
               phrases: await store.phraseBank(),
             },
+            { "Cache-Control": "no-store" },
+          );
+        if (url.pathname === "/api/lesson-homework" && method === "GET")
+          return json(
+            response,
+            200,
+            homeworkCatalogSchema.parse(await store.lessonHomeworkCatalog()),
             { "Cache-Control": "no-store" },
           );
         if (url.pathname === "/api/exam/drills" && method === "GET") {

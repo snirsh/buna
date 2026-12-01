@@ -1,0 +1,147 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import fixture from "../server/lesson-homework.fixture.json" with { type: "json" };
+import {
+  comparePlanKeys,
+  homeworkContentSchema,
+  homeworkItemLang,
+  homeworkPlanSchema,
+  lessonMatchersSchema,
+  matchesLesson,
+  plansForLesson,
+  type LessonMatchers,
+} from "./lesson-homework.ts";
+
+const contains = (...titleContains: string[]): LessonMatchers => ({
+  titleContains,
+  titleRegex: null,
+});
+
+test("a lesson title matches its plan ignoring case, spacing and Unicode form", () => {
+  const seven = contains("lesson 7", "שיעור 7");
+  assert.equal(matchesLesson(seven, "Lesson 7"), true);
+  assert.equal(matchesLesson(seven, "  LESSON   7 – Zuzu's hat  "), true);
+  assert.equal(matchesLesson(seven, "Romanian studies: שיעור 7"), true);
+  assert.equal(
+    matchesLesson(contains("lecție"), "Lecție".normalize("NFD")),
+    true,
+  );
+  assert.equal(matchesLesson(seven, "Lesson 8"), false);
+  assert.equal(matchesLesson(seven, ""), false);
+  assert.equal(matchesLesson(contains(), "Lesson 7"), false);
+});
+
+test("lesson 1 does not match lesson 12 or lesson 1b", () => {
+  const one = contains("lesson 1");
+  assert.equal(matchesLesson(one, "Lesson 12"), false);
+  assert.equal(matchesLesson(one, "Lesson 1b"), false);
+  assert.equal(matchesLesson(one, "Lesson 1"), true);
+  assert.equal(matchesLesson(one, "Lesson 1: colours"), true);
+  assert.equal(matchesLesson(contains("שיעור 1"), "שיעור 12"), false);
+});
+
+test("a title regex matches with the i and u flags", () => {
+  const regex: LessonMatchers = {
+    titleContains: [],
+    titleRegex: "^plan\\s*0?6b\\b",
+  };
+  assert.equal(matchesLesson(regex, "Plan 6B: hats"), true);
+  assert.equal(matchesLesson(regex, "plan 06b"), true);
+  assert.equal(matchesLesson(regex, "plan 6"), false);
+  assert.equal(matchesLesson(regex, "Before plan 6b"), false);
+});
+
+test("the schema refuses a title regex that does not compile", () => {
+  assert.equal(
+    lessonMatchersSchema.safeParse({ titleContains: [], titleRegex: "(" })
+      .success,
+    false,
+  );
+  assert.equal(
+    homeworkPlanSchema.safeParse({
+      planKey: "07",
+      revision: 1,
+      title: "Lesson 7",
+      matchers: { titleContains: [], titleRegex: "[z-a]" },
+      source: "booklet",
+    }).success,
+    false,
+  );
+  assert.equal(
+    lessonMatchersSchema.safeParse({
+      titleContains: [],
+      titleRegex: "lesson\\s+7",
+    }).success,
+    true,
+  );
+});
+
+test("plansForLesson returns every matching plan in the order given", () => {
+  const plans = [
+    { planKey: "03", matchers: contains("lesson 3") },
+    { planKey: "06b", matchers: { titleContains: [], titleRegex: "plan 6b" } },
+    { planKey: "07", matchers: contains("lesson 7", "plan 07") },
+    { planKey: "syllabus", matchers: contains() },
+  ];
+  assert.deepEqual(
+    plansForLesson("Lesson 7, then plan 6b", plans).map((plan) => plan.planKey),
+    ["06b", "07"],
+  );
+  assert.deepEqual(
+    plansForLesson("Plan 07", plans).map((plan) => plan.planKey),
+    ["07"],
+  );
+  assert.deepEqual(plansForLesson("Lesson 9", plans), []);
+});
+
+test("plan keys sort by number, a letter after its number, word keys last", () => {
+  assert.deepEqual(
+    ["syllabus", "20", "07", "06b", "02", "06"].sort(comparePlanKeys),
+    ["02", "06", "06b", "07", "20", "syllabus"],
+  );
+});
+
+test("an item is Hebrew when its first letter is Hebrew, otherwise Romanian", () => {
+  assert.equal(homeworkItemLang("תרגמו לרומנית: החתול זוזו."), "he");
+  assert.equal(homeworkItemLang("■ 1. כתבו שאלה."), "he");
+  assert.equal(homeworkItemLang("Scrie trei propoziții."), "ro");
+  assert.equal(homeworkItemLang("pisică | חתול"), "ro");
+});
+
+test("the import file refuses duplicates, unknown plans and ids from another plan", () => {
+  const content = homeworkContentSchema.parse(fixture);
+  const [first] = content.items;
+  const [plan] = content.plans;
+  if (!first || !plan || first.planKey === "07")
+    throw new Error("Fixture items missing.");
+  const refusal = (value: unknown) => {
+    const result = homeworkContentSchema.safeParse(value);
+    assert.equal(result.success, false);
+    return result.error?.issues.map((issue) => issue.message).join(" ");
+  };
+  assert.match(
+    refusal({ ...content, items: [...content.items, first] }),
+    /appears twice/,
+  );
+  assert.match(
+    refusal({ ...content, plans: [...content.plans, plan] }),
+    /appears twice/,
+  );
+  assert.match(
+    refusal({
+      ...content,
+      items: [
+        ...content.items,
+        { ...first, planKey: "09", id: "hw:09:0123456789" },
+      ],
+    }),
+    /not in the file/,
+  );
+  assert.match(
+    refusal({
+      ...content,
+      items: [...content.items.slice(1), { ...first, planKey: "07" }],
+    }),
+    /does not belong to plan 07/,
+  );
+});

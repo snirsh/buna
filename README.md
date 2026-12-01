@@ -85,6 +85,24 @@ node --env-file-if-exists=.env scripts/import-writing-content.ts --apply
 
 Deploy this version before importing into Neon. The app creates the tables on startup. The import connects with `BUNA_KEEPER_DATABASE_URL`, falling back to `DATABASE_URL`, or `DATABASE_PATH` locally, and it has no permission to create tables.
 
+## Lesson plan homework
+
+The **Lessons** screen shows the homework from the teacher's lesson-plan notebook beside each lesson whose title matches a plan. This catalog is read-only and separate from assigned homework. Nothing in it becomes a task, and nobody edits it in the app. Signed-in people read it from `GET /api/lesson-homework`.
+
+The catalog is not in Git. `npm run parse:lesson-homework` writes it to `data/lesson-homework/homework.json`, and the import reads that file unless you set `LESSON_HOMEWORK_PATH`. `data/` is already ignored. Deploy this version first, or start the app once locally, so that it creates `lesson_homework_plans` and `lesson_homework`. Stop a local app before you import, because local PGlite allows one process. Back up before an import into production, run the dry run, read its counts, and then apply:
+
+```sh
+npm run backup
+npm run import:lesson-homework
+npm run import:lesson-homework -- --apply
+```
+
+The import only inserts. It never updates or deletes a row. A stored plan revision or item with the same content counts as unchanged. An item whose only change is its position is listed under `moved` and keeps its stored position. A stored id with different content refuses the whole run, in the dry run and with `--apply`. An item id that does not come from its own text also refuses the run. The refusal names ids, never homework text.
+
+Each plan has a revision, and the catalog shows the highest one. To change a plan's title or the lesson titles it matches, import the plan again with the next revision and the new `matchers`. The comment in `scripts/import-lesson-homework.ts` lists every field. `server/lesson-homework.fixture.json` is invented. Its blue hats and its cat called Zuzu are not lesson material.
+
+The import connects with `BUNA_KEEPER_DATABASE_URL`, falling back to `DATABASE_URL`, or `DATABASE_PATH` locally.
+
 ## Verify
 
 ```sh
