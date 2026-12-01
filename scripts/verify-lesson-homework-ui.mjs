@@ -7,19 +7,20 @@ import { chromium } from "playwright";
 import { axeGate } from "./axe-gate.mjs";
 import fixture from "../server/lesson-homework.fixture.json" with { type: "json" };
 
-// Lesson-plan homework on the Lessons screen, read-only, on two disposable
-// previews, one with no catalog and one with the invented fixture plans. Each
-// has a lesson that plan 07 matches by title, one that no plan matches, and
-// three that share one generic title, as synced lessons do: the invented date
-// template maps the first to plan 07 and the second to plan 08, which the
-// fixture lacks, and leaves the third unmapped. Student and teacher open each
-// lesson, browse to the index, and open a plan by keyboard; no lesson ever
-// shows the syllabus. The catalog request also fails once, 401s once, and
-// recovers. Needs a build
-// (`npm run verify:lesson-homework` builds). Screenshots and one walkthrough
-// video go to LESSON_HOMEWORK_OUTPUT, by default the artifacts folder next to
-// the repository, never into it. It runs Playwright's Chromium, or the
-// browser at CHROME_EXECUTABLE.
+// Lesson-plan homework on the Lessons and Homework views, read-only, on two
+// disposable previews, one with no catalog and one with the invented fixture
+// plans. Each has a lesson that plan 07 matches by title, one that no plan
+// matches, and three that share one generic title, as synced lessons do: the
+// invented date template maps the first to plan 07 and the second to plan 08,
+// which the fixture lacks, and leaves the third unmapped. Student and teacher
+// open each lesson, browse to the index, and open a plan by keyboard; no lesson
+// ever shows the syllabus. The catalog request also fails once, 401s once, and
+// recovers. The Homework view lists the same index after the assigned work, and
+// with none assigned its heading fits the student's first 390x844 screen. Needs
+// a build (`npm run verify:lesson-homework` builds). Screenshots and two
+// walkthrough videos go to LESSON_HOMEWORK_OUTPUT, by default the artifacts
+// folder next to the repository, never into it. It runs Playwright's Chromium,
+// or the browser at CHROME_EXECUTABLE.
 const origin = "http://localhost:3188";
 const output =
   process.env.LESSON_HOMEWORK_OUTPUT ??
@@ -36,6 +37,7 @@ const devices = [
   ["desktop", 1280, 900],
   ["mobile", 390, 844],
 ];
+const phone = { width: 390, height: 844 };
 const axe = axeGate();
 const blocked = [];
 const captured = [];
@@ -85,12 +87,17 @@ async function stop(server) {
   await exited;
 }
 
-async function open(as, { video = false } = {}) {
+async function open(
+  as,
+  {
+    video = false,
+    viewport = { width: 1280, height: 900 },
+    assignments = true,
+  } = {},
+) {
   const context = await browser.newContext({
-    viewport: { width: 1280, height: 900 },
-    ...(video
-      ? { recordVideo: { dir: output, size: { width: 1280, height: 900 } } }
-      : {}),
+    viewport,
+    ...(video ? { recordVideo: { dir: output, size: viewport } } : {}),
   });
   await context.route("**/*", (route) => {
     const url = route.request().url();
@@ -100,6 +107,16 @@ async function open(as, { video = false } = {}) {
   });
   const page = await context.newPage();
   page.setDefaultTimeout(10000);
+  if (!assignments)
+    await page.route("**/api/state", async (route) => {
+      if (route.request().method() !== "GET") return route.fallback();
+      const response = await route.fetch();
+      const workspace = await response.json();
+      await route.fulfill({
+        response,
+        json: { ...workspace, state: { ...workspace.state, homework: [] } },
+      });
+    });
   await page.goto(
     origin + (as === "student" ? "/preview/student" : "/preview/start"),
   );
@@ -385,6 +402,66 @@ async function assertFailures(page, s) {
   await s.toggle(matchedPlan).waitFor();
 }
 
+/** The Homework view, opened from the desktop navigation. */
+async function openHomework(page) {
+  await page
+    .getByRole("navigation", { name: "Main navigation" })
+    .getByRole("link", { name: "Homework", exact: true })
+    .click();
+  await page
+    .getByRole("heading", { level: 1, name: "Keep the lesson going." })
+    .waitFor();
+}
+
+/** The same index after the assigned work, opened by keyboard. */
+async function assertHomework(page, s, as) {
+  await openHomework(page);
+  await s.toggle(matchedPlan).waitFor();
+  await assertIndexRows(s);
+  await s.indexHeading.focus();
+  await assertIndexKeyboard(page, s);
+  await capture(page, "imported", `${as}-homework`);
+}
+
+/**
+ * No assigned work: the empty state, then the index. On a phone the student's
+ * first screen shows both; the teacher's notice and Add homework button push
+ * the index below it, so the teacher's position is only printed.
+ */
+async function assertHomeworkEmpty(as) {
+  const { context, page, ...s } = await open(as, { assignments: false });
+  await openHomework(page);
+  if (as === "teacher")
+    await page.getByRole("button", { name: /^To do/u }).click();
+  await page
+    .getByRole("heading", { level: 2, name: "All caught up." })
+    .waitFor();
+  await s.indexHeading.waitFor();
+  await s.toggle(plans[0]).waitFor();
+  await page.setViewportSize(phone);
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.evaluate(() => document.fonts.ready);
+  await settle(page);
+  const box = await s.indexHeading.boundingBox();
+  const bottom = box.y + box.height;
+  console.log(
+    `${as} Homework with none assigned at 390x844: index heading y ${box.y}, bottom ${bottom}`,
+  );
+  if (as === "student")
+    assert.ok(
+      bottom <= phone.height,
+      "the index heading sits on the student's first 390x844 screen",
+    );
+  const path = join(
+    output,
+    `lesson-homework-imported-${as}-homework-empty-first-screen.png`,
+  );
+  await page.screenshot({ path, animations: "disabled" });
+  captured.push(path);
+  await capture(page, "imported", `${as}-homework-empty`);
+  await context.close();
+}
+
 async function walkthrough() {
   const { context, page, ...s } = await open("student", { video: true });
   const pause = () => page.waitForTimeout(900);
@@ -409,6 +486,42 @@ async function walkthrough() {
   const video = page.video();
   await context.close();
   const target = join(output, "lesson-homework-walkthrough.webm");
+  await rename(await video.path(), target);
+  captured.push(target);
+}
+
+/** On a phone with nothing assigned: from Lessons to Homework and a plan. */
+async function homeworkWalkthrough() {
+  const { context, page, ...s } = await open("student", {
+    video: true,
+    viewport: phone,
+    assignments: false,
+  });
+  const pause = () => page.waitForTimeout(900);
+  await s.lessons.waitFor();
+  await pause();
+  await page.getByRole("button", { name: "Toggle navigation" }).click();
+  const menu = page.getByRole("navigation", { name: "Mobile navigation" });
+  await menu.waitFor();
+  await pause();
+  await menu.getByRole("link", { name: "Homework", exact: true }).click();
+  await page
+    .getByRole("heading", { level: 2, name: "All caught up." })
+    .waitFor();
+  await s.toggle(plans[0]).waitFor();
+  await pause();
+  await pause();
+  await page.mouse.wheel(0, 240);
+  await pause();
+  await s.toggle(matchedPlan).click();
+  const items = s.index.getByRole("listitem");
+  await items.first().waitFor();
+  await items.last().scrollIntoViewIfNeeded();
+  await pause();
+  await pause();
+  const video = page.video();
+  await context.close();
+  const target = join(output, "lesson-homework-homework-walkthrough.webm");
   await rename(await video.path(), target);
   captured.push(target);
 }
@@ -443,6 +556,7 @@ try {
     await page
       .getByRole("heading", { level: 1, name: "Keep the lesson going." })
       .waitFor();
+    await stateLine(s.index, "No lesson plans list homework yet.");
     await context.close();
   }
   await stop(server);
@@ -461,9 +575,12 @@ try {
     await assertIndexKeyboard(page, s);
     await capture(page, "imported", `${as}-index`);
     if (as === "student") await assertFailures(page, s);
+    await assertHomework(page, s, as);
     await context.close();
+    await assertHomeworkEmpty(as);
   }
   await walkthrough();
+  await homeworkWalkthrough();
   await stop(server);
   server = null;
 
