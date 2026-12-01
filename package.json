@@ -36,7 +36,8 @@
     "verify:vocab": "npm run build && node scripts/verify-vocab-ui.mjs",
     "verify:listening": "node scripts/verify-listening-ui.mjs",
     "verify:segmented": "node scripts/verify-segmented-ui.mjs",
-    "verify:lesson-homework": "npm run build && node scripts/verify-lesson-homework-ui.mjs"
+    "verify:lesson-homework": "npm run build && node scripts/verify-lesson-homework-ui.mjs",
+    "verify:topics": "node scripts/verify-topics-ui.mjs"
   },
   "dependencies": {
     "@electric-sql/pglite": "0.5.10",
