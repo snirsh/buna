@@ -238,7 +238,7 @@ export function homeworkItemLang(body: string): "he" | "ro" {
 export const homeworkResults = ["correct", "incorrect", "unchecked"] as const;
 export type HomeworkResult = (typeof homeworkResults)[number];
 
-const trailingPunctuation = /[\s.,!?;:…'"”“„«»’‘׳״]+$/u;
+const trailingPunctuation = /[\s.,!?;:…'"”“„«»’‘׳״׃]+$/u;
 
 /**
  * The form two answers are compared in: compatibility forms folded, lower
@@ -251,7 +251,6 @@ export function normalizeAnswer(value: string): string {
     .normalize("NFKC")
     .toLowerCase()
     .replaceAll("־", " ")
-    .replace(/[֑-ׇ]/gu, "")
     .normalize("NFD")
     .replace(/\p{M}/gu, "")
     .normalize("NFC")

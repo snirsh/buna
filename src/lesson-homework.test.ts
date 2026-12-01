@@ -323,6 +323,11 @@ test("Hebrew answers ignore niqqud and cantillation and keep their letters", () 
   same("חָת֖וּל", "חתול");
   same("מה צבע האוטובוס", "מה צבע האוטובוס?");
   same("בית־ספר", "בית ספר");
+  same("חָתוּל׃ כֶּלֶב", "חתול׃ כלב");
+  same("חתול כלב׃", "חתול כלב");
+  differs("חתול׃ כלב", "חתול כלב");
+  differs("חתול ׀ כלב", "חתול כלב");
+  differs("חתול׆כלב", "חתולכלב");
   assert.equal(normalizeAnswer("כובע כחול"), "כובע כחול");
   differs("כובע כחולמ", "כובע כחולם");
   differs("חתול", "כלב");
