@@ -211,6 +211,54 @@ test("a plan revision keeps its exercises through backup and restore, and an old
   }
 });
 
+test("restored homework attempt sequences stay ahead of subsequent saves", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "buna-homework-v2-sequence-"));
+  const email = "owner@example.com";
+  const item = content.items[0];
+  if (!item) throw new Error("The fixture has no homework item.");
+  try {
+    const backupPath = await withStore(
+      join(directory, "source"),
+      async (store) => {
+        await store.addLessonHomework(content);
+        await store.db.query(
+          "INSERT INTO users(email,role,name,password) VALUES($1,'student','Owner','synthetic')",
+          [email],
+        );
+        await store.db.query(
+          "INSERT INTO lesson_homework_attempts(id,user_email,item_id,answer,result,ts) VALUES($1,$2,$3,'old','unchecked',2000)",
+          [randomUUID(), email, item.id],
+        );
+        const path = await backupDatabase(store, join(directory, "backups"));
+        const snapshot = JSON.parse(await readFile(path, "utf8")) as {
+          tables: { lesson_homework_attempts: Array<Record<string, unknown>> };
+        };
+        snapshot.tables.lesson_homework_attempts[0]!.seq = 5000;
+        await writeFile(path, JSON.stringify(snapshot));
+        return path;
+      },
+    );
+
+    await withStore(join(directory, "restored"), async (store) => {
+      await restoreSnapshot(
+        store,
+        readSnapshot(await readFile(backupPath, "utf8"), false),
+      );
+      const saved = await store.recordHomeworkAttempts(
+        { role: "student", email, name: "Owner" },
+        [{ itemId: item.id, answer: "new" }],
+        1999,
+      );
+      assert.equal(saved.status, "recorded");
+      const [latest] = await store.latestHomeworkAttempts(email);
+      assert.equal(latest?.answer, "new");
+      assert.ok((latest?.seq ?? 0) > 5000);
+    });
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 /** Inserts a revision of `planKey` with `exercises` as stored text, or none. */
 const addRevision = (
   store: Store,
