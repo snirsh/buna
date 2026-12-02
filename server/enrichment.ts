@@ -4,6 +4,7 @@ import {
   ENRICHMENT_KINDS,
   enrichmentBodySchema,
   entryIdFits,
+  noControl,
   type EnrichmentBody,
   type EnrichmentKind,
   type WordEntryId,
@@ -73,7 +74,7 @@ export function enrichmentKey(row: { entryId: string; revision: number }) {
   return `${row.entryId}@${row.revision}`;
 }
 
-const label = z.string().min(1).max(200).regex(/\S/u);
+const label = z.string().min(1).max(200).regex(/\S/u).regex(noControl);
 const fileEntrySchema = z.strictObject({
   entry_id: z.string().min(1).max(250),
   revision: z.number().int().min(1).max(2_147_483_647),

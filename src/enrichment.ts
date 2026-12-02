@@ -34,12 +34,20 @@ export type ReviewResult = "correct" | "near_miss" | "wrong";
 
 const cedilla = /[şţŞŢ]/u;
 
-/** Some visible text, no cedilla letters (ș and ț take a comma). */
+/**
+ * No C0 control character (U+0000 to U+001F). PostgreSQL TEXT cannot hold NUL,
+ * and the rest have no place in a word, a body or a label.
+ */
+// oxlint-disable-next-line no-control-regex -- matching control characters is the point
+export const noControl = /^[^\u0000-\u001f]*$/u;
+
+/** Some visible text, no control characters or cedilla letters (ș and ț take a comma). */
 const text = (max: number) =>
   z
     .string()
     .max(max)
     .regex(/\S/u)
+    .regex(noControl)
     .refine((value) => !cedilla.test(value));
 
 const exampleSchema = z.strictObject({
@@ -91,11 +99,16 @@ export function wordEntryId(romanian: string): WordEntryId {
   return `w:${wordKey(romanian)}`;
 }
 
-/** `w:` and a key that wordKey leaves unchanged. */
+/** `w:` and a key that wordKey leaves unchanged, with no control characters. */
 export function isWordEntryId(value: string): value is WordEntryId {
   if (!value.startsWith("w:")) return false;
   const key = value.slice(2);
-  return key.length > 0 && key.length <= 200 && wordKey(key) === key;
+  return (
+    key.length > 0 &&
+    key.length <= 200 &&
+    noControl.test(key) &&
+    wordKey(key) === key
+  );
 }
 
 /** Whether `id` has the form its `kind` stores. */
