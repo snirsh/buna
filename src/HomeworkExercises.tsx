@@ -163,8 +163,10 @@ function planActions(
     if (
       submitted &&
       JSON.stringify(currentDraft(item.id)) !== JSON.stringify(submitted)
-    )
+    ) {
+      dispatch({ type: "write", ids: [item.id], write: idle });
       return;
+    }
     dispatch({
       type: "write",
       ids: [item.id],
@@ -271,11 +273,11 @@ function planActions(
           }
           dispatch({ type: "write", ids, write: idle });
         } catch (failure) {
+          failed += chunk.length;
           const current = chunk.filter(({ item, answer }) => {
             const draft = currentDraft(item.id);
             return draft !== undefined && encodeDraft(item, draft) === answer;
           });
-          failed += current.length;
           const changed = chunk.filter((entry) => !current.includes(entry));
           dispatch({
             type: "write",
