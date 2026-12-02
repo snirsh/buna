@@ -1094,6 +1094,7 @@ function Field({
       className={`hw-input hw-textarea${long ? " hw-textarea-long" : ""}`}
       rows={long ? 3 : 1}
       onPointerDown={(event) => onField(event.currentTarget)}
+      onFocus={(event) => onField(event.currentTarget)}
       onChange={(event) => {
         grow(event.currentTarget);
         onField(event.currentTarget);
@@ -1110,6 +1111,7 @@ function Field({
           : { width: `calc(${Math.max(4, value.length + 1)}ch + 20px)` }
       }
       onPointerDown={(event) => onField(event.currentTarget)}
+      onFocus={(event) => onField(event.currentTarget)}
       onChange={(event) => {
         onField(event.currentTarget);
         onValue(event.target.value);
