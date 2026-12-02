@@ -223,6 +223,12 @@ White panels use `line` borders and the panel radius. The next-lesson card is th
 
 Fields use white fills, the field border, control corners, and a minimum height of 43px. Visible labels sit above the field. Optional sentence context sits inside a native disclosure. Validation appears as inline red text. The search field combines an outlined white container with an icon and borderless input. All fields retain the shared keyboard focus outline.
 
+### Homework cards
+
+Each item of a lesson plan's homework is its own white card with a `line` border and the panel radius, in the opened plan row and inside the lesson the plan matches. Group labels stay headings above the cards. A list's number or bullet sits inside the card, level with the first line of text. The field follows the item's text. Blanks become fields inside the sentence, each as wide as its text and named "Blank 1 of 2". A rewrite ("Rewrite in the plural: Pisica urcă în autobuz.") gives a field holding the given sentence, labelled "Your changed sentence", with a Reset to the original link. Anything else gets a "Your answer" field. Fields and text runs take `dir="auto"` and a Hebrew or Romanian `lang`, so a Hebrew instruction can hand over a Romanian sentence.
+
+Under the field sit the card's Save, or Check when the book has an answer, and one 13px note: a quiet "Not saved yet" or "Saving…", or a failure in inline red. The saved result follows as before: a Correct, Not correct or Unchecked label, the answer as a sentence with its blanks filled, and the book answers. Enter in a blank saves that card; Enter in a text field starts a new line. After the cards, the charcoal Save homework button sends every changed card in one request. Its status line counts what is not saved yet, says "Saving 4 answers…", then "Saved 4 answers: 2 correct, 1 not correct, 1 unchecked.", or after a failure, in red, that the text is kept. Focus stays where it was. Leaving the page asks first while an answer is unsaved. The teacher sees the same cards with Snir's answers and no fields or buttons.
+
 ### Navigation
 
 The yellow header holds the wordmark, labeled icon links, prototype badge, and perspective selector. Desktop active links gain bold text and a short charcoal underline. Hover adds a darker yellow fill. At widths up to 800px, a conventional menu button opens wrapping navigation links below the header. Mobile selection uses a darker yellow fill.
