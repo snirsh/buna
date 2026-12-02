@@ -423,6 +423,33 @@ test("a numbered exercise label for writing, translating, reading or finding sta
     assert.equal(kind(body, "numbered", label), "free", label);
 });
 
+test("a topic of expressions or phrases asks for an answer, with a hint or without", () => {
+  const body = "Zuzu merge acasă.";
+  for (const label of [
+    "ביטויי זמן עבר",
+    "ביטויי זמן (עבר)",
+    "תרגיל 2 – הביטויים (בעבר)",
+    "time expressions (of the past)",
+    "Exercise 6 – Phrases (plural)",
+    "Exercițiul 6 – Expresii de timp (trecut)",
+  ])
+    assert.equal(kind(body, "numbered", label), "free", label);
+});
+
+test("a hint of up to three words, with no word that asks for an answer, still makes a change", () => {
+  const body = "Zuzu merge acasă.";
+  for (const label of [
+    "la forma negativă",
+    "la timpul trecut",
+    "Exercițiul 3 – la trecut",
+    "צורות עבר",
+    "שלילה",
+    "past forms",
+    "Propoziții (întrebări)",
+  ])
+    assert.equal(given(body, "numbered", label), body, label);
+});
+
 test("a numbered exercise label never changes a body with a colon or a line break, or a table row", () => {
   const label = "Exercițiul 4 – Negația";
   assert.equal(kind("Zuzu spune: bună.", "numbered", label), "free");
