@@ -133,14 +133,12 @@ function watch(page, as) {
     if (as === "student" && pathname === batchPath && response.status() === 200)
       for (const id of sent) attempted.add(id);
     const allowed = new Set(attempted);
+    const entry = { as, pathname, status: response.status(), allowed };
     responses.push(
-      response.text().then((text) => ({
-        as,
-        pathname,
-        status: response.status(),
-        text,
-        allowed,
-      })),
+      response.text().then(
+        (text) => ({ ...entry, text }),
+        (error) => ({ ...entry, unread: error.message }),
+      ),
     );
   });
   return { batches, gets };
@@ -152,6 +150,11 @@ function watch(page, as) {
  */
 async function assertResponsesQuiet() {
   const seen = await Promise.all(responses);
+  assert.deepEqual(
+    seen.filter((entry) => entry.unread),
+    [],
+    "every homework response was read",
+  );
   const catalogs = seen.filter((entry) => entry.pathname === catalogPath);
   assert.ok(catalogs.length > 0, "the catalog loaded");
   for (const { text } of catalogs) {
@@ -647,6 +650,43 @@ async function edges() {
     assert.ok((await inLesson.root.textContent()).includes(answer));
   await inLesson.root.scrollIntoViewIfNeeded();
   await capture(page, "student-lesson");
+
+  // An answer saved as plain text before the blanks existed still shows.
+  const plain = "galbenă și mare";
+  const recorded = page.waitForResponse(
+    (response) => new URL(response.url()).pathname === batchPath,
+  );
+  const legacy = await page.evaluate(
+    async ({ path, itemId, answer }) => {
+      const response = await fetch(path, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ attempts: [{ itemId, answer }] }),
+      });
+      return { status: response.status, body: await response.json() };
+    },
+    { path: batchPath, itemId: items.driver, answer: plain },
+  );
+  assert.equal(legacy.status, 200);
+  assert.equal(legacy.body.status, "recorded");
+  await recorded;
+  await Promise.all(responses);
+  await page.reload();
+  await s.toggle.click();
+  const driver = card(s.entry, "driver");
+  await driver.status("Unchecked").waitFor();
+  assert.equal(await driver.answer.inputValue(), plain);
+  assert.equal(await driver.root.locator("input").count(), 0);
+  assert.match(
+    await driver.root.textContent(),
+    /Your answer:\s*galbenă și mare/u,
+  );
+  await driver.root
+    .getByRole("button", { name: "Fill in the blanks instead", exact: true })
+    .click();
+  assert.equal(await driver.blank(1, 2).inputValue(), "");
+  assert.equal(await driver.blank(2, 2).inputValue(), "");
+  assert.equal(await guarded(page), false, "empty blanks are not unsaved");
   await context.close();
 }
 
