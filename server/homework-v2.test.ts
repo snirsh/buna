@@ -2,7 +2,14 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
-import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -44,109 +51,105 @@ test("server and scripts contain no homework row DELETE or UPDATE SQL", async ()
   assert.match(result.stdout, /no forbidden homework mutations/u);
 });
 
-test("the mutation checker rejects quoted and qualified mutation targets", async () => {
+const mutationScript = fileURLToPath(
+  new URL("../scripts/check-homework-no-mutations.mjs", import.meta.url),
+);
+const sql = (...parts: string[]) => parts.join(" ");
+/** One forbidden file in an otherwise empty tree; the checker must name that file. */
+async function assertRejectsFixture(name: string, source: string) {
   const directory = await mkdtemp(
-    join(tmpdir(), "buna-homework-mutation-check-"),
+    join(tmpdir(), "buna-homework-mutation-one-"),
   );
-  const script = fileURLToPath(
-    new URL("../scripts/check-homework-no-mutations.mjs", import.meta.url),
-  );
-  const sql = (...parts: string[]) => parts.join(" ");
-  const mutationSql = [
+  try {
+    await mkdir(join(directory, "server"));
+    await mkdir(join(directory, "scripts"));
+    await writeFile(join(directory, "server", name), source);
+    await assert.rejects(
+      promisify(execFile)(process.execPath, [mutationScript], {
+        cwd: directory,
+      }),
+      (error: NodeJS.ErrnoException & { stderr?: string }) => {
+        assert.match(
+          `${error.stderr ?? ""}\n${error.message}`,
+          new RegExp(name.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&"), "u"),
+        );
+        return true;
+      },
+    );
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+}
+
+test("the mutation checker rejects each forbidden SQL form in its own scan", async () => {
+  const cases: Array<[string, string]> = [
     [
-      sql("DELETE", "FROM", '"lesson_homework"', "WHERE", "id=$1"),
       "quoted-delete.ts",
+      sql("DELETE", "FROM", '"lesson_homework"', "WHERE", "id=$1"),
     ],
     [
-      sql("UPDATE", '"lesson_homework_attempts"', "SET", "answer=$1"),
       "quoted-update.ts",
+      sql("UPDATE", '"lesson_homework_attempts"', "SET", "answer=$1"),
     ],
     [
-      sql("UPDATE", "lesson_homework_attempts", "AS", "a", "SET", "answer=$1"),
       "update-as.ts",
+      sql("UPDATE", "lesson_homework_attempts", "AS", "a", "SET", "answer=$1"),
     ],
     [
-      sql("UPDATE", "lesson_homework_attempts", "a", "SET", "answer=$1"),
       "update-alias.ts",
+      sql("UPDATE", "lesson_homework_attempts", "a", "SET", "answer=$1"),
     ],
     [
-      sql("DELETE", "FROM", "ONLY", "lesson_homework", "WHERE", "id=$1"),
       "delete-only.ts",
+      sql("DELETE", "FROM", "ONLY", "lesson_homework", "WHERE", "id=$1"),
     ],
     [
-      sql("UPDATE", "ONLY", "lesson_homework_attempts", "SET", "answer=$1"),
       "update-only.ts",
+      sql("UPDATE", "ONLY", "lesson_homework_attempts", "SET", "answer=$1"),
+    ],
+    [
+      "delete-comment.ts",
+      sql(
+        "DELETE",
+        "/* cleanup */",
+        "FROM",
+        "lesson_homework",
+        "WHERE",
+        "id=$1",
+      ),
+    ],
+    [
+      "update-comment.ts",
+      sql(
+        "UPDATE",
+        "/* cleanup */",
+        "lesson_homework_attempts",
+        "SET",
+        "answer=$1",
+      ),
+    ],
+    [
+      "quoted-end.ts",
+      ['const sql = "', "DELETE", "FROM", 'lesson_homework";'].join(" "),
+    ],
+    [
+      "template-end.ts",
+      ["const sql = `", "DELETE", "FROM", "lesson_homework`;"].join(" "),
+    ],
+    [
+      "dash-string.ts",
+      [
+        'const note = "',
+        "--",
+        '"; const sql = "',
+        ["DELETE", "FROM", "lesson_homework", "WHERE", "id=$1"].join(" "),
+        '";',
+      ].join(""),
     ],
   ];
-  try {
-    await import("node:fs/promises").then(({ mkdir, writeFile }) =>
-      Promise.all([
-        mkdir(join(directory, "server")),
-        mkdir(join(directory, "scripts")),
-      ]).then(() =>
-        Promise.all(
-          mutationSql.map(([sql, name], index) =>
-            writeFile(
-              join(directory, index % 2 ? "scripts" : "server", name),
-              sql,
-            ),
-          ),
-        ),
-      ),
-    );
-    await assert.rejects(
-      promisify(execFile)(process.execPath, [script], { cwd: directory }),
-    );
-  } finally {
-    await rm(directory, { recursive: true, force: true });
-  }
+  for (const [name, source] of cases) await assertRejectsFixture(name, source);
 });
 
-test("the mutation checker rejects SQL comments between mutation tokens", async () => {
-  const directory = await mkdtemp(
-    join(tmpdir(), "buna-homework-mutation-comment-"),
-  );
-  const script = fileURLToPath(
-    new URL("../scripts/check-homework-no-mutations.mjs", import.meta.url),
-  );
-  try {
-    await import("node:fs/promises").then(({ mkdir, writeFile }) =>
-      Promise.all([
-        mkdir(join(directory, "server")),
-        mkdir(join(directory, "scripts")),
-      ]).then(() =>
-        Promise.all([
-          writeFile(
-            join(directory, "server", "delete-comment.ts"),
-            [
-              "DELETE",
-              "/* cleanup */",
-              "FROM",
-              "lesson_homework",
-              "WHERE",
-              "id=$1",
-            ].join(" "),
-          ),
-          writeFile(
-            join(directory, "scripts", "update-comment.ts"),
-            [
-              "UPDATE",
-              "/* cleanup */",
-              "lesson_homework_attempts",
-              "SET",
-              "answer=$1",
-            ].join(" "),
-          ),
-        ]),
-      ),
-    );
-    await assert.rejects(
-      promisify(execFile)(process.execPath, [script], { cwd: directory }),
-    );
-  } finally {
-    await rm(directory, { recursive: true, force: true });
-  }
-});
 test("the v2 fixture covers every item type and both read-only kinds, on real item ids", () => {
   assert.deepEqual(mismatchedItemIds(content.items), []);
   assert.ok(exercises, "the fixture's exercises parse as v2");
