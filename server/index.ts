@@ -46,6 +46,8 @@ import { checkSentenceAnswer, sentencesFor } from "../src/sentences.ts";
 import { sentenceLoader } from "./sentences.ts";
 import { topicResponseSchema } from "../src/topics.ts";
 import {
+  homeworkAttemptBatchInputSchema,
+  homeworkAttemptBatchWriteSchema,
   homeworkAttemptInputSchema,
   homeworkAttemptsSchema,
   homeworkAttemptWriteSchema,
@@ -646,6 +648,21 @@ export async function createApplication(config: Config) {
             200,
             homeworkAttemptWriteSchema.parse(
               await store.recordHomeworkAttempt(actor, input),
+            ),
+          );
+        }
+        if (
+          url.pathname === "/api/lesson-homework/attempts/batch" &&
+          method === "POST"
+        ) {
+          const input = homeworkAttemptBatchInputSchema.parse(
+            await body(request),
+          );
+          return json(
+            response,
+            200,
+            homeworkAttemptBatchWriteSchema.parse(
+              await store.recordHomeworkAttempts(actor, input.attempts),
             ),
           );
         }

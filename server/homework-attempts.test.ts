@@ -12,13 +12,17 @@ import example from "../scripts/lesson-homework-keys.example.json" with { type: 
 import { backupDatabase } from "./backup.ts";
 import { readSnapshot, restoreSnapshot } from "./restore.ts";
 import { createApplication, type Config } from "./index.ts";
+import { homeworkItemBaseId } from "./lesson-homework.ts";
 import { Store } from "./store.ts";
+import { encodeFillAnswer, fillSeparator } from "../src/homework-input.ts";
 import {
+  homeworkAttemptBatchWriteSchema,
   homeworkAttemptsSchema,
   homeworkAttemptWriteSchema,
   homeworkCatalogSchema,
   homeworkContentSchema,
   homeworkKeysFileSchema,
+  type HomeworkItem,
 } from "../src/lesson-homework.ts";
 
 const content = homeworkContentSchema.parse(fixture);
@@ -59,7 +63,8 @@ function settings(path: string): Config {
   };
 }
 
-test("answers are checked, saved append-only, and keys stay hidden until an attempt", async () => {
+/** A running app on its own database. `close` stops it and deletes the database. */
+async function serve() {
   const directory = await mkdtemp(join(tmpdir(), "buna-homework-attempts-"));
   const config = settings(join(directory, "database"));
   const app = await createApplication(config);
@@ -86,8 +91,6 @@ test("answers are checked, saved append-only, and keys stay hidden until an atte
       },
       ...(payload === undefined ? {} : { body: JSON.stringify(payload) }),
     });
-  const answer = (cookie: string, itemId: string, text: string) =>
-    call("/api/lesson-homework/attempts", cookie, { itemId, answer: text });
   const claim = async (email: string, role: "student" | "teacher") => {
     const response = await fetch(config.origin + "/api/claim", {
       method: "POST",
@@ -103,7 +106,7 @@ test("answers are checked, saved append-only, and keys stay hidden until an atte
   const rows = async () =>
     (
       await app.store.db.query(
-        "SELECT user_email,item_id,answer,result FROM lesson_homework_attempts ORDER BY ts,id",
+        "SELECT user_email,item_id,answer,result FROM lesson_homework_attempts ORDER BY ts,seq",
       )
     ).rows;
   const latest = async (cookie: string) => {
@@ -113,6 +116,20 @@ test("answers are checked, saved append-only, and keys stay hidden until an atte
     const text = await response.text();
     return { text, ...homeworkAttemptsSchema.parse(JSON.parse(text)) };
   };
+  const close = async () => {
+    await new Promise<void>((resolve, reject) =>
+      app.server.close((error) => (error ? reject(error) : resolve())),
+    );
+    await app.store.close();
+    await rm(directory, { recursive: true, force: true });
+  };
+  return { app, call, claim, rows, latest, close };
+}
+
+test("answers are checked, saved append-only, and keys stay hidden until an attempt", async () => {
+  const { app, call, claim, rows, latest, close } = await serve();
+  const answer = (cookie: string, itemId: string, text: string) =>
+    call("/api/lesson-homework/attempts", cookie, { itemId, answer: text });
   const leaks = (text: string) =>
     acceptedText.filter((accepted) => text.includes(accepted));
   try {
@@ -266,11 +283,214 @@ test("answers are checked, saved append-only, and keys stay hidden until an atte
       for (const hidden of neverTried) assert.ok(!after.text.includes(hidden));
     }
   } finally {
-    await new Promise<void>((resolve, reject) =>
-      app.server.close((error) => (error ? reject(error) : resolve())),
+    await close();
+  }
+});
+
+test("a batch saves a whole homework in one call, checks blanks and rewrites, and saves nothing when one entry is refused", async () => {
+  const { app, call, claim, rows, latest, close } = await serve();
+  const item = (position: number, body: string): HomeworkItem => ({
+    id: homeworkItemBaseId("07", body),
+    planKey: "07",
+    position,
+    body,
+    style: "numbered",
+    groupLabel: null,
+    source: "booklet",
+  });
+  const spaced = item(10, "Zuzu ___ la ___.");
+  const commas = item(11, "Pisica ___ o pălărie ___.");
+  const slashed = item(12, "Autobuzul ___ dimineața și ___ seara.");
+  const sentence = item(13, "Zuzu cumpără ___ de la ___.");
+  const change = item(14, "Transformă la plural: Pisica are o pălărie.");
+  const unkeyedFill = item(15, "Zuzu ___ cu autobuzul.");
+  const syntheticKeys = [
+    { itemId: spaced.id, answers: ["merge piață"] },
+    { itemId: commas.id, answers: ["are, albastră"] },
+    { itemId: slashed.id, answers: ["vine / pleacă"] },
+    { itemId: sentence.id, answers: ["Zuzu cumpără mere de la piață!"] },
+    { itemId: change.id, answers: ["Pisicile au pălării."] },
+  ];
+  const batch = (cookie: string, attempts: unknown, origin?: string) =>
+    call("/api/lesson-homework/attempts/batch", cookie, { attempts }, origin);
+  const recorded = async (response: Response) => {
+    assert.equal(response.status, 200);
+    const text = await response.text();
+    const write = homeworkAttemptBatchWriteSchema.parse(JSON.parse(text));
+    if (write.status !== "recorded") throw new Error("Not recorded.");
+    return { text, attempts: write.attempts };
+  };
+  const results = (attempts: { itemId: string; result: string }[]) =>
+    attempts.map((attempt) => [attempt.itemId, attempt.result]);
+  try {
+    await app.store.addLessonHomework(
+      homeworkContentSchema.parse({
+        plans: content.plans,
+        items: [
+          ...content.items,
+          spaced,
+          commas,
+          slashed,
+          sentence,
+          change,
+          unkeyedFill,
+        ],
+      }),
     );
-    await app.store.close();
-    await rm(directory, { recursive: true, force: true });
+    await app.store.addLessonHomeworkKeys([...keys, ...syntheticKeys]);
+    const owner = await claim("owner@example.com", "student");
+    const teacher = await claim("teacher@example.com", "teacher");
+    const whole = [
+      { itemId: spaced.id, answer: encodeFillAnswer(["Merge", "piata"]) },
+      { itemId: commas.id, answer: encodeFillAnswer(["are", "ALBASTRA"]) },
+      { itemId: slashed.id, answer: encodeFillAnswer(["vine", "pleacă"]) },
+      { itemId: sentence.id, answer: encodeFillAnswer(["mere", "piață"]) },
+      { itemId: change.id, answer: "pisicile au palarii" },
+      { itemId: unkeyedFill.id, answer: encodeFillAnswer(["merge"]) },
+      { itemId: keyed, answer: "Zuzu are o pălărie verde." },
+    ];
+
+    assert.equal((await batch("", whole)).status, 401);
+    assert.equal(
+      (await batch(owner, whole, "http://elsewhere.example")).status,
+      403,
+    );
+    for (const refused of [
+      [],
+      [whole[0], { ...whole[0], answer: "merge" }],
+      Array.from({ length: 201 }, (_, at) => ({
+        itemId: `hw:07:${at.toString(16).padStart(10, "0")}`,
+        answer: "Zuzu",
+      })),
+      [{ itemId: spaced.id, answer: fillSeparator }],
+      [{ itemId: spaced.id, answer: ` ${fillSeparator} ` }, whole[1]],
+    ])
+      assert.equal(
+        (await batch(owner, refused)).status,
+        400,
+        JSON.stringify(refused).slice(0, 80),
+      );
+    assert.equal(
+      (
+        await call("/api/lesson-homework/attempts", owner, {
+          itemId: spaced.id,
+          answer: fillSeparator,
+        })
+      ).status,
+      400,
+    );
+    const unknown = await batch(owner, [
+      ...whole,
+      { itemId: "hw:07:0000000000", answer: "Zuzu" },
+    ]);
+    assert.equal(unknown.status, 404);
+    assert.deepEqual(await unknown.json(), {
+      error: "Unknown homework item.",
+    });
+    const skipped = await batch(teacher, whole);
+    assert.equal(skipped.status, 200);
+    assert.deepEqual(await skipped.json(), { status: "teacher-skipped" });
+    assert.deepEqual(await rows(), []);
+
+    const saved = await recorded(await batch(owner, whole));
+    assert.deepEqual(results(saved.attempts), [
+      [spaced.id, "correct"],
+      [commas.id, "correct"],
+      [slashed.id, "correct"],
+      [sentence.id, "correct"],
+      [change.id, "correct"],
+      [unkeyedFill.id, "unchecked"],
+      [keyed, "incorrect"],
+    ]);
+    assert.deepEqual(
+      saved.attempts.map((attempt) => attempt.answer),
+      whole.map((entry) => entry.answer),
+    );
+    assert.equal(new Set(saved.attempts.map((attempt) => attempt.ts)).size, 1);
+    assert.equal(
+      new Set(saved.attempts.map((attempt) => attempt.seq)).size,
+      whole.length,
+    );
+    const keyOf = new Map(
+      [...keys, ...syntheticKeys].map((key) => [key.itemId, key.answers]),
+    );
+    for (const attempt of saved.attempts)
+      assert.deepEqual(
+        "accepted" in attempt ? attempt.accepted : undefined,
+        keyOf.get(attempt.itemId),
+        attempt.itemId,
+      );
+    const untried = [hebrewKeyed, "hw:03:7c8669c1a6", "hw:07:e2f66451cb"]
+      .flatMap((itemId) => keyOf.get(itemId) ?? [])
+      .filter((hidden) => saved.text.includes(hidden));
+    assert.deepEqual(untried, []);
+    assert.deepEqual(
+      await rows(),
+      saved.attempts.map((attempt) => ({
+        user_email: "owner@example.com",
+        item_id: attempt.itemId,
+        answer: attempt.answer,
+        result: attempt.result,
+      })),
+    );
+
+    const rewritten = await recorded(
+      await batch(owner, [
+        { itemId: change.id, answer: "Pisicile au o pălărie." },
+      ]),
+    );
+    assert.deepEqual(results(rewritten.attempts), [[change.id, "incorrect"]]);
+    const plain = homeworkAttemptWriteSchema.parse(
+      await (
+        await call("/api/lesson-homework/attempts", owner, {
+          itemId: spaced.id,
+          answer: "Merge piață.",
+        })
+      ).json(),
+    );
+    assert.ok(plain.status === "recorded");
+    assert.equal(plain.attempt.result, "correct");
+
+    for (const cookie of [owner, teacher]) {
+      const after = await latest(cookie);
+      const byItem = new Map(
+        after.attempts.map((attempt) => [attempt.itemId, attempt]),
+      );
+      assert.deepEqual(
+        [...byItem.keys()].sort(),
+        whole.map((entry) => entry.itemId).sort(),
+      );
+      assert.equal(byItem.get(spaced.id)?.answer, "Merge piață.");
+      assert.equal(byItem.get(change.id)?.result, "incorrect");
+      assert.equal(byItem.get(commas.id)?.answer, whole[1]?.answer);
+      for (const attempt of after.attempts)
+        assert.deepEqual(
+          "accepted" in attempt ? attempt.accepted : undefined,
+          keyOf.get(attempt.itemId),
+          attempt.itemId,
+        );
+      for (const itemId of [hebrewKeyed, "hw:03:7c8669c1a6"])
+        for (const hidden of keyOf.get(itemId) ?? [])
+          assert.ok(!after.text.includes(hidden), hidden);
+    }
+
+    const catalog = await call("/api/lesson-homework", owner);
+    const catalogText = await catalog.text();
+    assert.doesNotMatch(catalogText, /"(?:answers|accepted)"/);
+    for (const answers of keyOf.values())
+      for (const hidden of answers) assert.ok(!catalogText.includes(hidden));
+    const catalogItems = homeworkCatalogSchema
+      .parse(JSON.parse(catalogText))
+      .plans.flatMap((plan) => plan.items);
+    assert.deepEqual(
+      catalogItems
+        .filter((entry) => entry.hasKey)
+        .map((entry) => entry.id)
+        .sort(),
+      [...keyOf.keys()].sort(),
+    );
+  } finally {
+    await close();
   }
 });
 

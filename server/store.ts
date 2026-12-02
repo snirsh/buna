@@ -39,8 +39,9 @@ import {
   type TopicAssignment,
   type TopicImportPlan,
 } from "../src/topics.ts";
+import { classifyHomeworkItem } from "../src/homework-input.ts";
 import {
-  checkAnswer,
+  checkHomeworkAnswer,
   comparePlanKeys,
   homeworkAttemptSchema,
   homeworkItemSchema,
@@ -48,6 +49,7 @@ import {
   homeworkResults,
   isSyllabusPlan,
   type HomeworkAttempt,
+  type HomeworkAttemptBatchWrite,
   type HomeworkAttemptInput,
   type HomeworkAttemptWrite,
   type HomeworkCatalog,
@@ -873,59 +875,121 @@ export class Store {
       return report;
     });
   }
-  /**
-   * Saves Snir's answer to a lesson homework item, checked against the item's
-   * book answers when it has them. The teacher's call reads and writes nothing.
-   */
+  /** Saves Snir's answer to one lesson homework item, as `recordHomeworkAttempts` does. */
   async recordHomeworkAttempt(
     actor: Actor,
     input: HomeworkAttemptInput,
     now = Date.now(),
   ): Promise<HomeworkAttemptWrite> {
+    const write = await this.recordHomeworkAttempts(actor, [input], now);
+    return write.status === "recorded"
+      ? { status: "recorded", attempt: write.attempts[0] }
+      : write;
+  }
+  /**
+   * Saves Snir's answers to lesson homework items in one transaction, at one
+   * `now`, and returns them in input order. An answer is checked against its
+   * item's book answers when it has them, read the way the item is answered
+   * (see `classifyHomeworkItem`). An unknown item saves nothing. The teacher's
+   * call reads and writes nothing.
+   */
+  async recordHomeworkAttempts(
+    actor: Actor,
+    inputs: readonly HomeworkAttemptInput[],
+    now = Date.now(),
+  ): Promise<HomeworkAttemptBatchWrite> {
     if (actor.role !== "student") return { status: "teacher-skipped" };
-    const row = z
-      .object({ answers: z.string().nullable() })
-      .optional()
-      .parse(
-        await this.db
-          .prepare(
-            "SELECT k.answers FROM lesson_homework h LEFT JOIN lesson_homework_keys k ON k.item_id=h.id WHERE h.id=?",
+    return this.db.transaction(async () => {
+      const items = new Map(
+        z
+          .array(
+            z.object({
+              id: z.string(),
+              body: z.string(),
+              style: z.string(),
+              group_label: z.string().nullable(),
+              answers: z.string().nullable(),
+            }),
           )
-          .get(input.itemId),
+          .parse(
+            (
+              await this.db.query(
+                "SELECT h.id,h.body,h.style,h.group_label,k.answers FROM lesson_homework h LEFT JOIN lesson_homework_keys k ON k.item_id=h.id WHERE h.id=ANY($1)",
+                [inputs.map((input) => input.itemId)],
+              )
+            ).rows,
+          )
+          .map((row) => [row.id, row]),
       );
-    if (!row) throw new ApiError(404, "Unknown homework item.");
-    const accepted =
-      row.answers === null ? null : storedAnswersSchema.parse(row.answers);
-    const check = accepted
-      ? {
-          result: checkAnswer(input.answer, accepted)
-            ? ("correct" as const)
-            : ("incorrect" as const),
-          accepted,
-        }
-      : { result: "unchecked" as const };
-    const { seq } = z.object({ seq: z.coerce.number() }).parse(
-      await this.db
-        .prepare(
-          "INSERT INTO lesson_homework_attempts(id,user_email,item_id,answer,result,ts) VALUES(?,?,?,?,?,?) RETURNING seq",
-        )
-        .get(
-          randomUUID(),
-          actor.email,
-          input.itemId,
-          input.answer,
-          check.result,
-          now,
-        ),
-    );
-    const attempt: HomeworkAttempt = {
-      itemId: input.itemId,
-      answer: input.answer,
-      ts: now,
-      seq,
-      ...check,
-    };
-    return { status: "recorded", attempt };
+      const checked = inputs.map((input) => {
+        const item = items.get(input.itemId);
+        if (!item) throw new ApiError(404, "Unknown homework item.");
+        const accepted =
+          item.answers === null
+            ? null
+            : storedAnswersSchema.parse(item.answers);
+        const shape = classifyHomeworkItem({
+          body: item.body,
+          style: item.style,
+          groupLabel: item.group_label,
+        });
+        return {
+          id: randomUUID(),
+          input,
+          check: accepted
+            ? {
+                result: checkHomeworkAnswer(shape, input.answer, accepted)
+                  ? ("correct" as const)
+                  : ("incorrect" as const),
+                accepted,
+              }
+            : { result: "unchecked" as const },
+        };
+      });
+      const saved = await this.db.query(
+        `INSERT INTO lesson_homework_attempts(id,user_email,item_id,answer,result,ts)
+        SELECT id,user_email,item_id,answer,result,ts
+        FROM json_to_recordset($1::json) AS x(position INTEGER,id TEXT,user_email TEXT,item_id TEXT,answer TEXT,result TEXT,ts BIGINT)
+        ORDER BY position
+        RETURNING id,seq`,
+        [
+          JSON.stringify(
+            checked.map(({ id, input, check }, position) => ({
+              position,
+              id,
+              user_email: actor.email,
+              item_id: input.itemId,
+              answer: input.answer,
+              result: check.result,
+              ts: now,
+            })),
+          ),
+        ],
+      );
+      const seqs = new Map(
+        z
+          .array(z.object({ id: z.string(), seq: z.coerce.number() }))
+          .parse(saved.rows)
+          .map((row) => [row.id, row.seq]),
+      );
+      return {
+        status: "recorded" as const,
+        attempts: checked.map(({ id, input, check }): HomeworkAttempt => {
+          const seq = seqs.get(id);
+          if (seq === undefined)
+            throw new Error(
+              "A homework answer was not saved. Nothing was saved.",
+            );
+          return {
+            itemId: input.itemId,
+            answer: input.answer,
+            ts: now,
+            seq,
+            ...check,
+          };
+        }),
+      };
+    });
   }
   /**
    * The email's latest answer per item, by item id. A checked answer carries
