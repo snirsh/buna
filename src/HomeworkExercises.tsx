@@ -880,9 +880,10 @@ function Book({ id, accepted }: { id: string; accepted: readonly string[] }) {
 const accentLetters = ["ă", "â", "î", "ș", "ț"];
 
 /**
- * Romanian letters for the last focused field, last in the card and shown
- * while the card has focus, so showing or hiding them never moves a control
- * of this card under the pointer.
+ * Romanian letters for the field last tapped or typed in, else the card's
+ * first, so Tab can pass a later blank on the way here. Last in the card and
+ * shown while the card has focus, so showing or hiding them never moves a
+ * control of this card under the pointer.
  */
 function AccentKeys({ onInsert }: { onInsert: (letter: string) => void }) {
   return (
@@ -994,9 +995,10 @@ function Field({
       {...shared}
       className={`hw-input hw-textarea${long ? " hw-textarea-long" : ""}`}
       rows={long ? 3 : 1}
-      onFocus={(event) => onField(event.currentTarget)}
+      onPointerDown={(event) => onField(event.currentTarget)}
       onChange={(event) => {
         grow(event.currentTarget);
+        onField(event.currentTarget);
         onValue(event.target.value);
       }}
     />
@@ -1009,8 +1011,11 @@ function Field({
           ? undefined
           : { width: `calc(${Math.max(4, value.length + 1)}ch + 20px)` }
       }
-      onFocus={(event) => onField(event.currentTarget)}
-      onChange={(event) => onValue(event.target.value)}
+      onPointerDown={(event) => onField(event.currentTarget)}
+      onChange={(event) => {
+        onField(event.currentTarget);
+        onValue(event.target.value);
+      }}
     />
   );
   if (blank !== undefined) return control;
