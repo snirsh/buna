@@ -289,10 +289,7 @@ export const homeworkAnswerSchema = z
   .trim()
   .min(1)
   .max(500)
-  .refine(
-    (answer) => foldAnswer(answer) !== "",
-    "Type an answer.",
-  )
+  .refine((answer) => foldAnswer(answer) !== "", "Type an answer.")
   .refine(
     (answer) => !answer.includes(markedCorrect),
     "An answer cannot hold a record separator.",
