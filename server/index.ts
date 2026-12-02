@@ -263,6 +263,16 @@ function cookieToken(request: IncomingMessage) {
     ?.slice(13);
   return value ?? "";
 }
+/** Accept-Encoding lists gzip with a quality above zero: "gzip;q=0" refuses it. */
+function acceptsGzip(request: IncomingMessage) {
+  return (request.headers["accept-encoding"] ?? "").split(",").some((entry) => {
+    const [coding, ...params] = entry
+      .split(";")
+      .map((part) => part.trim().toLowerCase());
+    const quality = params.find((param) => param.startsWith("q="));
+    return coding === "gzip" && (!quality || Number(quality.slice(2)) > 0);
+  });
+}
 function owner(actor: Actor) {
   if (actor.role !== "student")
     throw new ApiError(403, "Only Snir can manage this connection.");
@@ -758,9 +768,7 @@ export async function createApplication(config: Config) {
         }
         if (url.pathname === "/api/practice/sentences" && method === "GET") {
           owner(actor);
-          const gzip = /\bgzip\b/u.test(
-            request.headers["accept-encoding"] ?? "",
-          );
+          const gzip = acceptsGzip(request);
           const loaded = await sentences();
           response.writeHead(200, {
             "Content-Type": "application/json; charset=utf-8",
@@ -770,9 +778,7 @@ export async function createApplication(config: Config) {
           return response.end(gzip ? loaded.gzip : loaded.body);
         }
         if (url.pathname === "/api/enrichment" && method === "GET") {
-          const gzip = /\bgzip\b/u.test(
-            request.headers["accept-encoding"] ?? "",
-          );
+          const gzip = acceptsGzip(request);
           const loaded = await enrichment(enrichmentQuery(url.search));
           response.writeHead(200, {
             "Content-Type": "application/json; charset=utf-8",
