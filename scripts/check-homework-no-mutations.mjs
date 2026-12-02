@@ -17,8 +17,8 @@ const deletion = ["DEL", "ETE"].join("");
 const update = ["UP", "DATE"].join("");
 const table = "lesson_homework";
 const gap = `(?:\\s|\\$\\{\\})+`;
-const identifier = `(?:"${table}[^"]*"|\\[${table}[^\\]]*\\]|(?<!\\$\\{\\})(?<![\\w$])${table}(?:_\\w+)?)(?=\\s|$|[;)('"\`$,])`;
-const qualified = `(?:(?:\\w+|"[^"]+")\\s*\\.\\s*)?${identifier}`;
+const identifier = `(?:"${table}[^"]*"|\\[${table}[^\\]]*\\]|(?<!\\$\\{\\})(?<![\\w$])${table}[\\w$]*)(?=\\s|$|[;)('"\`$,*])`;
+const qualified = `(?:(?:[\\w$]+|"[^"]+")\\s*\\.\\s*)?${identifier}`;
 const mutation = new RegExp(
   `\\b(?:${deletion}${gap}FROM(?:${gap}ONLY)?${gap}${qualified}|${update}(?:${gap}ONLY)?${gap}${qualified}(?:${gap}(?:AS${gap})?(?:\\w+|"\\w+"))?${gap}SET\\b|TRUNCATE(?:${gap}TABLE)?${gap}[\\s\\S]*?${identifier}|INSERT${gap}INTO${gap}${qualified}[\\s\\S]*?\\bON${gap}CONFLICT[\\s\\S]*?\\bDO${gap}UPDATE\\b)`,
   "iu",
