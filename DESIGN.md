@@ -11,6 +11,10 @@ colors:
   ground: "#f5f6f7"
   green: "#28624c"
   green-soft: "#e6f0e9"
+  warning: "#74571a"
+  warning-soft: "#fbf2d2"
+  danger: "#a82f2f"
+  danger-soft: "#fbeaea"
   focus: "#32677f"
   field-border: "#b8c2c8"
   primary-hover: "#3b464e"
@@ -117,6 +121,18 @@ components:
     typography: "{typography.status}"
     rounded: "{rounded.status}"
     padding: "4px 8px"
+  status-yellow:
+    backgroundColor: "{colors.warning-soft}"
+    textColor: "{colors.warning}"
+    typography: "{typography.status}"
+    rounded: "{rounded.status}"
+    padding: "4px 8px"
+  status-red:
+    backgroundColor: "{colors.danger-soft}"
+    textColor: "{colors.danger}"
+    typography: "{typography.status}"
+    rounded: "{rounded.status}"
+    padding: "4px 8px"
   next-lesson:
     backgroundColor: "{colors.surface}"
     textColor: "{colors.ink}"
@@ -161,7 +177,7 @@ The palette combines saturated yellow with cool neutrals and small semantic acce
 
 ### Secondary
 
-`green` marks confirmed bookings, teacher checks, and positive scheduling information. `green-soft` supplies the green status background. `focus` identifies keyboard focus and the text caret. The source also has pale yellow, blue, and neutral status variants for other workflow states.
+`green` marks confirmed bookings, teacher checks, and positive scheduling information. `green-soft` supplies the green status background. `focus` identifies keyboard focus and the text caret. The source also has pale yellow, blue, and neutral status variants for other workflow states. `warning` with `warning-soft` (the amber of an Almost answer on the pale yellow status, 6.0:1) and `danger` (the form-error red, 6.8:1 on white) with `danger-soft` (its chip fill, 5.8:1) are named so a checked homework answer reads correct, almost or not correct in green, amber or red without a new hue.
 
 ### Neutral
 
