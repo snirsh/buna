@@ -1059,10 +1059,11 @@ export class Store {
   }
   /**
    * Saves Snir's answers to lesson homework items in one transaction, at one
-   * `now`, each graded against its item's book answers when it has them, and
-   * returns them in input order. An unknown item saves nothing, and neither
-   * does a fill separator in an answer to an item without blanks. Runs under
-   * the write lock, so a mark never lands between its reads and its insert.
+   * time no earlier than any answer or mark already saved for them, each
+   * graded against its item's book answers when it has them, and returns them
+   * in input order. An unknown item saves nothing, and neither does a fill
+   * separator in an answer to an item without blanks. Runs under the write
+   * lock, so a mark never lands between its reads and its insert.
    * The teacher's call reads and writes nothing.
    */
   async recordHomeworkAttempts(
@@ -1088,6 +1089,18 @@ export class Store {
       const shapeOf = await this.gradeShapes([
         ...new Set([...items.values()].map((item) => item.plan_key)),
       ]);
+      const [{ ts: savedTs }] = z
+        .array(z.object({ ts: z.coerce.number() }))
+        .length(1)
+        .parse(
+          (
+            await this.db.query(
+              "SELECT COALESCE(MAX(ts),0) AS ts FROM lesson_homework_attempts WHERE user_email=$1 AND item_id=ANY($2)",
+              [actor.email, inputs.map((input) => input.itemId)],
+            )
+          ).rows,
+        );
+      const ts = Math.max(now, savedTs);
       const checked = inputs.map((input) => {
         const item = items.get(input.itemId);
         if (!item) throw new ApiError(404, "Unknown homework item.");
@@ -1105,7 +1118,7 @@ export class Store {
             item_id: input.itemId,
             answer: input.answer,
             result: storedResults.unchecked,
-            ts: now,
+            ts,
             seq: 0,
           }),
         };
@@ -1125,7 +1138,7 @@ export class Store {
               item_id: attempt.itemId,
               answer: attempt.answer,
               result: storedResults[attempt.result],
-              ts: now,
+              ts,
             })),
           ),
         ],
