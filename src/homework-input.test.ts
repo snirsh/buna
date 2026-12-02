@@ -546,20 +546,35 @@ test("blank values survive an encode and decode, separators and line breaks as s
     "",
   ]);
   assert.equal(encoded.split(fillSeparator).length, 4);
-  assert.deepEqual(decodeFillAnswer(encoded, 4), [
+  const four = fill("Zuzu ___ la ___, ___ și ___.");
+  assert.deepEqual(decodeFillAnswer(four, encoded), [
     "merge",
     "pia ță",
     "la piață",
     "",
   ]);
-  assert.deepEqual(decodeFillAnswer(encodeFillAnswer(["", ""]), 2), ["", ""]);
-  assert.deepEqual(decodeFillAnswer(encodeFillAnswer(["זוזו"]), 1), ["זוזו"]);
-  assert.equal(decodeFillAnswer(encoded, 3), null);
+  assert.deepEqual(
+    decodeFillAnswer(fill("Zuzu ___ și ___."), encodeFillAnswer(["", ""])),
+    ["", ""],
+  );
+  assert.deepEqual(
+    decodeFillAnswer(fill("___ merge la piață."), encodeFillAnswer(["זוזו"])),
+    ["זוזו"],
+  );
+  assert.equal(
+    decodeFillAnswer(fill("Zuzu ___ la ___ cu ___."), encoded),
+    null,
+  );
 });
 
 test("a plain answer is the value of a one-blank item and no value of a two-blank item", () => {
-  assert.deepEqual(decodeFillAnswer("merge", 1), ["merge"]);
-  assert.equal(decodeFillAnswer("merge la piață", 2), null);
+  assert.deepEqual(decodeFillAnswer(fill("Zuzu ___ la piață."), "merge"), [
+    "merge",
+  ]);
+  assert.equal(
+    decodeFillAnswer(fill("Zuzu ___ la ___."), "merge la piață"),
+    null,
+  );
 });
 
 test("a one-blank answer saved as the whole sentence shows the sentence once", () => {
@@ -684,6 +699,7 @@ test("a person starts from nothing, the given sentence, or empty blanks", () => 
     "Pisica are o pălărie.",
   );
   const three = fill("Zuzu ___ la ___ cu ___.");
-  assert.deepEqual(decodeFillAnswer(initialAnswer(three), 3), ["", "", ""]);
-  assert.deepEqual(decodeFillAnswer(initialAnswer(fill("Zuzu ___.")), 1), [""]);
+  assert.deepEqual(decodeFillAnswer(three, initialAnswer(three)), ["", "", ""]);
+  const one = fill("Zuzu ___.");
+  assert.deepEqual(decodeFillAnswer(one, initialAnswer(one)), [""]);
 });

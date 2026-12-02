@@ -114,17 +114,18 @@ export function sheetReducer(
 
 /** What a card holds: the draft, else the saved answer, else where the item starts. */
 export function cardAnswer(sheet: HomeworkSheet, item: SheetItem): string {
+  const saved = sheet.answers.get(item.id)?.answer;
   return (
     sheet.drafts.get(item.id) ??
-    sheet.answers.get(item.id)?.answer ??
-    initialAnswer(item.shape)
+    (saved === undefined
+      ? initialAnswer(item.shape)
+      : stored(item.shape, saved))
   );
 }
 
 /** The answer as the server would store it: each blank trimmed, or the text trimmed. */
 function stored(shape: HomeworkInputShape, answer: string): string {
-  const values =
-    shape.kind === "fill" ? decodeFillAnswer(answer, shape.blankCount) : null;
+  const values = shape.kind === "fill" ? decodeFillAnswer(shape, answer) : null;
   return values ? encodeFillAnswer(values) : answer.trim();
 }
 

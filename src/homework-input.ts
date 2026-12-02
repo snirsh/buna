@@ -237,17 +237,62 @@ export function encodeFillAnswer(values: readonly string[]): string {
     .join(fillSeparator);
 }
 
+type FillShape = Extract<HomeworkInputShape, { kind: "fill" }>;
+
 /**
  * The blank values in a stored answer, or null when it holds a different
  * number of them (a plain answer to an item with 2+ blanks). With one blank,
- * a plain answer is that blank's value.
+ * a plain answer is that blank's value, or, when it is the whole sentence as
+ * saved before the blanks existed, the words in the blank's place.
  */
 export function decodeFillAnswer(
+  shape: FillShape,
   answer: string,
-  blankCount: number,
 ): string[] | null {
   const values = answer.split(fillSeparator).map((value) => value.trim());
-  return values.length === blankCount ? values : null;
+  if (values.length !== shape.blankCount) return null;
+  return shape.blankCount === 1
+    ? [blankInSentence(shape.parts, values[0]) ?? values[0]]
+    : values;
+}
+
+/** Lower case without diacritics, one UTF-16 unit for one, so offsets still point into `text`. */
+const foldInPlace = (text: string) =>
+  text.replace(/./gsu, (char) => {
+    const base = char.normalize("NFD")[0].toLowerCase();
+    return char.length === 1 && base.length === 1 ? base : char;
+  });
+
+/** `text` as a pattern, folded, any run of spaces matching any run. */
+const textPattern = (text: string) =>
+  foldInPlace(text.normalize("NFC").trim())
+    .split(/\s+/u)
+    .map((word) => word.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&"))
+    .join("\\s+");
+
+/**
+ * What stands in the one blank when `answer` is the whole sentence ("Zuzu
+ * coboară din autobuz." for "Zuzu ___ din autobuz."), or null. Case and
+ * diacritics aside, the text around the blank must match, spaced as in the
+ * body, its closing punctuation optional.
+ */
+function blankInSentence(
+  parts: readonly HomeworkInputPart[],
+  answer: string,
+): string | null {
+  const blank = parts.findIndex((part) => "blank" in part);
+  const textOf = (side: readonly HomeworkInputPart[]) =>
+    side.map((part) => ("text" in part ? part.text : "")).join("");
+  const before = textOf(parts.slice(0, blank));
+  const after = textOf(parts.slice(blank + 1)).replace(/[.!?…\s]+$/u, "");
+  const gap = (space: boolean) => (space ? "\\s+" : "");
+  const lead = before.trim() && textPattern(before) + gap(/\s$/u.test(before));
+  const close = after.trim() && gap(/^\s/u.test(after)) + textPattern(after);
+  const text = answer.normalize("NFC");
+  const at = new RegExp(`^${lead}(\\S.*?)${close}[.!?…]*$`, "dsu").exec(
+    foldInPlace(text),
+  )?.indices?.[1];
+  return at ? text.slice(...at) : null;
 }
 
 /** The body with each blank replaced by its value ("___" while empty), on one line. */
@@ -269,8 +314,7 @@ export function displayAnswer(
   shape: HomeworkInputShape,
   answer: string,
 ): string {
-  const values =
-    shape.kind === "fill" ? decodeFillAnswer(answer, shape.blankCount) : null;
+  const values = shape.kind === "fill" ? decodeFillAnswer(shape, answer) : null;
   return shape.kind === "fill" && values
     ? fillSentence(shape.parts, values)
     : answer.replaceAll(fillSeparator, " / ");
@@ -287,7 +331,7 @@ export function answerCandidates(
   answer: string,
 ): string[] {
   if (shape.kind !== "fill") return [answer];
-  const values = decodeFillAnswer(answer, shape.blankCount);
+  const values = decodeFillAnswer(shape, answer);
   if (!values) {
     const separated = answer.split(fillSeparator);
     return separated.length > 1 &&
