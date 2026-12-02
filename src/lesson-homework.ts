@@ -1,11 +1,8 @@
 import { z } from "zod";
 import { hebrewText } from "./hebrew.ts";
 import { homeworkItemIdSchema, planKeySchema } from "./homework-ids.ts";
-import {
-  fillSeparator,
-  homeworkPlanV2Schema,
-  markedCorrect,
-} from "./homework-v2.ts";
+import { foldAnswer } from "./answer-grade.ts";
+import { homeworkPlanV2Schema, markedCorrect } from "./homework-v2.ts";
 
 export { homeworkItemIdPattern, planKeySchema } from "./homework-ids.ts";
 
@@ -61,7 +58,8 @@ export type LessonMatchers = z.infer<typeof lessonMatchersSchema>;
 export const homeworkPlanSchema = z
   .object({
     planKey: planKeySchema,
-    revision: z.number().int().min(1),
+    /** lesson_homework_plans.revision is a Postgres INTEGER. */
+    revision: z.number().int().min(1).max(2_147_483_647),
     title: z.string().trim().min(1).max(120),
     matchers: lessonMatchersSchema,
     source: z.enum(homeworkSources),
@@ -282,19 +280,16 @@ export function normalizeAnswer(value: string): string {
 }
 
 /**
- * An answer as typed, trimmed. Punctuation alone is not an answer, and
- * neither is a fill answer whose blanks are all empty. Only the server writes
- * the marked-correct marker.
+ * An answer as typed, trimmed. What the check reads as nothing (see
+ * `foldAnswer`) is not an answer: punctuation alone, or a fill answer whose
+ * blanks all hold only that. Only the server writes the marked-correct marker.
  */
 export const homeworkAnswerSchema = z
   .string()
   .trim()
   .min(1)
   .max(500)
-  .refine(
-    (answer) => normalizeAnswer(answer.replaceAll(fillSeparator, " ")) !== "",
-    "Type an answer.",
-  )
+  .refine((answer) => foldAnswer(answer) !== "", "Type an answer.")
   .refine(
     (answer) => !answer.includes(markedCorrect),
     "An answer cannot hold a record separator.",

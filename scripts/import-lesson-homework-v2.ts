@@ -131,7 +131,7 @@ const output = (report: HomeworkV2Report) => ({
   mode: apply ? "apply" : "dry-run",
   plans: {
     inFile: report.plans.inFile,
-    wouldInsert: report.plans.insert,
+    [apply ? "inserted" : "wouldInsert"]: report.plans.insert,
     unchanged: report.plans.unchanged,
     conflicts: report.conflicts.length,
   },

@@ -273,6 +273,17 @@ test("a fill answer with an empty blank or the wrong number of blanks is wrong",
   assert.equal(grade(twoBlanks, fill("mănâncă"), "mănâncă"), "wrong");
 });
 
+test("a ' / ' piece with fewer words than the item has blanks is not a whole answer", () => {
+  const key = "mănâncă / bea";
+  assert.equal(grade(twoBlanks, "mănâncă", key), "wrong");
+  assert.equal(grade(twoBlanks, "bea", key), "wrong");
+  assert.equal(grade(twoBlanks, "mănâncă / bea", key), "correct");
+  assert.equal(grade(twoBlanks, fill("mănâncă", "bea"), key), "correct");
+  const either = "mănâncă bea / bea mănâncă";
+  assert.equal(grade(twoBlanks, fill("bea", "mănâncă"), either), "correct");
+  assert.equal(grade(oneBlank, fill("ia"), "cumpără / ia"), "correct");
+});
+
 test("a one-blank answer that fills part of the book answer is wrong", () => {
   assert.equal(grade(oneBlank, fill("la"), "la piață"), "wrong");
   assert.equal(grade(oneBlank, fill("piață"), "la piață"), "wrong");

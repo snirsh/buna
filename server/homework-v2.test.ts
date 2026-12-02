@@ -227,6 +227,34 @@ test("the catalog serves a plan's latest revision as v2 when its exercises parse
   }
 });
 
+test("the catalog serves one revision's title and exercises when a newer revision lands mid-read", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "buna-homework-v2-midread-"));
+  try {
+    await withStore(join(directory, "database"), async (store) => {
+      await store.addLessonHomework(content);
+      const read = store.lessonHomework.bind(store);
+      store.lessonHomework = async () => {
+        const plans = await read();
+        await addRevision(store, "09", 2, JSON.stringify(exercises));
+        return plans;
+      };
+      const mid = (await store.lessonHomeworkCatalog()).plans.find(
+        (plan) => plan.planKey === "09",
+      );
+      assert.equal(mid?.title, content.plans[0]?.title);
+      assert.equal(mid?.format, "v1");
+      store.lessonHomework = read;
+      const after = (await store.lessonHomeworkCatalog()).plans.find(
+        (plan) => plan.planKey === "09",
+      );
+      assert.equal(after?.title, "Plan 09 revision 2");
+      assert.equal(after?.format, "v2");
+    });
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 const v2Items = exercises?.groups.flatMap((group) => group.items) ?? [];
 /** The `at`th fixture item of `type`. */
 const itemOf = (type: string, at = 0) => {
@@ -567,6 +595,101 @@ test("mark correct appends the latest answer behind the marker, keyed or not, on
   });
 });
 
+test("an answer saved before marks existed that starts with the marker is not read as marked", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "buna-homework-v2-legacy-"));
+  try {
+    await withStore(join(directory, "database"), async (store) => {
+      await store.addLessonHomework(content);
+      await store.addLessonHomeworkKeys(keys);
+      await store.claim(
+        await store.invite("owner@example.com", "student"),
+        "long-enough-password",
+        "Teacher",
+      );
+      const legacy = [
+        { itemId: itemOf("open"), answer: "\u001eda", result: "unchecked" },
+        {
+          itemId: itemOf("short_answer"),
+          answer: "\u001ecasa",
+          result: "incorrect",
+        },
+      ];
+      for (const { itemId, answer, result } of legacy)
+        await store.db.query(
+          "INSERT INTO lesson_homework_attempts(id,user_email,item_id,answer,result,ts) VALUES($1,$2,$3,$4,$5,$6)",
+          [randomUUID(), "owner@example.com", itemId, answer, result, 1_000],
+        );
+      const latest = new Map(
+        (await store.latestHomeworkAttempts("owner@example.com")).map(
+          (attempt) => [attempt.itemId, attempt],
+        ),
+      );
+      assert.deepEqual(
+        legacy.map(({ itemId }) => [
+          latest.get(itemId)?.answer,
+          latest.get(itemId)?.result,
+        ]),
+        [
+          ["\u001eda", "unchecked"],
+          ["\u001ecasa", "wrong"],
+        ],
+      );
+    });
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("an answer saved with an older clock than the mark before it still shows as the latest", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "buna-homework-v2-clock-"));
+  try {
+    await withStore(join(directory, "database"), async (store) => {
+      await store.addLessonHomework(content);
+      await store.addLessonHomeworkKeys(keys);
+      const student = await store.claim(
+        await store.invite("owner@example.com", "student"),
+        "long-enough-password",
+        "Teacher",
+      );
+      const [single, batched] = [itemOf("open"), itemOf("short_answer")];
+      await store.recordHomeworkAttempts(
+        student,
+        [
+          { itemId: single, answer: "Zuzu." },
+          { itemId: batched, answer: "Zuzu." },
+        ],
+        1_000,
+      );
+      await store.markHomeworkCorrect(student, single, 2_000);
+      await store.markHomeworkCorrect(student, batched, 2_000);
+      await store.recordHomeworkAttempt(
+        student,
+        { itemId: single, answer: "Zaza." },
+        1_500,
+      );
+      await store.recordHomeworkAttempts(
+        student,
+        [{ itemId: batched, answer: "Zaza." }],
+        1_500,
+      );
+      const latest = new Map(
+        (await store.latestHomeworkAttempts("owner@example.com")).map(
+          (attempt) => [attempt.itemId, [attempt.answer, attempt.result]],
+        ),
+      );
+      assert.deepEqual(
+        [latest.get(single), latest.get(batched)],
+        [
+          ["Zaza.", "unchecked"],
+          ["Zaza.", "wrong"],
+        ],
+      );
+    });
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 test("latest answers filter by plan in one read, for Snir and the teacher alike", async () => {
   await withApp(async ({ call, owner, teacher }) => {
     for (const [itemId, answer] of [
@@ -802,7 +925,7 @@ test("the exercises import inserts new revisions only, and refuses a conflict, a
   }
 });
 
-test("the exercises file refuses a plan whose exercises break the v2 rules", () => {
+test("the exercises file refuses a plan whose exercises break the v2 rules, or a revision the database cannot store", () => {
   const [plan] = fixture.v2.plans;
   const twice = JSON.parse(JSON.stringify(plan)) as typeof plan;
   const [first, second] = twice.exercises.groups.filter(
@@ -814,9 +937,15 @@ test("the exercises file refuses a plan whose exercises break the v2 rules", () 
     [twice],
     [{ ...plan, extra: 1 }],
     [{ ...plan, exercises: { ...plan?.exercises, v: 1 } }],
+    [{ ...plan, revision: 2_147_483_648 }],
   ])
     assert.equal(homeworkV2FileSchema.safeParse({ plans }).success, false);
   assert.equal(homeworkV2FileSchema.safeParse({ plans: [plan] }).success, true);
+  const highest = { ...plan, revision: 2_147_483_647 };
+  assert.equal(
+    homeworkV2FileSchema.safeParse({ plans: [highest] }).success,
+    true,
+  );
 });
 
 test("the exercises import script previews, backs up and inserts, and refuses by id without text", async () => {
@@ -898,19 +1027,22 @@ test("the exercises import script previews, backs up and inserts, and refuses by
       updates: 0,
       deletes: 0,
     });
-    assert.match(preview.stderr, new RegExp(`Target: local ${databasePath}`));
+    assert.ok(
+      preview.stderr.includes(`Target: local ${databasePath}\n`),
+      preview.stderr,
+    );
     assert.deepEqual(await rows(), before);
 
     const applied = await run(["--apply"], { LESSON_HOMEWORK_V2_PATH: file });
     assert.equal(applied.exitCode, 0, applied.stderr);
     assert.deepEqual(JSON.parse(applied.stdout), {
       mode: "apply",
-      plans: { inFile: 1, wouldInsert: 1, unchanged: 0, conflicts: 0 },
+      plans: { inFile: 1, inserted: 1, unchanged: 0, conflicts: 0 },
       items: { total: 4, unknownIds: 0, keyed: 2 },
       updates: 0,
       deletes: 0,
     });
-    assert.match(applied.stderr, new RegExp(`Backup: ${backups}`));
+    assert.ok(applied.stderr.includes(`Backup: ${backups}`), applied.stderr);
     assert.equal((await readdir(backups)).length, 1);
     const after = await rows();
     assert.equal(after.length, before.length + 1);
@@ -930,7 +1062,7 @@ test("the exercises import script previews, backs up and inserts, and refuses by
     const again = await run(["--apply", file]);
     assert.deepEqual(JSON.parse(again.stdout).plans, {
       inFile: 1,
-      wouldInsert: 0,
+      inserted: 0,
       unchanged: 1,
       conflicts: 0,
     });

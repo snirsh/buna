@@ -179,10 +179,19 @@ function gradeKeyed(
     foldAnswer(answer) === foldAnswer(item.given)
   )
     return "wrong";
+  const blanks =
+    item.type === "fill_blank"
+      ? (item.parts?.filter((part) => "blank" in part).length ?? 0)
+      : 0;
   const books = new Set(
     accepted
-      .flatMap((option) => [option, ...option.split(" / ")])
-      .map(foldAnswer)
+      .flatMap((option) => [
+        foldAnswer(option),
+        ...option
+          .split(" / ")
+          .map(foldAnswer)
+          .filter((piece) => piece.split(" ").length >= blanks),
+      ])
       .filter(Boolean),
   );
   let best: "almost" | "wrong" = "wrong";
@@ -197,7 +206,8 @@ function gradeKeyed(
 
 /**
  * The grade of `answer` against the item's book answers, each also read as
- * its " / " alternatives. No book answer is `unchecked`. A `marked` answer
+ * its " / " alternatives, except a piece with fewer words than the item has
+ * blanks: that one fills a blank, not the answer. No book answer is `unchecked`. A `marked` answer
  * (Snir counted it) stays `correct` when it is, and is `marked` otherwise.
  */
 export function gradeAnswer(
