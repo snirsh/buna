@@ -227,7 +227,7 @@ test("a task saves Done or Not done with its note, and reads an older answer as 
     "Done: trei corn",
   );
   assert.equal(encodeDraft(task, draft(false, "mâine")), "Not done: mâine");
-  assert.equal(encodeDraft(task, draft(false, "  ")), null);
+  assert.equal(encodeDraft(task, draft(false, "  ")), "Not done");
   assert.deepEqual(
     decodeAnswer(task, "Am desenat brutăria."),
     draft(false, "Am desenat brutăria."),
@@ -239,7 +239,7 @@ test("a task saves Done or Not done with its note, and reads an older answer as 
 function random(seed: number) {
   let state = seed;
   return (below: number) => {
-    state = (state * 1103515245 + 12345) % 2147483648;
+    state = (Math.imul(state, 1103515245) + 12345) & 0x7fffffff;
     return state % below;
   };
 }
@@ -334,6 +334,10 @@ test("a draft is unsaved when it would save something other than the saved answe
   });
   assert.equal(isDirty(oneBlank, emptyDraft(oneBlank), undefined), false);
   assert.equal(isDirty(oneBlank, blanks("x"), undefined), true);
+  assert.equal(
+    isDirty(twoBlanks, { kind: "blanks", values: ["x", ""] }, undefined),
+    true,
+  );
   const saved = attempt(`${sep}cumpără`, "correct");
   assert.equal(isDirty(oneBlank, blanks(" cumpără "), saved), false);
   assert.equal(isDirty(oneBlank, blanks("vinde"), saved), true);
@@ -345,6 +349,15 @@ test("a draft is unsaved when it would save something other than the saved answe
     false,
   );
   assert.equal(isDirty(oneBlank, blanks("cumpără"), older), true);
+  assert.equal(
+    isDirty(task, { kind: "task", done: false, note: "" }, undefined),
+    false,
+  );
+  const done = attempt("Done", "unchecked");
+  assert.equal(
+    isDirty(task, { kind: "task", done: false, note: "" }, done),
+    true,
+  );
 });
 
 test("blanks are marked one by one only when a book answer splits into one value per blank", () => {

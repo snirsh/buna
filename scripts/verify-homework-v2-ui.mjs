@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdir, readdir, rename, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
@@ -156,7 +156,7 @@ async function boot() {
 }
 
 async function stop(server) {
-  if (!server || server.exitCode !== null) return;
+  if (!server || server.exitCode !== null || server.signalCode !== null) return;
   const exited = new Promise((resolve) => server.once("exit", resolve));
   server.kill("SIGTERM");
   await exited;
@@ -222,9 +222,14 @@ async function assertAnswersQuiet(net) {
 }
 
 async function open(as, viewport, { video = false } = {}) {
+  const recordingDir = video
+    ? await mkdtemp(join(output, ".homework-video-"))
+    : null;
   const context = await browser.newContext({
     viewport,
-    ...(video ? { recordVideo: { dir: output, size: viewport } } : {}),
+    ...(recordingDir
+      ? { recordVideo: { dir: recordingDir, size: viewport } }
+      : {}),
   });
   await context.route("**/*", (route) => {
     const url = route.request().url();
@@ -248,6 +253,7 @@ async function open(as, viewport, { video = false } = {}) {
     });
   return {
     context,
+    recordingDir,
     page,
     net,
     index,
@@ -1165,6 +1171,8 @@ async function run(width, height) {
     if (recording) {
       const target = join(output, "buna-v2-390-flow.webm");
       await rename(await recording.path(), target);
+      if (s.recordingDir)
+        await rm(s.recordingDir, { recursive: true, force: true });
       captured.push(target);
     }
     await teacher(width, viewport);
@@ -1174,14 +1182,7 @@ async function run(width, height) {
   }
 }
 
-/** Playwright's unnamed recordings; only the renamed flow video is kept. */
-async function sweep() {
-  for (const file of await readdir(output))
-    if (/^page@.+\.webm$/u.test(file)) await rm(join(output, file));
-}
-
 try {
-  await sweep();
   await run(390, 844);
   await run(1280, 900);
   axe.report();
@@ -1194,5 +1195,4 @@ try {
 } finally {
   axe.print();
   await browser.close();
-  await sweep();
 }

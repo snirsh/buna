@@ -178,7 +178,6 @@ const task: Codec = {
   encode(draft) {
     if (draft.kind !== "task") return null;
     const note = draft.note.trim();
-    if (!draft.done && !note) return null;
     return storable(
       `${draft.done ? "Done" : "Not done"}${note && `: ${note}`}`,
     );
@@ -258,12 +257,15 @@ export function isDirty(
   draft: Draft,
   latest: HomeworkAttempt | undefined,
 ): boolean {
+  const baseline = latest
+    ? decodeAnswer(item, latest.answer)
+    : emptyDraft(item);
   const encoded = encodeDraft(item, draft);
-  if (!latest) return encoded !== null;
-  return (
-    encoded !== latest.answer &&
-    encoded !== encodeDraft(item, decodeAnswer(item, latest.answer))
-  );
+  if (encoded !== null)
+    return (
+      encoded !== latest?.answer && encoded !== encodeDraft(item, baseline)
+    );
+  return JSON.stringify(draft) !== JSON.stringify(baseline);
 }
 
 export type BlankVerdict = "correct" | "wrong";

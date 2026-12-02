@@ -5533,6 +5533,7 @@ kbd {
   .hw-token {
     transition: none;
   }
+}
 
 /* Word enrichment, after an answer and under a topic's word. It stays at body
    size and below, under the verdict, so the word keeps the strongest type.
