@@ -167,10 +167,19 @@ export function unsavedEntries(
   });
 }
 
-/** Whether leaving now would lose an answer typed into one of `items`. */
+/**
+ * Whether leaving now could lose an answer typed into one of `items`: one
+ * waiting, saving, not saved after a failure, or too long to save. A draft
+ * refused as blank or punctuation holds nothing to lose.
+ */
 export function hasUnsavedChange(
   sheet: HomeworkSheet,
   items: readonly SheetItem[],
 ): boolean {
-  return unsavedEntries(sheet, items).length > 0;
+  return items.some((item) => {
+    const change = cardChange(sheet, item);
+    return change.kind === "refused"
+      ? change.tooLong
+      : change.kind !== "unchanged";
+  });
 }

@@ -201,7 +201,7 @@ test("a failed save keeps every draft and says why until the next edit", () => {
   assert.equal(edited.saves.get(change.id)?.kind, "failed");
 });
 
-test("leaving warns while a draft waits, is saving, is refused or failed, and not once it is saved", () => {
+test("leaving warns while a draft waits, is saving, failed or is too long, and not once saved or left blank", () => {
   assert.equal(hasUnsavedChange(emptySheet, all), false);
   const typed = run({ type: "edited", itemId: free.id, answer: "Zuzu merge." });
   assert.equal(hasUnsavedChange(typed, all), true);
@@ -227,6 +227,11 @@ test("leaving warns while a draft waits, is saving, is refused or failed, and no
     answer: "a".repeat(501),
   });
   assert.equal(hasUnsavedChange(long, all), true, "too long");
+  const emptied = run(
+    { type: "loaded", attempts: [saved(twoBlanks.id, "cumpără, stă")] },
+    { type: "edited", itemId: twoBlanks.id, answer: blanks("", "") },
+  );
+  assert.equal(hasUnsavedChange(emptied, all), false, "blanks left empty");
 });
 
 test("a plain answer saved before the blanks existed shows as it was written", () => {
