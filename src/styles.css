@@ -4636,7 +4636,7 @@ kbd {
   padding: 0;
   list-style: none;
 }
-.topic-words li {
+.topic-words > li {
   display: grid;
   grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.5fr) auto;
   gap: 8px 16px;
@@ -4690,7 +4690,7 @@ kbd {
   .topic-grid {
     grid-template-columns: 1fr;
   }
-  .topic-words li {
+  .topic-words > li {
     grid-template-columns: 1fr;
     gap: 2px;
   }
@@ -5037,6 +5037,7 @@ kbd {
 .enrichment-grammar {
   margin: 4px 0 0;
   padding-inline-start: 20px;
+  list-style: disc;
   font-size: 13px;
 }
 .enrichment .romanian-speech,
@@ -5067,7 +5068,6 @@ kbd {
   font-size: 13px;
 }
 .topic-words .enrichment {
-  max-width: none;
   margin: 0 0 4px;
 }
 .drill-card .enrichment {
