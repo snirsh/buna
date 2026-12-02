@@ -1,5 +1,10 @@
 import { z } from "zod";
 import { hebrewText } from "./hebrew.ts";
+import {
+  answerCandidates,
+  fillSeparator,
+  type HomeworkInputShape,
+} from "./homework-input.ts";
 
 /**
  * Read-only homework from the teacher's lesson-plan notebook, keyed by plan.
@@ -273,13 +278,33 @@ export function checkAnswer(
   return accepted.some((option) => normalizeAnswer(option) === given);
 }
 
-/** An answer as typed, trimmed. Punctuation alone is not an answer. */
+/**
+ * True when any reading of the answer for its item's shape (see
+ * `answerCandidates`) equals an accepted answer, as `checkAnswer` compares.
+ */
+export function checkHomeworkAnswer(
+  shape: HomeworkInputShape,
+  answer: string,
+  accepted: readonly string[],
+): boolean {
+  return answerCandidates(shape, answer).some((candidate) =>
+    checkAnswer(candidate, accepted),
+  );
+}
+
+/**
+ * An answer as typed, trimmed. Punctuation alone is not an answer, and
+ * neither is a fill answer whose blanks are all empty.
+ */
 export const homeworkAnswerSchema = z
   .string()
   .trim()
   .min(1)
   .max(500)
-  .refine((answer) => normalizeAnswer(answer) !== "", "Type an answer.");
+  .refine(
+    (answer) => normalizeAnswer(answer.replaceAll(fillSeparator, " ")) !== "",
+    "Type an answer.",
+  );
 
 /** The body of POST /api/lesson-homework/attempts. */
 export const homeworkAttemptInputSchema = z
@@ -328,6 +353,38 @@ export const homeworkAttemptWriteSchema = z.discriminatedUnion("status", [
   z.object({ status: z.literal("teacher-skipped") }),
 ]);
 export type HomeworkAttemptWrite = z.infer<typeof homeworkAttemptWriteSchema>;
+
+/** The body of POST /api/lesson-homework/attempts/batch: each item at most once. */
+export const homeworkAttemptBatchInputSchema = z
+  .object({ attempts: z.array(homeworkAttemptInputSchema).min(1).max(200) })
+  .strict()
+  .superRefine((batch, context) => {
+    const seen = new Set<string>();
+    for (const [index, { itemId }] of batch.attempts.entries()) {
+      if (seen.has(itemId))
+        context.addIssue({
+          code: "custom",
+          message: "This item id appears twice.",
+          path: ["attempts", index, "itemId"],
+        });
+      seen.add(itemId);
+    }
+  });
+export type HomeworkAttemptBatchInput = z.infer<
+  typeof homeworkAttemptBatchInputSchema
+>;
+
+/** What a batch POST does: every answer saved, in input order, or nothing for the teacher. */
+export const homeworkAttemptBatchWriteSchema = z.discriminatedUnion("status", [
+  z.object({
+    status: z.literal("recorded"),
+    attempts: z.array(homeworkAttemptSchema),
+  }),
+  z.object({ status: z.literal("teacher-skipped") }),
+]);
+export type HomeworkAttemptBatchWrite = z.infer<
+  typeof homeworkAttemptBatchWriteSchema
+>;
 
 /** GET /api/lesson-homework/attempts: the latest answer per item. */
 export const homeworkAttemptsSchema = z.object({

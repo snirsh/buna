@@ -2,8 +2,15 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import fixture from "../server/lesson-homework.fixture.json" with { type: "json" };
 import {
+  classifyHomeworkItem,
+  encodeFillAnswer,
+  fillSeparator,
+} from "./homework-input.ts";
+import {
   checkAnswer,
+  checkHomeworkAnswer,
   comparePlanKeys,
+  homeworkAttemptBatchInputSchema,
   homeworkAttemptInputSchema,
   homeworkContentSchema,
   homeworkItemLang,
@@ -434,4 +441,115 @@ test("an answer saved in the same millisecond is newer by its server order", () 
   assert.equal(savedAfter(saved(1_000, 2), saved(1_000, 2)), false);
   assert.equal(savedAfter(saved(1_001, 1), saved(1_000, 9)), true);
   assert.equal(savedAfter(saved(999, 9), saved(1_000, 1)), false);
+});
+
+test("a fill answer needs one filled blank, and keeps its empty ones", () => {
+  const parse = (answer: string) =>
+    homeworkAttemptInputSchema.safeParse({
+      itemId: "hw:07:98b7f0a0a1",
+      answer,
+    });
+  for (const empty of [
+    fillSeparator,
+    `${fillSeparator}${fillSeparator}`,
+    ` ${fillSeparator} . ${fillSeparator} `,
+  ])
+    assert.equal(parse(empty).success, false, JSON.stringify(empty));
+  assert.equal(
+    parse(`Zuzu${fillSeparator}`).data?.answer,
+    `Zuzu${fillSeparator}`,
+  );
+  assert.equal(
+    parse(`${fillSeparator}Zuzu`).data?.answer,
+    `${fillSeparator}Zuzu`,
+  );
+  assert.equal(parse(`${fillSeparator}${"a".repeat(499)}`).success, true);
+  assert.equal(parse(`${fillSeparator}${"a".repeat(500)}`).success, false);
+});
+
+test("a fill answer matches its blank values joined, or the filled sentence", () => {
+  const two = classifyHomeworkItem({
+    body: "Zuzu ___ la ___.",
+    style: "numbered",
+  });
+  const answer = encodeFillAnswer(["Merge", "piata"]);
+  for (const accepted of [
+    "merge piață",
+    "merge, piață",
+    "merge / piață",
+    "Zuzu merge la piață!",
+  ])
+    assert.equal(checkHomeworkAnswer(two, answer, [accepted]), true, accepted);
+  assert.equal(checkHomeworkAnswer(two, answer, ["merge; piață"]), false);
+  assert.equal(checkHomeworkAnswer(two, answer, ["piață merge"]), false);
+  assert.equal(checkHomeworkAnswer(two, "merge piață", ["merge piață"]), true);
+  assert.equal(
+    checkHomeworkAnswer(two, `merge${fillSeparator}la${fillSeparator}piață`, [
+      "merge la piață",
+    ]),
+    true,
+  );
+});
+
+test("a change or free answer is checked as the whole text", () => {
+  const change = classifyHomeworkItem({
+    body: "Transformă la plural: Pisica are o pălărie.",
+    style: "numbered",
+  });
+  assert.equal(change.kind, "change");
+  assert.equal(
+    checkHomeworkAnswer(change, "pisicile au palarii", [
+      "Pisicile au pălării.",
+    ]),
+    true,
+  );
+  assert.equal(
+    checkHomeworkAnswer(change, "Pisicile", ["Pisicile au pălării."]),
+    false,
+  );
+  assert.equal(checkHomeworkAnswer({ kind: "free" }, "Zuzu.", ["zuzu"]), true);
+});
+
+test("a batch holds 1 to 200 answers and names an item given twice", () => {
+  const entry = (at: number) => ({
+    itemId: `hw:07:${at.toString(16).padStart(10, "0")}`,
+    answer: "Zuzu",
+  });
+  const batch = (count: number) => ({
+    attempts: Array.from({ length: count }, (_, at) => entry(at)),
+  });
+  assert.equal(
+    homeworkAttemptBatchInputSchema.safeParse(batch(1)).success,
+    true,
+  );
+  assert.equal(
+    homeworkAttemptBatchInputSchema.safeParse(batch(200)).success,
+    true,
+  );
+  assert.equal(
+    homeworkAttemptBatchInputSchema.safeParse(batch(0)).success,
+    false,
+  );
+  assert.equal(
+    homeworkAttemptBatchInputSchema.safeParse(batch(201)).success,
+    false,
+  );
+  assert.equal(
+    homeworkAttemptBatchInputSchema.safeParse({ ...batch(1), extra: true })
+      .success,
+    false,
+  );
+  assert.equal(
+    homeworkAttemptBatchInputSchema.safeParse({
+      attempts: [{ ...entry(0), answer: fillSeparator }],
+    }).success,
+    false,
+  );
+  const twice = homeworkAttemptBatchInputSchema.safeParse({
+    attempts: [entry(1), entry(2), { ...entry(1), answer: "Altceva" }],
+  });
+  assert.deepEqual(
+    twice.error?.issues.map((issue) => issue.path),
+    [["attempts", 2, "itemId"]],
+  );
 });
