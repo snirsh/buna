@@ -123,11 +123,22 @@ function changeSource(body: string, groupLabel: string | null): string | null {
   return labelled && !/[:\r\n]/u.test(body) ? body : null;
 }
 
+/** "--- Zuzu merge…": a dash run that opens a line before a space marks the line. */
+function isLineMarker(body: string, start: number, end: number): boolean {
+  return (
+    /^[-‐‑‒–—―]+$/u.test(body.slice(start, end)) &&
+    /(?:^|\n)[^\S\n]*$/u.test(body.slice(0, start)) &&
+    /^\s/u.test(body.slice(end))
+  );
+}
+
 function fillParts(body: string): HomeworkInputPart[] {
   const parts: HomeworkInputPart[] = [];
   let at = 0;
   let blank = 0;
   for (const match of body.matchAll(blankPattern)) {
+    if (isLineMarker(body, match.index, match.index + match[0].length))
+      continue;
     if (match.index > at) parts.push({ text: body.slice(at, match.index) });
     parts.push({ blank: blank++ });
     at = match.index + match[0].length;
