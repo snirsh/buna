@@ -576,6 +576,14 @@ async function edges() {
   await page.unroute(`**${batchPath}`);
   await save.button.click();
   await statusIs(save.status, "Saved 1 answer: 1 unchecked.");
+  // Saved again on its own card, the answer is no longer the one counted.
+  await storyCard.answer.fill(later);
+  await storyCard.save.click();
+  await storyCard.root
+    .locator(".lesson-plan-answer")
+    .getByText(later, { exact: true })
+    .waitFor();
+  assert.equal(await save.status.textContent(), "");
 
   // Typed while the save is out: kept, and still unsaved afterwards.
   let release = () => {};

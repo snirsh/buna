@@ -746,7 +746,10 @@ function savedSummary(attempts: readonly HomeworkAttempt[]): string {
   return `Saved ${answerCount(attempts.length)}: ${results.join(", ")}.`;
 }
 
-/** Saves every changed card of a plan at once. Focus stays on the button. */
+/**
+ * Saves every changed card of a plan at once. Focus stays on the button. The
+ * summary goes once a card it counts is saved again.
+ */
 function PlanSave({
   items,
   plans,
@@ -768,7 +771,10 @@ function PlanSave({
         ? outcome.message
         : unsaved > 0
           ? `${answerCount(unsaved)} not saved yet.`
-          : outcome?.kind === "saved"
+          : outcome?.kind === "saved" &&
+              outcome.attempts.every(
+                (attempt) => sheet.answers.get(attempt.itemId) === attempt,
+              )
             ? savedSummary(outcome.attempts)
             : outcome?.kind === "nothing"
               ? "Nothing new to save."
