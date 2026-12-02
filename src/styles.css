@@ -4920,3 +4920,156 @@ kbd {
     font-size: 10px;
   }
 }
+
+/* Word enrichment, after an answer and under a topic's word. It stays at body
+   size and below, under the verdict, so the word keeps the strongest type.
+   Notes take the connection's ground-toned box; the rest waits behind native
+   disclosures in one bordered group. Hebrew lines are their own blocks,
+   anchored at the start edge like section names. */
+.enrichment {
+  display: grid;
+  gap: 12px;
+  max-width: 48ch;
+  margin: 24px auto 0;
+  text-align: start;
+}
+.enrichment p,
+.enrichment li {
+  overflow-wrap: anywhere;
+}
+.enrichment [lang="he"] {
+  width: fit-content;
+  max-width: 100%;
+}
+.enrichment-notes {
+  display: grid;
+  gap: 8px;
+  padding: 14px 18px;
+  background: #f5f6f7;
+  border-radius: 6px;
+  font-size: 14px;
+}
+.enrichment-notes > span {
+  color: var(--muted);
+  font-size: 11px;
+}
+.enrichment-notes > div + div {
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+.enrichment-more {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+}
+.enrichment-more > details + details {
+  border-top: 1px solid var(--line);
+}
+.enrichment-more summary,
+.topic-word-more > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+  cursor: pointer;
+  list-style: none;
+  font-size: 14px;
+  font-weight: 600;
+}
+.enrichment-more summary {
+  padding: 10px 14px;
+}
+.enrichment-more summary::-webkit-details-marker,
+.topic-word-more > summary::-webkit-details-marker {
+  display: none;
+}
+.enrichment-more summary:hover,
+.topic-word-more > summary:hover > span {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.enrichment-more summary > svg,
+.topic-word-more > summary > svg {
+  color: var(--muted);
+  transition: transform 150ms ease-out;
+}
+.enrichment-more details[open] > summary > svg,
+.topic-word-more[open] > summary > svg {
+  transform: rotate(180deg);
+}
+.enrichment-body {
+  display: grid;
+  gap: 6px;
+  padding: 0 14px 16px;
+  font-size: 14px;
+}
+.enrichment-list {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.enrichment-list > li {
+  display: grid;
+  gap: 2px;
+}
+.enrichment-list > li + li {
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.enrichment-ro {
+  font-size: 15px;
+}
+.enrichment-list span.enrichment-ro {
+  font-weight: 600;
+}
+.enrichment-relation {
+  margin-inline-start: 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.enrichment-en {
+  color: var(--muted);
+  font-size: 13px;
+}
+.enrichment-grammar {
+  margin: 4px 0 0;
+  padding-inline-start: 20px;
+  font-size: 13px;
+}
+.enrichment .romanian-speech,
+.enrichment .speech-availability {
+  margin: 0;
+}
+.enrichment .speech-actions {
+  justify-content: flex-start;
+}
+.enrichment .speech-actions button {
+  min-width: 44px;
+  justify-content: center;
+}
+/* The flip card turns taps into flips and blocks selection; a disclosure's
+   contents are for reading, so they read and select like text. */
+.flip-card .enrichment-body {
+  cursor: auto;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.topic-word-more {
+  grid-column: 1 / -1;
+}
+.topic-word-more > summary {
+  justify-content: flex-start;
+  width: fit-content;
+  gap: 8px;
+  font-size: 13px;
+}
+.topic-words .enrichment {
+  max-width: none;
+  margin: 0 0 4px;
+}
+.drill-card .enrichment {
+  margin-inline: 0;
+}
