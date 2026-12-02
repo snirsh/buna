@@ -17,11 +17,12 @@ import sentences from "../server/practice-sentences.fixture.json" with { type: "
 // empty answer and with a 500, where nothing shows and the round goes on.
 // Each scenario boots a fresh preview, so answers saved in one don't change
 // the next round. Needs a build (`npm run verify:enrichment` builds).
-// Screenshots go to ENRICHMENT_OUTPUT, outside the repository.
+// Screenshots go to ENRICHMENT_OUTPUT, else .impeccable/review/; keep them
+// out of Git.
 const origin = "http://localhost:3188";
 const output =
   process.env.ENRICHMENT_OUTPUT ??
-  "/Users/snirsh/work/buna-enrichment-e1/artifacts";
+  fileURLToPath(new URL("../.impeccable/review/", import.meta.url));
 await mkdir(output, { recursive: true });
 const preview = fileURLToPath(new URL("preview-teacher.mjs", import.meta.url));
 const browser = await chromium.launch({
