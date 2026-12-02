@@ -17,8 +17,13 @@ import example from "./lesson-homework-keys.example.json" with { type: "json" };
 // keyboard too. A failed save keeps the text and a retry saves it; text typed
 // while a save is out stays unsaved. The same cards save inside the lesson
 // that plan 05 matches. The teacher reads Snir's answers on cards with no
-// fields, and her own save writes nothing. Every catalog and answers response
-// is read: none holds a book answer for an item Snir has not answered. Needs
+// fields, and her own save writes nothing. Then the three-way check: a
+// correct answer in other case and accents stays in its field in green, an
+// almost and a wrong answer show the book answer, Mark as correct turns the
+// wrong one into Marked correct, and a reload shows all four, filled in; the
+// teacher reads Marked correct with nothing to press. No field anywhere has a
+// "Try again" placeholder. Every catalog and answers response is read: none
+// holds a book answer for an item Snir has not answered. Needs
 // a build (`npm run verify:homework-cards` builds). Screenshots and the video
 // go to HOMEWORK_CARDS_OUTPUT, by default artifacts/after next to the
 // repository, never into it. It runs Playwright's Chromium, or the browser at
@@ -106,6 +111,7 @@ async function stop(server) {
 const catalogPath = "/api/lesson-homework";
 const answersPath = "/api/lesson-homework/attempts";
 const batchPath = "/api/lesson-homework/attempts/batch";
+const markPath = "/api/lesson-homework/attempts/mark-correct";
 
 /**
  * Keeps every homework response with the items allowed to carry book answers
@@ -125,7 +131,8 @@ function watch(page, as) {
   page.on("response", (response) => {
     const request = response.request();
     const { pathname } = new URL(response.url());
-    if (![catalogPath, answersPath, batchPath].includes(pathname)) return;
+    if (![catalogPath, answersPath, batchPath, markPath].includes(pathname))
+      return;
     const sent =
       pathname === batchPath
         ? request.postDataJSON().attempts.map((entry) => entry.itemId)
@@ -168,7 +175,7 @@ async function assertResponsesQuiet() {
   assert.ok(answers.length > 0, "answers responses arrived");
   for (const { pathname, text, allowed, as } of answers) {
     const body = JSON.parse(text);
-    for (const attempt of body.attempts ?? []) {
+    for (const attempt of body.attempts ?? [body.attempt].filter(Boolean)) {
       if (!("accepted" in attempt)) continue;
       assert.ok(
         allowed.has(attempt.itemId),
@@ -243,6 +250,7 @@ function card(scope, which) {
       exact: true,
     }),
     check: root.getByRole("button", { name: "Check", exact: true }),
+    mark: root.getByRole("button", { name: "Mark as correct", exact: true }),
     save: root.getByRole("button", { name: "Save", exact: true }),
     reset: root.getByRole("button", {
       name: "Reset to the original",
@@ -318,6 +326,11 @@ async function capture(page, name, restore = desk) {
         .map((element) => element.outerHTML.slice(0, 80)),
     );
     assert.deepEqual(small, [], `${name} ${device}: card controls under 44px`);
+    assert.deepEqual(
+      await retryPlaceholders(page),
+      [],
+      `${name} ${device}: a field says Try again`,
+    );
     const path = join(output, `homework-cards-${name}-${device}.png`);
     await page.screenshot({ path, fullPage: true, animations: "disabled" });
     captured.push(path);
@@ -326,6 +339,24 @@ async function capture(page, name, restore = desk) {
   await page.setViewportSize(restore);
   await settle(page);
 }
+
+/** Fields whose placeholder reads as a wrong answer. */
+const retryPlaceholders = (page) =>
+  page.evaluate(() =>
+    [...document.querySelectorAll("[placeholder]")]
+      .filter((field) => /try again/iu.test(field.getAttribute("placeholder")))
+      .map((field) => field.outerHTML.slice(0, 80)),
+  );
+
+/** Whether a field shows the green of a correct answer. */
+const green = (field) =>
+  field.evaluate((element) => {
+    const style = getComputedStyle(element);
+    return (
+      style.borderTopColor === "rgb(40, 98, 76)" &&
+      style.backgroundColor === "rgb(230, 240, 233)"
+    );
+  });
 
 /** Every field is tagged with a direction and a language. */
 async function assertTagged(scope) {
@@ -501,7 +532,7 @@ async function walkthrough() {
   assert.deepEqual(traffic.batches.at(-1), {
     attempts: [{ itemId: items.driver, answer: blanks("galbenă", "mare") }],
   });
-  assert.equal(await driver.live.textContent(), "Saved, no book answer.");
+  await statusIs(driver.live, "Saved, no book answer.");
   assert.equal(await focused(driver.blank(2, 2)), true, "focus stays put");
   await page.keyboard.press("Tab");
   assert.equal(await focused(driver.save), true, "Tab reaches the card's Save");
@@ -707,7 +738,7 @@ async function teacher() {
   await card(s.entry, "plural").status("Correct").waitFor();
   await card(s.entry, "story").status("Unchecked").waitFor();
   const writes =
-    /^(?:Check|Save|Save homework|Reset to the original|Fill in the blanks instead)$/u;
+    /^(?:Check|Save|Save homework|Reset to the original|Fill in the blanks instead|Mark as correct)$/u;
   assert.equal(
     await s.index
       .locator(".lesson-plan-item input, .lesson-plan-item textarea")
@@ -756,12 +787,150 @@ async function teacher() {
   await context.close();
 }
 
+/**
+ * The three-way check on plan 05, on a phone: correct in other case and
+ * accents, almost, wrong, and one wrong answer marked correct, each from its
+ * card; then all four after a reload, and the teacher's read-only view.
+ */
+async function lenient() {
+  const { context, page, traffic, ...s } = await open("student");
+  await s.toggle.click();
+  const oneBlank = card(s.entry, "oneBlank");
+  const twoBlanks = card(s.entry, "twoBlanks");
+  const plural = card(s.entry, "plural");
+  const translate = card(s.entry, "translate");
+  await oneBlank.blank(1, 1).waitFor();
+  const book = (which) => keyOf(items[which]).join("; ");
+
+  await oneBlank.blank(1, 1).fill("COBOARA");
+  assert.equal(
+    await green(oneBlank.blank(1, 1)),
+    false,
+    "a draft is not green",
+  );
+  await oneBlank.check.click();
+  await oneBlank.status("Correct").waitFor();
+  await statusIs(oneBlank.live, "Correct.");
+  assert.equal(await oneBlank.blank(1, 1).inputValue(), "COBOARA");
+  assert.equal(await green(oneBlank.blank(1, 1)), true, "correct is green");
+  assert.equal(await oneBlank.mark.count(), 0);
+
+  const close = "Pisicile urca in autobus.";
+  await plural.changed.fill(close);
+  await plural.check.click();
+  await plural.status("Almost").waitFor();
+  await statusIs(plural.live, `Almost. The book has: ${book("plural")}`);
+  assert.match(
+    await plural.status("Almost").getAttribute("class"),
+    /status-yellow/u,
+  );
+  assert.match(
+    await plural.root.textContent(),
+    /Book answer:\s*Pisicile urcă în autobuz\.Close\. Check the spelling or form against the book answer\./u,
+  );
+  assert.equal(await plural.changed.inputValue(), close);
+  assert.equal(await green(plural.changed), false);
+  await plural.mark.waitFor();
+  await plural.changed.fill(`${close} Da.`);
+  assert.equal(await plural.mark.count(), 0, "an edit hides Mark as correct");
+  await plural.changed.fill(close);
+  await plural.mark.waitFor();
+
+  await twoBlanks.blank(1, 2).fill("ia");
+  await twoBlanks.blank(2, 2).fill("doarme");
+  await twoBlanks.check.click();
+  await twoBlanks.status("Not correct").waitFor();
+  await statusIs(
+    twoBlanks.live,
+    `Not correct. The book has: ${book("twoBlanks")}`,
+  );
+  assert.doesNotMatch(
+    await twoBlanks.status("Not correct").getAttribute("class"),
+    /status-(?:yellow|green)/u,
+  );
+  for (const answer of keyOf(items.twoBlanks))
+    assert.ok((await twoBlanks.root.textContent()).includes(answer));
+
+  const wrong = "Autobuzul este verde.";
+  await translate.answer.fill(wrong);
+  await translate.check.click();
+  await translate.status("Not correct").waitFor();
+  await statusIs(
+    translate.live,
+    `Not correct. The book has: ${book("translate")}`,
+  );
+  const marking = page.waitForRequest(
+    (request) => new URL(request.url()).pathname === markPath,
+  );
+  await translate.mark.click();
+  assert.deepEqual((await marking).postDataJSON(), { itemId: items.translate });
+  await translate.status("Marked correct").waitFor();
+  await statusIs(translate.live, "Marked correct.");
+  assert.equal(await translate.mark.count(), 0);
+  assert.equal(await focused(translate.check), true, "focus moves to Check");
+  assert.equal(await translate.answer.inputValue(), wrong);
+  assert.equal(await green(translate.answer), true, "marked correct is green");
+  for (const answer of keyOf(items.translate))
+    assert.ok((await translate.root.textContent()).includes(answer));
+  assert.equal(await guarded(page), false);
+
+  await page.reload();
+  await s.toggle.click();
+  await oneBlank.status("Correct").waitFor();
+  assert.equal(await oneBlank.blank(1, 1).inputValue(), "COBOARA");
+  assert.equal(await green(oneBlank.blank(1, 1)), true);
+  await plural.status("Almost").waitFor();
+  assert.equal(await plural.changed.inputValue(), close);
+  await plural.mark.waitFor();
+  await twoBlanks.status("Not correct").waitFor();
+  assert.equal(await twoBlanks.blank(1, 2).inputValue(), "ia");
+  assert.equal(await twoBlanks.blank(2, 2).inputValue(), "doarme");
+  await twoBlanks.mark.waitFor();
+  await translate.status("Marked correct").waitFor();
+  assert.equal(await translate.answer.inputValue(), wrong);
+  assert.equal(await green(translate.answer), true);
+  assert.equal(await translate.mark.count(), 0);
+  assert.deepEqual(await retryPlaceholders(page), []);
+  assert.equal(
+    traffic.batches.length,
+    4,
+    "each Check sent its card alone, and Mark as correct no batch",
+  );
+  await s.toggle.scrollIntoViewIfNeeded();
+  await page.evaluate(() => document.fonts.ready);
+  const path = join(output, "lenient-reload-390.png");
+  await s.entry.screenshot({ path, animations: "disabled" });
+  captured.push(path);
+  await capture(page, "student-lenient", phone);
+  await context.close();
+
+  const teacherView = await open("teacher", { viewport: desk });
+  await teacherView.toggle.click();
+  const marked = card(teacherView.entry, "translate");
+  await marked.status("Marked correct").waitFor();
+  assert.match(
+    await marked.root.textContent(),
+    /Snir’s answer:\s*Autobuzul este verde\./u,
+  );
+  await card(teacherView.entry, "plural").status("Almost").waitFor();
+  assert.equal(
+    await teacherView.index
+      .getByRole("button", { name: "Mark as correct" })
+      .count(),
+    0,
+  );
+  assert.equal(await teacherView.index.getByRole("textbox").count(), 0);
+  await capture(teacherView.page, "teacher-lenient");
+  await teacherView.context.close();
+}
+
 let server = null;
 try {
   server = await boot();
   await walkthrough();
   await edges();
   await teacher();
+  await lenient();
   await assertResponsesQuiet();
   await stop(server);
   server = null;
