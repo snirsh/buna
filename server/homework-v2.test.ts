@@ -44,6 +44,44 @@ test("server and scripts contain no homework row DELETE or UPDATE SQL", async ()
   assert.match(result.stdout, /no forbidden homework mutations/u);
 });
 
+test("the mutation checker rejects quoted homework table identifiers", async () => {
+  const directory = await mkdtemp(
+    join(tmpdir(), "buna-homework-mutation-check-"),
+  );
+  const script = fileURLToPath(
+    new URL("../scripts/check-homework-no-mutations.mjs", import.meta.url),
+  );
+  const deletionSql = [
+    "DELETE",
+    "FROM",
+    '"lesson_homework"',
+    "WHERE id=$1",
+  ].join(" ");
+  const updateSql = [
+    "UPDATE",
+    '"lesson_homework_attempts"',
+    "SET answer=$1",
+  ].join(" ");
+  try {
+    await import("node:fs/promises").then(({ mkdir, writeFile }) =>
+      Promise.all([
+        mkdir(join(directory, "server")),
+        mkdir(join(directory, "scripts")),
+      ]).then(() =>
+        Promise.all([
+          writeFile(join(directory, "server", "quoted-delete.ts"), deletionSql),
+          writeFile(join(directory, "scripts", "quoted-update.ts"), updateSql),
+        ]),
+      ),
+    );
+    await assert.rejects(
+      promisify(execFile)(process.execPath, [script], { cwd: directory }),
+    );
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 test("the v2 fixture covers every item type and both read-only kinds, on real item ids", () => {
   assert.deepEqual(mismatchedItemIds(content.items), []);
   assert.ok(exercises, "the fixture's exercises parse as v2");
@@ -249,6 +287,42 @@ test("the catalog serves a plan's latest revision as v2 when its exercises parse
           title: `Plan 09 revision ${revision}`,
         });
       }
+    });
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("a reference-only v2 plan stays in the catalog and hides its legacy rows", async () => {
+  const directory = await mkdtemp(
+    join(tmpdir(), "buna-homework-v2-reference-catalog-"),
+  );
+  try {
+    await withStore(join(directory, "database"), async (store) => {
+      await store.addLessonHomework(content);
+      const readOnly = {
+        ...exercises!,
+        groups: exercises!.groups
+          .filter((group) => group.kind === "reference")
+          .map((group) => ({ ...group, items: [] })),
+      };
+      assert.equal(readOnly.groups.length, 1);
+      await addRevision(store, "09", 2, JSON.stringify(readOnly));
+
+      const catalog = await store.lessonHomeworkCatalog();
+      const plan = catalog.plans.find((entry) => entry.planKey === "09");
+      assert.ok(plan?.format === "v2");
+      assert.deepEqual(plan.items, []);
+      assert.equal(plan.exercises.groups.length, 1);
+      assert.equal(plan.exercises.groups[0]?.kind, "reference");
+      assert.equal(plan.hiddenLegacyRows, content.items.length);
+      const retained = await store.db.query(
+        "SELECT COUNT(*) AS count FROM lesson_homework WHERE plan_key='09'",
+      );
+      assert.equal(
+        Number((retained.rows[0] as { count: number | string }).count),
+        content.items.length,
+      );
     });
   } finally {
     await rm(directory, { recursive: true, force: true });

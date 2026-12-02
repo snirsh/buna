@@ -16,8 +16,9 @@ for (const root of roots) await walk(root);
 const deletion = ["DEL", "ETE"].join("");
 const update = ["UP", "DATE"].join("");
 const table = "lesson_homework";
+const identifier = String.raw`(?:"${table}(?:_\w+)?"|\[${table}(?:_\w+)?\]|${table}(?:_\w+)?)(?=\s|$|[;)])`;
 const mutation = new RegExp(
-  String.raw`\b(?:${deletion}\s+FROM\s+(?:\w+\.)?${table}(?:_\w+)?\b|${update}\s+(?:\w+\.)?${table}(?:_\w+)?\s+SET\b)`,
+  String.raw`\b(?:${deletion}\s+FROM\s+(?:\w+\.)?${identifier}|${update}\s+(?:\w+\.)?${identifier}\s+SET\b)`,
   "iu",
 );
 const violations = [];

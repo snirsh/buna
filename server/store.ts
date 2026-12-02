@@ -734,8 +734,7 @@ export class Store {
         .filter(
           (plan) =>
             plan.items.length > 0 ||
-            (plan.format === "v2" &&
-              plan.exercises.groups.some((group) => group.items.length > 0)),
+            (plan.format === "v2" && plan.exercises.groups.length > 0),
         ),
     };
   }
