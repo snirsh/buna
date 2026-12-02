@@ -422,6 +422,18 @@ test("the mutation checker rejects each forbidden SQL form in its own scan", asy
         "`;",
       ].join(""),
     ],
+    [
+      "truncate-first-in-list.ts",
+      sql("TRUNCATE", "lesson_homework,", "scratch"),
+    ],
+    [
+      "qualified-hyphen-schema.ts",
+      [
+        "const sql = `",
+        ["DELETE", "FROM", '"school-data".lesson_homework'].join(" "),
+        "`;",
+      ].join(""),
+    ],
   ];
   for (const [name, source] of cases) await assertRejectsFixture(name, source);
 });
