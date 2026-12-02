@@ -32,6 +32,7 @@ import {
 import {
   homeworkAttemptBatchWriteSchema,
   homeworkAttemptsSchema,
+  homeworkAttemptWriteSchema,
   homeworkCatalogSchema,
   homeworkItemLang,
   homeworkResults,
@@ -83,6 +84,8 @@ export type LessonPlans = {
   refuse: (itemId: ItemId, message: string) => void;
   /** Sends every unsaved answer among `items` in one request. */
   save: (items: readonly PlanItem[]) => Promise<SaveOutcome>;
+  /** Counts Snir's latest answer to the item as correct. */
+  markCorrect: (itemId: ItemId) => Promise<SaveOutcome>;
 };
 
 const withShapes = (plans: CatalogPlan[]): Plan[] =>
@@ -186,6 +189,29 @@ export function useLessonPlans(role: LessonPlans["role"]): LessonPlans {
             : entries.length === 1
               ? "Your answer was not saved, but your text is kept. Try again."
               : "Your answers were not saved, but your text is kept. Try again.",
+        );
+      }
+    },
+    async markCorrect(itemId) {
+      const failed = (message: string): SaveOutcome => {
+        dispatch({ type: "failed", itemIds: [itemId], message });
+        return { kind: "failed", message };
+      };
+      try {
+        const write = await request(
+          "/api/lesson-homework/attempts/mark-correct",
+          homeworkAttemptWriteSchema,
+          { itemId },
+        );
+        if (write.status !== "recorded")
+          return failed("Only Snir’s answers are saved.");
+        dispatch({ type: "saved", attempts: [write.attempt] });
+        return { kind: "saved", attempts: [write.attempt] };
+      } catch (failure) {
+        return failed(
+          failure instanceof ApiError && failure.status === 401
+            ? "Sign in again to mark your answer."
+            : "Your answer was not marked correct. Try again.",
         );
       }
     },
@@ -572,6 +598,10 @@ function StudentCard({
   const shownCorrect =
     (latest?.result === "correct" || latest?.result === "marked") &&
     change.kind === "unchanged";
+  const markable =
+    (latest?.result === "almost" || latest?.result === "wrong") &&
+    change.kind === "unchanged";
+  const check = useRef<HTMLButtonElement>(null);
   const setAnswer = (next: string) => edit(item.id, next);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -582,7 +612,14 @@ function StudentCard({
       setAnnouncement(message);
       return;
     }
-    const outcome = await plans.save([item]);
+    tell(await plans.save([item]));
+  }
+  async function markCorrect() {
+    const outcome = await plans.markCorrect(item.id);
+    if (outcome.kind === "saved") check.current?.focus();
+    tell(outcome);
+  }
+  function tell(outcome: SaveOutcome) {
     const saved =
       outcome.kind === "saved"
         ? outcome.attempts.find((attempt) => attempt.itemId === item.id)
@@ -666,6 +703,7 @@ function StudentCard({
         <div className="lesson-plan-actions">
           <button
             className="button button-secondary"
+            ref={check}
             type="submit"
             aria-describedby={textId}
             aria-disabled={change.kind === "saving"}
@@ -703,6 +741,20 @@ function StudentCard({
         {latest && (
           <div className="lesson-plan-answer">
             <AnswerResult attempt={latest} shape={shape} owner="Your answer:" />
+            {latest.result === "almost" && (
+              <p className="quiet lesson-plan-result">
+                Close. Check the spelling or form against the book answer.
+              </p>
+            )}
+            {markable && (
+              <button
+                className="text-link lesson-plan-action"
+                type="button"
+                onClick={markCorrect}
+              >
+                Mark as correct
+              </button>
+            )}
           </div>
         )}
         <span className="sr-only" aria-live="polite">

@@ -4870,6 +4870,9 @@ kbd {
   display: grid;
   gap: 6px;
 }
+.lesson-plan-answer > .lesson-plan-action {
+  justify-self: start;
+}
 .lesson-plan-result {
   font-size: 14px;
   line-height: 1.6;
