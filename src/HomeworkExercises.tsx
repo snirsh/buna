@@ -671,6 +671,12 @@ const ExerciseCard = memo(function ExerciseCard({
       ? blankVerdicts(item, draft.values, status.accepted)
       : null;
   const typed = typedLang(item);
+  // A transform's label already names its change, so a cue that only repeats it is dropped.
+  const cue =
+    item.type === "transform" &&
+    item.cue?.trim().toLowerCase() === transformLabels[item.kind].toLowerCase()
+      ? undefined
+      : item.cue;
   // Check, Save, Mark correct and Undo go away once their save lands, and
   // focus on them falls to the page. It comes back to the card's next action,
   // else its verdict, unless it has already moved on.
@@ -727,7 +733,7 @@ const ExerciseCard = memo(function ExerciseCard({
     draft,
     edit,
     say: (text) => act.say(item.id, text),
-    cueId: item.cue ? cueId : undefined,
+    cueId: cue ? cueId : undefined,
     onField: (field) => {
       lastField.current = field;
     },
@@ -747,11 +753,11 @@ const ExerciseCard = memo(function ExerciseCard({
       <form className="hw-card-body" onSubmit={submit} noValidate>
         <fieldset className="hw-fields" disabled={readOnly}>
           {item.type !== "fill_blank" && <Prompt item={item} />}
-          {(item.cue || (typed && item.type === "fill_blank")) && (
+          {(cue || (typed && item.type === "fill_blank")) && (
             <div className="hw-meta">
-              {item.cue && (
-                <span className="hw-cue" id={cueId} {...textLang(item.cue)}>
-                  {item.cue}
+              {cue && (
+                <span className="hw-cue" id={cueId} {...textLang(cue)}>
+                  {cue}
                 </span>
               )}
               {typed && item.type === "fill_blank" && <LangTag lang={typed} />}

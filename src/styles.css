@@ -5100,6 +5100,7 @@ kbd {
   border: 0;
 }
 .hw-prompt {
+  justify-self: start;
   margin: 0;
   text-align: start;
   white-space: pre-line;
