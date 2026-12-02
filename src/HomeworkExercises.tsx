@@ -19,6 +19,8 @@ import {
 } from "lucide-react";
 import { z } from "zod";
 import { ApiError, request } from "./api";
+import type { EnrichmentBody, EnrichmentEntries } from "./enrichment";
+import { EnrichmentPanel, useEnrichment } from "./EnrichmentPanel";
 import {
   blankVerdicts,
   cardMode,
@@ -26,7 +28,9 @@ import {
   decodeAnswer,
   emptyDraft,
   encodeDraft,
+  enrichmentResult,
   isDirty,
+  promptLabel,
   roundTrips,
   type BlankVerdict,
   type CardMode,
@@ -351,6 +355,7 @@ export function HomeworkExercises({
   const [load, setLoad] = useState<"loading" | "ready" | "failed">("loading");
   const [planSaid, setPlanSaid] = useState("");
   const [passages, setPassages] = useState(() => readPassages(planKey));
+  const enrichment = useEnrichment({ plan: planKey });
   const draftsRef = useRef(state.drafts);
   draftsRef.current = state.drafts;
   const act = useMemo(
@@ -456,6 +461,7 @@ export function HomeworkExercises({
           Heading={headingLevel}
           state={state}
           answers={answers}
+          enrichment={enrichment}
           readOnly={readOnly}
           act={act}
           unsaved={group.items.filter((item) => dirty.has(item.id)).length}
@@ -475,6 +481,7 @@ function Group({
   Heading,
   state,
   answers,
+  enrichment,
   readOnly,
   act,
   unsaved,
@@ -486,6 +493,7 @@ function Group({
   Heading: "h4" | "h5";
   state: State;
   answers: LessonPlans["answers"];
+  enrichment: EnrichmentEntries;
   readOnly: boolean;
   act: Actions;
   unsaved: number;
@@ -608,6 +616,7 @@ function Group({
                 number={at + 1}
                 draft={state.drafts[item.id]}
                 latest={answers.get(item.id)}
+                enrichment={enrichment[item.id]}
                 write={state.writes[item.id] ?? idle}
                 said={state.said[item.id] ?? ""}
                 readOnly={readOnly}
@@ -667,6 +676,7 @@ type CardProps = {
   /** What Snir changed on this card, if anything; otherwise it shows the saved answer. */
   draft: Draft | undefined;
   latest: HomeworkAttempt | undefined;
+  enrichment: EnrichmentBody | undefined;
   write: Write;
   said: string;
   readOnly: boolean;
@@ -689,6 +699,7 @@ const ExerciseCard = memo(function ExerciseCard({
   number,
   draft: changed,
   latest,
+  enrichment,
   write,
   said,
   readOnly,
@@ -713,6 +724,7 @@ const ExerciseCard = memo(function ExerciseCard({
   const settled = cardStatus({ mode, latest, dirty, write: idle });
   const saving = write.kind === "saving";
   const revealed = !!latest && revealedFor === latest;
+  const result = enrichmentResult(settled, revealed);
   const marks =
     item.type === "fill_blank" &&
     draft.kind === "blanks" &&
@@ -882,6 +894,14 @@ const ExerciseCard = memo(function ExerciseCard({
         )}
         {typed === "ro" && !readOnly && <AccentKeys onInsert={insert} />}
       </form>
+      {result !== "hidden" && (
+        <EnrichmentPanel
+          body={enrichment}
+          result={result}
+          word={promptLabel(item.prompt)}
+          lang={item.promptLang}
+        />
+      )}
       <span className="sr-only" aria-live="polite">
         {said}
       </span>
@@ -979,9 +999,9 @@ const accentLetters = ["ă", "â", "î", "ș", "ț"];
 
 /**
  * Romanian letters for the field last tapped or typed in, else the card's
- * first, so Tab can pass a later blank on the way here. Last in the card and
- * shown while the card has focus, so showing or hiding them never moves a
- * control of this card under the pointer.
+ * first, so Tab can pass a later blank on the way here. Last in the card's
+ * form and shown while the card has focus outside its enrichment, so showing
+ * or hiding them never moves a control of this card under the pointer.
  */
 function AccentKeys({ onInsert }: { onInsert: (letter: string) => void }) {
   return (

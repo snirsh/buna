@@ -9,10 +9,13 @@ import {
   decodeAnswer,
   emptyDraft,
   encodeDraft,
+  enrichmentResult,
   isDirty,
   joinTokens,
+  promptLabel,
   roundTrips,
   type CardMode,
+  type CardStatus,
   type Draft,
   type Write,
 } from "./homework-answer.ts";
@@ -426,4 +429,39 @@ test("a card shows its save first, then an unsaved change, then the saved verdic
   assert.deepEqual(status("self", attempt("x", "marked")), { kind: "marked" });
   assert.deepEqual(status("save", attempt("x", "wrong")), { kind: "saved" });
   assert.deepEqual(status("save", attempt("x")), { kind: "saved" });
+});
+
+test("enrichment shows for a sent answer with that answer's notes, and for a wrong one only with the book answer", () => {
+  const accepted = ["cumpără"];
+  const failed = "Your answer was not saved. Try again.";
+  const expected: [CardStatus, ReturnType<typeof enrichmentResult>][] = [
+    [{ kind: "empty" }, "hidden"],
+    [{ kind: "unsaved" }, "hidden"],
+    [{ kind: "saving" }, "hidden"],
+    [{ kind: "failed", message: failed }, "hidden"],
+    [{ kind: "saved" }, null],
+    [{ kind: "correct" }, "correct"],
+    [{ kind: "marked" }, null],
+    [{ kind: "almost", accepted }, "near_miss"],
+    [{ kind: "wrong", accepted }, "hidden"],
+    [{ kind: "self-check" }, null],
+  ];
+  for (const [status, result] of expected) {
+    assert.equal(enrichmentResult(status, false), result, status.kind);
+    assert.equal(
+      enrichmentResult(status, true),
+      status.kind === "wrong" ? "wrong" : result,
+      `${status.kind}, book answer shown`,
+    );
+  }
+});
+
+test("a prompt's label is the prompt, or its start cut after a whole word", () => {
+  assert.equal(promptLabel("Zuzu ___ pâine."), "Zuzu ___ pâine.");
+  assert.equal(promptLabel(" Zuzu\nare\u00a0 un corn. "), "Zuzu are un corn.");
+  const sixty = "ă".repeat(55) + " unul";
+  assert.equal(promptLabel(sixty), sixty);
+  assert.equal(promptLabel(`${sixty} doi`), `${sixty}…`);
+  assert.equal(promptLabel(`${sixty}e doi`), `${"ă".repeat(55)}…`);
+  assert.equal(promptLabel("ל".repeat(61)), `${"ל".repeat(60)}…`);
 });

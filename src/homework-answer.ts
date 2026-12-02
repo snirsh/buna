@@ -1,4 +1,5 @@
 import { foldAnswer } from "./answer-grade.ts";
+import type { ReviewResult } from "./enrichment.ts";
 import {
   fillSeparator,
   type FillPart,
@@ -356,4 +357,43 @@ export function cardStatus({
       return unhandled;
     }
   }
+}
+
+/**
+ * The result a card's enrichment shows notes for, null for an answer with no
+ * verdict from the book, or "hidden". It waits for an answer that was sent,
+ * and for a wrong one until the book answer shows, because it can explain it.
+ */
+export function enrichmentResult(
+  status: CardStatus,
+  revealed: boolean,
+): ReviewResult | null | "hidden" {
+  switch (status.kind) {
+    case "correct":
+      return "correct";
+    case "almost":
+      return "near_miss";
+    case "wrong":
+      return revealed ? "wrong" : "hidden";
+    case "marked":
+    case "saved":
+    case "self-check":
+      return null;
+    case "empty":
+    case "unsaved":
+    case "saving":
+    case "failed":
+      return "hidden";
+    default: {
+      const unhandled: never = status;
+      return unhandled;
+    }
+  }
+}
+
+/** A prompt as a short label: its first 60 characters or fewer, cut after a whole word. */
+export function promptLabel(prompt: string): string {
+  const line = prompt.trim().replace(/\s+/gu, " ");
+  const start = /^.{1,60}(?= |$)|^.{60}/u.exec(line)?.[0] ?? line;
+  return start === line ? line : `${start}…`;
 }

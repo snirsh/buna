@@ -5691,3 +5691,17 @@ kbd {
 .drill-card .enrichment {
   margin-inline: 0;
 }
+
+/* Enrichment in a homework card: under the verdict, its actions and the accent
+   keys, as wide as the card. The keys belong to the answer, so focus in the
+   panel hides them, after the same wait as focus leaving the card: a press
+   that took focus from a field into the panel lands before the panel moves. */
+.hw-card > .enrichment {
+  grid-column: 1 / -1;
+  max-width: none;
+  margin: 12px 0 0;
+}
+.hw-card:has(> .enrichment:focus-within) .hw-accents {
+  display: none;
+  transition-delay: 400ms;
+}
