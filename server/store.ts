@@ -1061,8 +1061,9 @@ export class Store {
    * Saves Snir's answers to lesson homework items in one transaction, at one
    * `now`, each graded against its item's book answers when it has them, and
    * returns them in input order. An unknown item saves nothing, and neither
-   * does a fill separator in an answer to an item without blanks. The
-   * teacher's call reads and writes nothing.
+   * does a fill separator in an answer to an item without blanks. Runs under
+   * the write lock, so a mark never lands between its reads and its insert.
+   * The teacher's call reads and writes nothing.
    */
   async recordHomeworkAttempts(
     actor: Actor,
@@ -1070,7 +1071,7 @@ export class Store {
     now = Date.now(),
   ): Promise<HomeworkAttemptBatchWrite> {
     if (actor.role !== "student") return { status: "teacher-skipped" };
-    return this.db.transaction(async () => {
+    return this.db.bookingLock(async () => {
       const items = new Map(
         z
           .array(attemptedItemRowSchema)
@@ -1178,8 +1179,9 @@ export class Store {
   /**
    * Counts Snir's latest answer to an item as correct, keyed or not: appends
    * it again behind the marker, as a correct row. Refuses with 409 when there
-   * is no answer yet or it already shows correct or marked. The teacher's call
-   * reads and writes nothing.
+   * is no answer yet or it already shows correct or marked. Runs under the
+   * write lock, so the answer it copies is still the latest when it appends.
+   * The teacher's call reads and writes nothing.
    */
   async markHomeworkCorrect(
     actor: Actor,
@@ -1187,7 +1189,7 @@ export class Store {
     now = Date.now(),
   ): Promise<HomeworkAttemptWrite> {
     if (actor.role !== "student") return { status: "teacher-skipped" };
-    return this.db.transaction(async () => {
+    return this.db.bookingLock(async () => {
       const [item] = z
         .array(attemptedItemRowSchema)
         .parse(
