@@ -9,16 +9,21 @@ import { addDays, stateSchema } from "../src/model.ts";
 import {
   homeworkContentSchema,
   homeworkKeysFileSchema,
+  homeworkV2FileSchema,
 } from "../src/lesson-homework.ts";
 import { parseLessonPlanDatesCsv } from "../server/lesson-plan-dates.ts";
 import { previewAliases, previewWords } from "./preview-words.ts";
 import { jerusalemDate, jerusalemTime } from "../server/calendar.ts";
 import sentences from "../server/practice-sentences.fixture.json" with { type: "json" };
 import examFixture from "../server/exam-items.fixture.json" with { type: "json" };
+import exercisesFixture from "../server/lesson-homework-v2.fixture.json" with { type: "json" };
 import { examItemSchema } from "../src/exam.ts";
 
 // A separate local database and a closed Calendar fixture keep production out of this preview.
-const port = 3188;
+// PREVIEW_PORT moves it off 3188, so two previews can run side by side.
+const port = Number(process.env.PREVIEW_PORT ?? 3188);
+if (!Number.isInteger(port) || port < 1 || port > 65535)
+  throw new Error("PREVIEW_PORT is not a port number.");
 const origin = `http://localhost:${port}`;
 const directory = await mkdtemp(join(tmpdir(), "buna-teacher-preview-"));
 // Runs on every exit, including a failed startup, so no copy of the data stays.
@@ -72,14 +77,18 @@ await app.store.addExamItems(
 // one generic title, as synced lessons do: the template maps the first date to
 // plan 07 and the second to plan 08, which the fixture lacks. The third date
 // is not mapped. With `fixture` it also imports the invented book answers in
-// scripts/lesson-homework-keys.example.json.
+// scripts/lesson-homework-keys.example.json. `fixture-v2` is `fixture` plus
+// the invented bakery plan 09 in server/lesson-homework-v2.fixture.json, with
+// its book answers and exercises, and a local lesson that plan 09 matches.
 const lessonHomework = process.env.PREVIEW_LESSON_HOMEWORK;
+const fixtures =
+  lessonHomework === "fixture" || lessonHomework === "fixture-v2";
 if (lessonHomework && lessonHomework !== "empty")
   await app.store.addLessonHomework(
     homeworkContentSchema.parse(
       JSON.parse(
         await readFile(
-          lessonHomework === "fixture"
+          fixtures
             ? new URL("../server/lesson-homework.fixture.json", import.meta.url)
             : resolve(lessonHomework),
           "utf8",
@@ -87,7 +96,7 @@ if (lessonHomework && lessonHomework !== "empty")
       ),
     ),
   );
-if (lessonHomework === "fixture")
+if (fixtures)
   await app.store.addLessonHomeworkKeys(
     homeworkKeysFileSchema.parse(
       JSON.parse(
@@ -98,6 +107,17 @@ if (lessonHomework === "fixture")
       ),
     ).keys,
   );
+if (lessonHomework === "fixture-v2") {
+  await app.store.addLessonHomework(
+    homeworkContentSchema.parse(exercisesFixture.content),
+  );
+  await app.store.addLessonHomeworkKeys(
+    homeworkKeysFileSchema.parse(exercisesFixture.keys).keys,
+  );
+  await app.store.addLessonHomeworkV2(
+    homeworkV2FileSchema.parse(exercisesFixture.v2).plans,
+  );
+}
 const weeklyDates = ["2030-01-06", "2030-01-13", "2030-01-20"];
 if (lessonHomework) {
   const dates = parseLessonPlanDatesCsv(
@@ -267,6 +287,19 @@ await app.store.save(
             status: "booked",
             notes: "",
           },
+          ...(lessonHomework === "fixture-v2"
+            ? [
+                {
+                  id: "preview-exercises-lesson",
+                  title: "Lesson 9 · bakery practice",
+                  date: day,
+                  start: 720,
+                  duration: 60,
+                  status: "booked",
+                  notes: "",
+                },
+              ]
+            : []),
           {
             id: "preview-unmatched-lesson",
             title: "Fixture conversation hour",
