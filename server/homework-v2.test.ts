@@ -81,6 +81,26 @@ async function assertRejectsFixture(name: string, source: string) {
   }
 }
 
+/** A file that only looks like SQL must not fail the checker. */
+async function assertAllowsFixture(name: string, source: string) {
+  const directory = await mkdtemp(join(tmpdir(), "buna-homework-mutation-ok-"));
+  try {
+    await mkdir(join(directory, "server"));
+    await mkdir(join(directory, "scripts"));
+    await writeFile(join(directory, "server", name), source);
+    const result = await promisify(execFile)(
+      process.execPath,
+      [mutationScript],
+      {
+        cwd: directory,
+      },
+    );
+    assert.match(result.stdout, /no forbidden homework mutations/u);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+}
+
 test("the mutation checker rejects each forbidden SQL form in its own scan", async () => {
   const cases: Array<[string, string]> = [
     [
@@ -185,8 +205,119 @@ test("the mutation checker rejects each forbidden SQL form in its own scan", asy
         "`;",
       ].join(""),
     ],
+    [
+      "nested-sql-block.ts",
+      [
+        "const sql = `",
+        [
+          "DELETE",
+          "/* outer /* inner */ outer */",
+          "FROM",
+          "lesson_homework",
+          "WHERE",
+          "id=1",
+        ].join(" "),
+        "`;",
+      ].join(""),
+    ],
+    [
+      "dollar-quote.ts",
+      [
+        "const sql = `SELECT $$",
+        "--",
+        "$$; ",
+        ["DELETE", "FROM", "lesson_homework", "WHERE", "id=1"].join(" "),
+        "`;",
+      ].join(""),
+    ],
+    [
+      "js-escaped-quote.ts",
+      [
+        'const sql = "SELECT ',
+        "\\",
+        '"/*',
+        "\\",
+        '" FROM example; ',
+        ["DELETE", "FROM", "lesson_homework", "WHERE", "id=1"].join(" "),
+        '";',
+      ].join(""),
+    ],
+    [
+      "js-escaped-newline-comment.ts",
+      [
+        'const sql = "',
+        "DELETE -- hidden",
+        "\\",
+        "n",
+        ["FROM", "lesson_homework", "WHERE", "id=1"].join(" "),
+        '";',
+      ].join(""),
+    ],
+    [
+      "interp-regex.ts",
+      [
+        "const a = `${x}${/[",
+        "/*",
+        "]/}`; const sql = ",
+        '"',
+        ["DELETE", "FROM", "lesson_homework"].join(" "),
+        '";',
+      ].join(""),
+    ],
+    [
+      "interp-sql-state.ts",
+      [
+        "const sql = `SELECT '${value}",
+        "--",
+        "'; ",
+        ["DELETE", "FROM", "lesson_homework", "WHERE", "id=1"].join(" "),
+        "`;",
+      ].join(""),
+    ],
+    [
+      "if-regex.ts",
+      [
+        "if (ready) /[",
+        "/*",
+        "]/.test(value); const sql = ",
+        '"',
+        ["DELETE", "FROM", "lesson_homework"].join(" "),
+        '";',
+      ].join(""),
+    ],
   ];
   for (const [name, source] of cases) await assertRejectsFixture(name, source);
+});
+
+test("the mutation checker allows non-SQL lookalikes in their own scan", async () => {
+  const cases: Array<[string, string]> = [
+    [
+      "escape-nl-comment.ts",
+      [
+        'const sep = "',
+        "\\",
+        "n",
+        '"; // ',
+        ["DELETE", "FROM", "lesson_homework", "WHERE", "id=1"].join(" "),
+      ].join(""),
+    ],
+    [
+      "regex-body.ts",
+      [
+        "const pattern = /",
+        ["DELETE", "FROM", "lesson_homework", "WHERE"].join(" "),
+        "/;",
+      ].join(""),
+    ],
+    [
+      "ratio-of.ts",
+      [
+        "const ratio = of / 2; // ",
+        ["DELETE", "FROM", "lesson_homework", "WHERE", "id=1"].join(" "),
+      ].join(""),
+    ],
+  ];
+  for (const [name, source] of cases) await assertAllowsFixture(name, source);
 });
 
 test("the v2 fixture covers every item type and both read-only kinds, on real item ids", () => {
