@@ -780,12 +780,13 @@ export async function createApplication(config: Config) {
         if (url.pathname === "/api/enrichment" && method === "GET") {
           const gzip = acceptsGzip(request);
           const loaded = await enrichment(enrichmentQuery(url.search));
+          const sent = gzip ? await loaded.gzip() : loaded.body;
           response.writeHead(200, {
             "Content-Type": "application/json; charset=utf-8",
             Vary: "Accept-Encoding",
             ...(gzip ? { "Content-Encoding": "gzip" } : {}),
           });
-          return response.end(gzip ? loaded.gzip : loaded.body);
+          return response.end(sent);
         }
         if (url.pathname === "/api/study/events" && method === "POST") {
           const input = studyEventSchema.parse(await body(request));

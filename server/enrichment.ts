@@ -1,4 +1,5 @@
-import { gzipSync } from "node:zlib";
+import { promisify } from "node:util";
+import { gzip } from "node:zlib";
 import { z } from "zod";
 import {
   ENRICHMENT_KINDS,
@@ -18,36 +19,52 @@ export type EnrichmentQuery = { topic: TopicId } | { keys: WordEntryId[] };
 export type LoadedEnrichment = {
   /** The `GET /api/enrichment` body, `{ entries }`, serialised once. */
   body: string;
-  gzip: Buffer;
+  /** The body gzipped, off the main thread, on the first call only. */
+  gzip(): Promise<Buffer>;
 };
 
 const keepFor = 60_000;
 const keepAtMost = 64;
+const compress = promisify(gzip);
 
 /**
  * Reads enrichment from `word_enrichment` and keeps each answer for a minute,
- * at most 64 of them, dropping the oldest when full. A failed read is not
- * kept, so the next request tries again.
+ * at most 64 of them, dropping the oldest when full. Requests for a query
+ * whose read is still running wait on that read. A failed read is not kept,
+ * so the next request tries again.
  */
 export function enrichmentLoader(store: Store) {
-  const kept = new Map<string, LoadedEnrichment & { at: number }>();
-  return async (query: EnrichmentQuery): Promise<LoadedEnrichment> => {
+  const kept = new Map<
+    string,
+    { at: number; loaded: Promise<LoadedEnrichment> }
+  >();
+  return (query: EnrichmentQuery): Promise<LoadedEnrichment> => {
     const key =
       "topic" in query
         ? `topic:${query.topic}`
         : `keys:${JSON.stringify([...query.keys].sort())}`;
     const cached = kept.get(key);
-    if (cached && Date.now() - cached.at < keepFor) return cached;
-    const body = JSON.stringify({
-      entries: await store.wordEnrichment(query),
-    });
-    const loaded = { body, gzip: gzipSync(body), at: Date.now() };
+    if (cached && Date.now() - cached.at < keepFor) return cached.loaded;
+    const entry = {
+      at: Date.now(),
+      loaded: store
+        .wordEnrichment(query)
+        .then((entries) => packed(JSON.stringify({ entries }))),
+    };
     kept.delete(key);
     const [oldest] = kept.keys();
     if (kept.size >= keepAtMost && oldest !== undefined) kept.delete(oldest);
-    kept.set(key, loaded);
-    return loaded;
+    kept.set(key, entry);
+    entry.loaded.catch(() => {
+      if (kept.get(key) === entry) kept.delete(key);
+    });
+    return entry.loaded;
   };
+}
+
+function packed(body: string): LoadedEnrichment {
+  let gzipped: Promise<Buffer> | undefined;
+  return { body, gzip: () => (gzipped ??= compress(body)) };
 }
 
 /** One revision of one entry, as the import file gives it. */
