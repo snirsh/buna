@@ -109,41 +109,47 @@ async function served() {
   await new Promise<void>((resolve) =>
     app.server.listen(0, "127.0.0.1", resolve),
   );
-  const address = app.server.address();
-  if (!address || typeof address === "string")
-    throw new Error("No test server address");
-  config.origin = `http://127.0.0.1:${address.port}`;
-  config.allowedOrigins = [config.origin];
-  const claim = async (email: string, role: "student" | "teacher") => {
-    const response = await fetch(config.origin + "/api/claim", {
-      method: "POST",
-      headers: { Origin: config.origin, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        token: await app.store.invite(email, role),
-        password: "long-enough-password",
-      }),
-    });
-    assert.equal(response.status, 200);
-    return response.headers.get("set-cookie")?.split(";")[0] ?? "";
+  const close = async () => {
+    await new Promise((resolve) => app.server.close(resolve));
+    await app.store.close();
+    await rm(directory, { recursive: true, force: true });
   };
-  return {
-    store: app.store,
-    owner: await claim("owner@example.com", "student"),
-    teacher: await claim("teacher@example.com", "teacher"),
-    get: (query: string, cookie: string, encoding = "identity") =>
-      fetch(`${config.origin}/api/enrichment${query}`, {
-        headers: {
-          Origin: config.origin,
-          "Accept-Encoding": encoding,
-          ...(cookie ? { Cookie: cookie } : {}),
-        },
-      }),
-    async close() {
-      await new Promise((resolve) => app.server.close(resolve));
-      await app.store.close();
-      await rm(directory, { recursive: true, force: true });
-    },
-  };
+  try {
+    const address = app.server.address();
+    if (!address || typeof address === "string")
+      throw new Error("No test server address");
+    config.origin = `http://127.0.0.1:${address.port}`;
+    config.allowedOrigins = [config.origin];
+    const claim = async (email: string, role: "student" | "teacher") => {
+      const response = await fetch(config.origin + "/api/claim", {
+        method: "POST",
+        headers: { Origin: config.origin, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          token: await app.store.invite(email, role),
+          password: "long-enough-password",
+        }),
+      });
+      assert.equal(response.status, 200);
+      return response.headers.get("set-cookie")?.split(";")[0] ?? "";
+    };
+    return {
+      store: app.store,
+      owner: await claim("owner@example.com", "student"),
+      teacher: await claim("teacher@example.com", "teacher"),
+      get: (query: string, cookie: string, encoding = "identity") =>
+        fetch(`${config.origin}/api/enrichment${query}`, {
+          headers: {
+            Origin: config.origin,
+            "Accept-Encoding": encoding,
+            ...(cookie ? { Cookie: cookie } : {}),
+          },
+        }),
+      close,
+    };
+  } catch (error) {
+    await close();
+    throw error;
+  }
 }
 
 const keys = (...ids: string[]) =>
