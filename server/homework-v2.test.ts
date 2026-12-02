@@ -474,6 +474,38 @@ test("the mutation checker rejects each forbidden SQL form in its own scan", asy
         "`;",
       ].join(""),
     ],
+    [
+      "quoted-doubled-quote.ts",
+      [
+        "const sql = `",
+        ["UPDATE", '"lesson_homework_a""b"', "SET", "id=1"].join(" "),
+        "`;",
+      ].join(""),
+    ],
+    [
+      "unquoted-unicode-suffix.ts",
+      [
+        "const sql = `",
+        ["UPDATE", "lesson_homeworké", "SET", "id=1"].join(" "),
+        "`;",
+      ].join(""),
+    ],
+    [
+      "schema-doubled-quote.ts",
+      [
+        "const sql = `",
+        ["DELETE", "FROM", '"school""data".lesson_homework'].join(" "),
+        "`;",
+      ].join(""),
+    ],
+    [
+      "schema-unicode.ts",
+      [
+        "const sql = `",
+        ["DELETE", "FROM", "école.lesson_homework"].join(" "),
+        "`;",
+      ].join(""),
+    ],
   ];
   for (const [name, source] of cases) await assertRejectsFixture(name, source);
 });
