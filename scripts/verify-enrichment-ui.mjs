@@ -146,7 +146,8 @@ async function stop(server) {
 
 /**
  * A fresh preview and a signed-in student page. `reply` is what
- * /api/enrichment answers: the bodies asked for, no entries, or a 500.
+ * /api/enrichment answers: the bodies asked for, no entries, a 500, or a 500
+ * for the first request and the bodies after it.
  */
 async function scenario(reply, run) {
   const server = await boot();
@@ -170,7 +171,7 @@ async function scenario(reply, run) {
       (route) => {
         const url = new URL(route.request().url());
         hits.push(url.pathname + url.search);
-        if (reply === "error")
+        if (reply === "error" || (reply === "error-once" && hits.length === 1))
           return route.fulfill({
             status: 500,
             json: { error: "Fixture failure." },
@@ -689,12 +690,32 @@ try {
     assert.equal(await page.locator(".topic-word-more").count(), 0);
   });
 
+  // 4. A failed load, then a new round of the same words: the one-word family
+  // topic asks again and shows the panel once the server answers.
+  await scenario("error-once", async ({ page, hits }) => {
+    await page.goto(origin + "/#/practice?topic=family");
+    await heading(page, "mamă");
+    await input(page).fill("אמא");
+    await input(page).press("Enter");
+    await heading(page, "Correct");
+    await page.waitForTimeout(200);
+    assert.equal(await panel(page).count(), 0, "no panel after a 500");
+    await next(page);
+    await button(page, "Go over this topic again").click();
+    await heading(page, "mamă");
+    await input(page).fill("אמא");
+    await input(page).press("Enter");
+    await heading(page, "Correct");
+    await assertPanel(page, "mamă", notes.correct);
+    assert.deepEqual(hits, [pathFor(["mamă"]), pathFor(["mamă"])]);
+  });
+
   assert.deepEqual(blocked, [], "no external requests");
   console.log(["Touch targets at 390:", ...targetRows].join("\n"));
   axe.report();
   console.log(
     [
-      "Verified word enrichment: Type feedback right (after_correct and always notes) and wrong after a retry (after_wrong and always), the Flip reveal (always only), Sentence feedback for the practised word, a Tap practice choice, and a topic's word list (every note) behind a 'More about' disclosure on enriched rows only. No panel before an answer, during a retry, before a flip, with no entries or after a 500, while the round goes on. One /api/enrichment request per round across Type and Flip cards, keys sorted and encoded; Tap practice asks for its choice cards only; a loaded topic is kept and a failed one is asked again. The panel is a named region outside every live region, with Hebrew right to left; Tab reaches each summary with the 3px ring, Enter opens and Space closes it; clicks on a summary or its contents do not flip the card. Summaries and Listen/Slower at least 44×44 at 390; no horizontal scroll at 320, 390 and 1280; no serious or critical axe violations. No external requests.",
+      "Verified word enrichment: Type feedback right (after_correct and always notes) and wrong after a retry (after_wrong and always), the Flip reveal (always only), Sentence feedback for the practised word, a Tap practice choice, and a topic's word list (every note) behind a 'More about' disclosure on enriched rows only. No panel before an answer, during a retry, before a flip, with no entries or after a 500, while the round goes on. One /api/enrichment request per round across Type and Flip cards, keys sorted and encoded; Tap practice asks for its choice cards only; a loaded topic is kept and a failed one is asked again, as is a failed round when a new round brings the same words. The panel is a named region outside every live region, with Hebrew right to left; Tab reaches each summary with the 3px ring, Enter opens and Space closes it; clicks on a summary or its contents do not flip the card. Summaries and Listen/Slower at least 44×44 at 390; no horizontal scroll at 320, 390 and 1280; no serious or critical axe violations. No external requests.",
       ...captured,
     ].join("\n"),
   );
