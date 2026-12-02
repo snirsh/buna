@@ -393,7 +393,7 @@ async function walkthrough() {
   const storyCard = card(s.entry, "story");
   const save = planSave(s.entry);
   await oneBlank.blank(1, 1).waitFor();
-  assert.equal(await s.entry.locator(".lesson-plan-item").count(), 7);
+  assert.equal(await s.entry.locator(".lesson-plan-item").count(), 8);
   assert.equal(
     await s.entry.getByRole("heading", { level: 4 }).count(),
     3,

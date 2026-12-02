@@ -316,7 +316,7 @@ test("the import script previews, inserts only missing rows, and refuses changed
       deletes: 0,
       updates: 0,
       plans: { inFile: 5, wouldInsert: 5, unchanged: 0 },
-      items: { inFile: 16, wouldInsert: 16, unchanged: 0, moved: [] },
+      items: { inFile: 17, wouldInsert: 17, unchanged: 0, moved: [] },
     });
     assert.deepEqual(await stored(), { plans: [], items: [] });
 
@@ -324,8 +324,8 @@ test("the import script previews, inserts only missing rows, and refuses changed
     assert.equal(applied.mode, "applied");
     assert.deepEqual(applied.plans, { inFile: 5, inserted: 5, unchanged: 0 });
     assert.deepEqual(applied.items, {
-      inFile: 16,
-      inserted: 16,
+      inFile: 17,
+      inserted: 17,
       unchanged: 0,
       moved: [],
     });
@@ -341,9 +341,9 @@ test("the import script previews, inserts only missing rows, and refuses changed
     const again = JSON.parse((await run(file, ["--apply"])).stdout);
     assert.deepEqual(again.plans, { inFile: 5, inserted: 0, unchanged: 5 });
     assert.deepEqual(again.items, {
-      inFile: 16,
+      inFile: 17,
       inserted: 0,
-      unchanged: 16,
+      unchanged: 17,
       moved: [],
     });
 

@@ -21,6 +21,10 @@
       "answers": ["Autobuzul este albastru.", "Autobuzul e albastru."]
     },
     {
+      "itemId": "hw:05:a05f9e5732",
+      "answers": ["la piață"]
+    },
+    {
       "itemId": "hw:06b:6b1a772e39",
       "answers": ["מה צבע האוטובוס?"]
     },

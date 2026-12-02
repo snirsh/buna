@@ -1021,8 +1021,8 @@ test("the key import previews, backs up and inserts, and refuses conflicts, unkn
       deletes: 0,
       updates: 0,
       keys: {
-        inFile: 8,
-        wouldInsert: 8,
+        inFile: 9,
+        wouldInsert: 9,
         unchanged: 0,
         conflicts: 0,
         unknownItems: 0,
@@ -1035,8 +1035,8 @@ test("the key import previews, backs up and inserts, and refuses conflicts, unkn
     const report = JSON.parse(applied.stdout);
     assert.equal(report.mode, "applied");
     assert.deepEqual(report.keys, {
-      inFile: 8,
-      inserted: 8,
+      inFile: 9,
+      inserted: 9,
       unchanged: 0,
       conflicts: 0,
       unknownItems: 0,
@@ -1059,9 +1059,9 @@ test("the key import previews, backs up and inserts, and refuses conflicts, unkn
 
     const again = JSON.parse((await run(["--apply", file])).stdout);
     assert.deepEqual(again.keys, {
-      inFile: 8,
+      inFile: 9,
       inserted: 0,
-      unchanged: 8,
+      unchanged: 9,
       conflicts: 0,
       unknownItems: 0,
     });
