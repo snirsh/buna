@@ -58,7 +58,8 @@ export type LessonMatchers = z.infer<typeof lessonMatchersSchema>;
 export const homeworkPlanSchema = z
   .object({
     planKey: planKeySchema,
-    revision: z.number().int().min(1),
+    /** lesson_homework_plans.revision is a Postgres INTEGER. */
+    revision: z.number().int().min(1).max(2_147_483_647),
     title: z.string().trim().min(1).max(120),
     matchers: lessonMatchersSchema,
     source: z.enum(homeworkSources),
