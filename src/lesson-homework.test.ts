@@ -377,6 +377,16 @@ test("blank or punctuation-only text normalizes to nothing and is not an answer"
     assert.equal(homeworkAttemptInputSchema.safeParse(refused).success, false);
 });
 
+test("an answer the check reads as nothing is not an answer, with blanks or without", () => {
+  const valid = (answer: string) =>
+    homeworkAttemptInputSchema.safeParse({ itemId: "hw:07:98b7f0a0a1", answer })
+      .success;
+  for (const answer of ["—", "— –", "\u001f—", "—\u001f—", "-\u001f·"])
+    assert.equal(valid(answer), false, JSON.stringify(answer));
+  for (const answer of ["\u001fda", "da\u001f—", "+"])
+    assert.equal(valid(answer), true, JSON.stringify(answer));
+});
+
 test("the key file refuses empty, blank and duplicate keys, naming ids only", () => {
   const key = (answers: unknown, itemId = "hw:07:98b7f0a0a1") => ({
     itemId,
