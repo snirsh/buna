@@ -1,0 +1,702 @@
+{
+  "content": {
+    "plans": [
+      {
+        "planKey": "09",
+        "revision": 1,
+        "title": "Plan 09: Zuzu at the bakery",
+        "matchers": {
+          "titleContains": [
+            "lesson 9",
+            "plan 09",
+            "שיעור 9"
+          ],
+          "titleRegex": null
+        },
+        "source": "lesson-plan"
+      }
+    ],
+    "items": [
+      {
+        "id": "hw:09:c5923716c6",
+        "planKey": "09",
+        "position": 0,
+        "body": "Zuzu ___ pâine la brutărie.",
+        "style": "numbered",
+        "groupLabel": "Completează",
+        "source": "lesson-plan"
+      },
+      {
+        "id": "hw:09:1bad051cda",
+        "planKey": "09",
+        "position": 1,
+        "body": "Pisica ___ un corn și ___ lapte.",
+        "style": "numbered",
+        "groupLabel": "Completează",
+        "source": "lesson-plan"
+      },
+      {
+        "id": "hw:09:194538fedb",
+        "planKey": "09",
+        "position": 2,
+        "body": "תרגמו לרומנית: הלחם חם.",
+        "style": "numbered",
+        "groupLabel": "Tradu",
+        "source": "lesson-plan"
+      },
+      {
+        "id": "hw:09:8cf081352b",
+        "planKey": "09",
+        "position": 3,
+        "body": "תרגמו לרומנית: לחם לבן",
+        "style": "numbered",
+        "groupLabel": "Tradu",
+        "source": "lesson-plan"
+      },
+      {
+        "id": "hw:09:64fa49b63e",
+        "planKey": "09",
+        "position": 4,
+        "body": "Tradu în ebraică: brutărie",
+        "style": "numbered",
+        "groupLabel": "Tradu",
+        "source": "lesson-plan"
+      },
+      {
+        "id": "hw:09:d6263e3c69",
+        "planKey": "09",
+        "position": 5,
+        "body": "Ce cumpără Zuzu dimineața?",
+        "style": "numbered",
+        "groupLabel": "Răspunde la întrebări",
+        "source": "lesson-plan"
+      },
+      {
+        "id": "hw:09:31aec348a7",
+        "planKey": "09",
+        "position": 6,
+        "body": "Unde lucrează brutarul?",
+        "style": "numbered",
+        "groupLabel": "Răspunde la întrebări",
+        "source": "lesson-plan"
+      },
+      {
+        "id": "hw:09:3ab55439c4",
+        "planKey": "09",
+        "position": 7,
+        "body": "Pune la plural: o pâine caldă",
+        "style": "numbered",
+        "groupLabel": "Transformă",
+        "source": "lesson-plan"
+      },
+      {
+        "id": "hw:09:e04a737c71",
+        "planKey": "09",
+        "position": 8,
+        "body": "Pune la negativ: Zuzu are un corn.",
+        "style": "numbered",
+        "groupLabel": "Transformă",
+        "source": "lesson-plan"
+      },
+      {
+        "id": "hw:09:f7c7bdfce0",
+        "planKey": "09",
+        "position": 9,
+        "body": "Adaugă articolul hotărât: brutar",
+        "style": "numbered",
+        "groupLabel": "Transformă",
+        "source": "lesson-plan"
+      },
+      {
+        "id": "hw:09:bf44e4befc",
+        "planKey": "09",
+        "position": 10,
+        "body": "Corectează: Zuzu mănânc o pâine.",
+        "style": "numbered",
+        "groupLabel": "Corectează greșeala",
+        "source": "lesson-plan"
+      },
+      {
+        "id": "hw:09:b765acc6ff",
+        "planKey": "09",
+        "position": 11,
+        "body": "Ordonează: caldă / este / pâinea",
+        "style": "numbered",
+        "groupLabel": "Ordonează cuvintele",
+        "source": "lesson-plan"
+      },
+      {
+        "id": "hw:09:cbf162d934",
+        "planKey": "09",
+        "position": 12,
+        "body": "Ordonează dialogul: — Un corn, vă rog. / — Bună ziua! Ce doriți?",
+        "style": "numbered",
+        "groupLabel": "Ordonează dialogul",
+        "source": "lesson-plan"
+      },
+      {
+        "id": "hw:09:470789178e",
+        "planKey": "09",
+        "position": 13,
+        "body": "Cum se numește brutarul?",
+        "style": "numbered",
+        "groupLabel": "Citește și răspunde",
+        "source": "lesson-plan"
+      },
+      {
+        "id": "hw:09:dfb5c3f62b",
+        "planKey": "09",
+        "position": 14,
+        "body": "Când merge Zuzu la brutărie?",
+        "style": "numbered",
+        "groupLabel": "Citește și răspunde",
+        "source": "lesson-plan"
+      },
+      {
+        "id": "hw:09:e91fa3f062",
+        "planKey": "09",
+        "position": 15,
+        "body": "לחם",
+        "style": "numbered",
+        "groupLabel": "Potrivește cuvintele",
+        "source": "lesson-plan"
+      },
+      {
+        "id": "hw:09:4cb09b46c5",
+        "planKey": "09",
+        "position": 16,
+        "body": "חלב",
+        "style": "numbered",
+        "groupLabel": "Potrivește cuvintele",
+        "source": "lesson-plan"
+      },
+      {
+        "id": "hw:09:49e81863e6",
+        "planKey": "09",
+        "position": 17,
+        "body": "Ce îți place să cumperi la brutărie?",
+        "style": "numbered",
+        "groupLabel": "Spune",
+        "source": "lesson-plan"
+      },
+      {
+        "id": "hw:09:c39d02b16b",
+        "planKey": "09",
+        "position": 18,
+        "body": "Scrie cinci propoziții despre brutăria lui Zuzu.",
+        "style": "numbered",
+        "groupLabel": "Scrie",
+        "source": "lesson-plan"
+      },
+      {
+        "id": "hw:09:4fd038065b",
+        "planKey": "09",
+        "position": 19,
+        "body": "Desenează brutăria și scrie numele a trei produse.",
+        "style": "numbered",
+        "groupLabel": "Desenează",
+        "source": "lesson-plan"
+      }
+    ]
+  },
+  "keys": {
+    "keys": [
+      {
+        "itemId": "hw:09:c5923716c6",
+        "answers": [
+          "cumpără"
+        ]
+      },
+      {
+        "itemId": "hw:09:1bad051cda",
+        "answers": [
+          "mănâncă, bea"
+        ]
+      },
+      {
+        "itemId": "hw:09:194538fedb",
+        "answers": [
+          "Pâinea este caldă.",
+          "Pâinea e caldă."
+        ]
+      },
+      {
+        "itemId": "hw:09:8cf081352b",
+        "answers": [
+          "pâine albă"
+        ]
+      },
+      {
+        "itemId": "hw:09:64fa49b63e",
+        "answers": [
+          "מאפייה"
+        ]
+      },
+      {
+        "itemId": "hw:09:d6263e3c69",
+        "answers": [
+          "un corn"
+        ]
+      },
+      {
+        "itemId": "hw:09:3ab55439c4",
+        "answers": [
+          "pâini calde",
+          "două pâini calde"
+        ]
+      },
+      {
+        "itemId": "hw:09:e04a737c71",
+        "answers": [
+          "Zuzu nu are un corn."
+        ]
+      },
+      {
+        "itemId": "hw:09:f7c7bdfce0",
+        "answers": [
+          "brutarul"
+        ]
+      },
+      {
+        "itemId": "hw:09:bf44e4befc",
+        "answers": [
+          "Zuzu mănâncă o pâine."
+        ]
+      },
+      {
+        "itemId": "hw:09:b765acc6ff",
+        "answers": [
+          "Pâinea este caldă."
+        ]
+      },
+      {
+        "itemId": "hw:09:cbf162d934",
+        "answers": [
+          "Bună ziua! Ce doriți? Un corn, vă rog."
+        ]
+      },
+      {
+        "itemId": "hw:09:470789178e",
+        "answers": [
+          "Dan"
+        ]
+      },
+      {
+        "itemId": "hw:09:dfb5c3f62b",
+        "answers": [
+          "în fiecare dimineață / dimineața"
+        ]
+      },
+      {
+        "itemId": "hw:09:e91fa3f062",
+        "answers": [
+          "a"
+        ]
+      },
+      {
+        "itemId": "hw:09:4cb09b46c5",
+        "answers": [
+          "b"
+        ]
+      }
+    ]
+  },
+  "v2": {
+    "plans": [
+      {
+        "planKey": "09",
+        "revision": 2,
+        "title": "Plan 09: Zuzu at the bakery",
+        "matchers": {
+          "titleContains": [
+            "lesson 9",
+            "plan 09",
+            "שיעור 9"
+          ],
+          "titleRegex": null
+        },
+        "source": "lesson-plan",
+        "exercises": {
+          "v": 2,
+          "planKey": "09",
+          "groups": [
+            {
+              "id": "cuvinte",
+              "title": "Cuvinte noi",
+              "kind": "reference",
+              "reference": {
+                "header": [
+                  "română",
+                  "עברית"
+                ],
+                "rows": [
+                  [
+                    "pâine",
+                    "לחם"
+                  ],
+                  [
+                    "lapte",
+                    "חלב"
+                  ],
+                  [
+                    "corn",
+                    "קרואסון"
+                  ],
+                  [
+                    "brutar",
+                    "אופה"
+                  ]
+                ]
+              },
+              "items": []
+            },
+            {
+              "id": "completeaza",
+              "title": "Completează",
+              "instruction": "Scrie cuvântul care lipsește.",
+              "examples": [
+                "Zuzu are o pălărie albastră."
+              ],
+              "kind": "fill_blank",
+              "items": [
+                {
+                  "id": "hw:09:c5923716c6",
+                  "type": "fill_blank",
+                  "prompt": "Zuzu ___ pâine la brutărie.",
+                  "promptLang": "ro",
+                  "answerLang": "ro",
+                  "hasKey": true,
+                  "parts": [
+                    {
+                      "text": "Zuzu "
+                    },
+                    {
+                      "blank": 0
+                    },
+                    {
+                      "text": " pâine la brutărie."
+                    }
+                  ],
+                  "choices": [
+                    "cumpără",
+                    "vinde",
+                    "doarme"
+                  ]
+                },
+                {
+                  "id": "hw:09:1bad051cda",
+                  "type": "fill_blank",
+                  "prompt": "Pisica ___ un corn și ___ lapte.",
+                  "promptLang": "ro",
+                  "answerLang": "ro",
+                  "cue": "a mânca, a bea",
+                  "hasKey": true,
+                  "parts": [
+                    {
+                      "text": "Pisica "
+                    },
+                    {
+                      "blank": 0
+                    },
+                    {
+                      "text": " un corn și "
+                    },
+                    {
+                      "blank": 1
+                    },
+                    {
+                      "text": " lapte."
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "tradu",
+              "title": "Tradu",
+              "kind": "translate",
+              "items": [
+                {
+                  "id": "hw:09:194538fedb",
+                  "type": "translate",
+                  "prompt": "הלחם חם.",
+                  "promptLang": "he",
+                  "answerLang": "ro",
+                  "hasKey": true,
+                  "direction": "he-ro",
+                  "granularity": "sentence"
+                },
+                {
+                  "id": "hw:09:8cf081352b",
+                  "type": "translate",
+                  "prompt": "לחם לבן",
+                  "promptLang": "he",
+                  "answerLang": "ro",
+                  "hasKey": true,
+                  "direction": "he-ro",
+                  "granularity": "phrase"
+                },
+                {
+                  "id": "hw:09:64fa49b63e",
+                  "type": "translate",
+                  "prompt": "brutărie",
+                  "promptLang": "ro",
+                  "answerLang": "he",
+                  "hasKey": true,
+                  "direction": "ro-he",
+                  "granularity": "word"
+                }
+              ]
+            },
+            {
+              "id": "raspunde",
+              "title": "Răspunde la întrebări",
+              "kind": "short_answer",
+              "items": [
+                {
+                  "id": "hw:09:d6263e3c69",
+                  "type": "short_answer",
+                  "prompt": "Ce cumpără Zuzu dimineața?",
+                  "promptLang": "ro",
+                  "answerLang": "ro",
+                  "hasKey": true
+                },
+                {
+                  "id": "hw:09:31aec348a7",
+                  "type": "short_answer",
+                  "prompt": "Unde lucrează brutarul?",
+                  "promptLang": "ro",
+                  "answerLang": "ro",
+                  "hasKey": false
+                }
+              ]
+            },
+            {
+              "id": "transforma",
+              "title": "Transformă",
+              "kind": "transform",
+              "items": [
+                {
+                  "id": "hw:09:3ab55439c4",
+                  "type": "transform",
+                  "prompt": "o pâine caldă",
+                  "promptLang": "ro",
+                  "answerLang": "ro",
+                  "cue": "plural",
+                  "hasKey": true,
+                  "source": "o pâine caldă",
+                  "kind": "plural"
+                },
+                {
+                  "id": "hw:09:e04a737c71",
+                  "type": "transform",
+                  "prompt": "Zuzu are un corn.",
+                  "promptLang": "ro",
+                  "answerLang": "ro",
+                  "hasKey": true,
+                  "source": "Zuzu are un corn.",
+                  "kind": "negation"
+                },
+                {
+                  "id": "hw:09:f7c7bdfce0",
+                  "type": "transform",
+                  "prompt": "brutar",
+                  "promptLang": "ro",
+                  "answerLang": "ro",
+                  "hasKey": true,
+                  "source": "brutar",
+                  "kind": "definite"
+                }
+              ]
+            },
+            {
+              "id": "corecteaza",
+              "title": "Corectează greșeala",
+              "kind": "error_correct",
+              "items": [
+                {
+                  "id": "hw:09:bf44e4befc",
+                  "type": "error_correct",
+                  "prompt": "Zuzu mănânc o pâine.",
+                  "promptLang": "ro",
+                  "answerLang": "ro",
+                  "hasKey": true,
+                  "given": "Zuzu mănânc o pâine."
+                }
+              ]
+            },
+            {
+              "id": "ordoneaza",
+              "title": "Ordonează cuvintele",
+              "kind": "reorder_words",
+              "items": [
+                {
+                  "id": "hw:09:b765acc6ff",
+                  "type": "reorder_words",
+                  "prompt": "caldă / este / pâinea",
+                  "promptLang": "ro",
+                  "answerLang": "ro",
+                  "hasKey": true,
+                  "tokens": [
+                    "caldă",
+                    "este",
+                    "pâinea"
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "dialog",
+              "title": "Ordonează dialogul",
+              "kind": "reorder_dialogue",
+              "items": [
+                {
+                  "id": "hw:09:cbf162d934",
+                  "type": "reorder_dialogue",
+                  "prompt": "Ordonează dialogul.",
+                  "promptLang": "ro",
+                  "answerLang": "ro",
+                  "hasKey": true,
+                  "lines": [
+                    "— Un corn, vă rog.",
+                    "— Bună ziua! Ce doriți?"
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "citeste",
+              "title": "Citește și răspunde",
+              "kind": "read_answer",
+              "passage": {
+                "id": "brutaria",
+                "lines": [
+                  "Zuzu merge la brutărie în fiecare dimineață.",
+                  "Brutarul se numește Dan.",
+                  "Zuzu cumpără un corn cald."
+                ]
+              },
+              "items": [
+                {
+                  "id": "hw:09:470789178e",
+                  "type": "read_answer",
+                  "prompt": "Cum se numește brutarul?",
+                  "promptLang": "ro",
+                  "answerLang": "ro",
+                  "hasKey": true,
+                  "passageId": "brutaria"
+                },
+                {
+                  "id": "hw:09:dfb5c3f62b",
+                  "type": "read_answer",
+                  "prompt": "Când merge Zuzu la brutărie?",
+                  "promptLang": "ro",
+                  "answerLang": "ro",
+                  "hasKey": true,
+                  "passageId": "brutaria"
+                }
+              ]
+            },
+            {
+              "id": "potriveste",
+              "title": "Potrivește cuvintele",
+              "instruction": "Scrie litera potrivită.",
+              "kind": "match",
+              "passage": {
+                "id": "variante",
+                "lines": [
+                  "a) pâine",
+                  "b) lapte",
+                  "c) corn"
+                ]
+              },
+              "items": [
+                {
+                  "id": "hw:09:e91fa3f062",
+                  "type": "match",
+                  "prompt": "לחם",
+                  "promptLang": "he",
+                  "answerLang": "ro",
+                  "hasKey": true,
+                  "options": [
+                    "a",
+                    "b",
+                    "c"
+                  ]
+                },
+                {
+                  "id": "hw:09:4cb09b46c5",
+                  "type": "match",
+                  "prompt": "חלב",
+                  "promptLang": "he",
+                  "answerLang": "ro",
+                  "hasKey": true,
+                  "options": [
+                    "a",
+                    "b",
+                    "c"
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "spune",
+              "title": "Spune",
+              "kind": "open",
+              "items": [
+                {
+                  "id": "hw:09:49e81863e6",
+                  "type": "open",
+                  "prompt": "Ce îți place să cumperi la brutărie?",
+                  "promptLang": "ro",
+                  "answerLang": "ro",
+                  "hasKey": false
+                }
+              ]
+            },
+            {
+              "id": "scrie",
+              "title": "Scrie",
+              "kind": "free_write",
+              "items": [
+                {
+                  "id": "hw:09:c39d02b16b",
+                  "type": "free_write",
+                  "prompt": "Scrie cinci propoziții despre brutăria lui Zuzu.",
+                  "promptLang": "ro",
+                  "answerLang": "ro",
+                  "hasKey": false
+                }
+              ]
+            },
+            {
+              "id": "deseneaza",
+              "title": "Desenează",
+              "kind": "task",
+              "items": [
+                {
+                  "id": "hw:09:4fd038065b",
+                  "type": "task",
+                  "prompt": "Desenează brutăria și scrie numele a trei produse.",
+                  "promptLang": "ro",
+                  "answerLang": "ro",
+                  "hasKey": false
+                }
+              ]
+            },
+            {
+              "id": "de-retinut",
+              "title": "De reținut",
+              "kind": "notes",
+              "notes": [
+                "Brutăria se deschide la ora șapte.",
+                "Pâinea caldă se vinde repede."
+              ],
+              "items": []
+            }
+          ]
+        }
+      }
+    ]
+  }
+}
