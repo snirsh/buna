@@ -356,6 +356,17 @@ test("the mutation checker rejects each forbidden SQL form in its own scan", asy
         "item_id=$1",
       ),
     ],
+    [
+      "insert-no-space-paren.ts",
+      [
+        "INSERT INTO lesson_homework(id) VALUES ($1) ON CONFLICT(id) DO ",
+        ["UPDATE", "SET", "id=$2"].join(" "),
+      ].join(""),
+    ],
+    [
+      "truncate-list.ts",
+      sql("TRUNCATE", "TABLE", "scratch,", "lesson_homework", "CASCADE"),
+    ],
   ];
   for (const [name, source] of cases) await assertRejectsFixture(name, source);
 });
@@ -402,6 +413,46 @@ test("the mutation checker allows non-SQL lookalikes in their own scan", async (
         ["DELETE", "FROM", "lesson_homework"].join(" "),
         " */\nconst x = 1;",
       ].join(""),
+    ],
+    [
+      "conflict-nothing-then-other.ts",
+      [
+        "const a = ",
+        '"',
+        [
+          "INSERT",
+          "INTO",
+          "lesson_homework_keys",
+          "(item_id)",
+          "VALUES",
+          "($1)",
+          "ON",
+          "CONFLICT",
+          "DO",
+          "NOTHING",
+        ].join(" "),
+        '"; const b = "',
+        [
+          "INSERT",
+          "INTO",
+          "workspace",
+          "(id)",
+          "VALUES",
+          "($1)",
+          "ON",
+          "CONFLICT",
+          "(id)",
+          "DO",
+          "UPDATE",
+          "SET",
+          "id=$1",
+        ].join(" "),
+        '";',
+      ].join(""),
+    ],
+    [
+      "truncate-other-tables.ts",
+      sql("TRUNCATE", "TABLE", "scratch,", "workspace", "CASCADE"),
     ],
     [
       "out-of-range-escape.ts",
