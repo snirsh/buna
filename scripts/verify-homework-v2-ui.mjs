@@ -1174,9 +1174,14 @@ async function run(width, height) {
   }
 }
 
-try {
+/** Playwright's unnamed recordings; only the renamed flow video is kept. */
+async function sweep() {
   for (const file of await readdir(output))
     if (/^page@.+\.webm$/u.test(file)) await rm(join(output, file));
+}
+
+try {
+  await sweep();
   await run(390, 844);
   await run(1280, 900);
   axe.report();
@@ -1189,4 +1194,5 @@ try {
 } finally {
   axe.print();
   await browser.close();
+  await sweep();
 }
