@@ -5,6 +5,7 @@ import {
   cardAnswer,
   cardChange,
   emptySheet,
+  hasUnsavedChange,
   sheetReducer,
   unsavedEntries,
   type HomeworkSheet,
@@ -198,6 +199,34 @@ test("a failed save keeps every draft and says why until the next edit", () => {
   });
   assert.equal(edited.saves.has(free.id), false);
   assert.equal(edited.saves.get(change.id)?.kind, "failed");
+});
+
+test("leaving warns while a draft waits, is saving, is refused or failed, and not once it is saved", () => {
+  assert.equal(hasUnsavedChange(emptySheet, all), false);
+  const typed = run({ type: "edited", itemId: free.id, answer: "Zuzu merge." });
+  assert.equal(hasUnsavedChange(typed, all), true);
+  const saving = sheetReducer(typed, {
+    type: "saving",
+    entries: unsavedEntries(typed, all),
+  });
+  assert.equal(hasUnsavedChange(saving, all), true, "saving");
+  const failed = sheetReducer(saving, {
+    type: "failed",
+    itemIds: [free.id],
+    message: "Not saved.",
+  });
+  assert.equal(hasUnsavedChange(failed, all), true, "failed");
+  const done = sheetReducer(saving, {
+    type: "saved",
+    attempts: [saved(free.id, "Zuzu merge.")],
+  });
+  assert.equal(hasUnsavedChange(done, all), false, "saved");
+  const long = run({
+    type: "edited",
+    itemId: free.id,
+    answer: "a".repeat(501),
+  });
+  assert.equal(hasUnsavedChange(long, all), true, "too long");
 });
 
 test("a plain answer saved before the blanks existed shows as it was written", () => {
