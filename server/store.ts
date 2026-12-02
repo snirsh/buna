@@ -1103,6 +1103,7 @@ export class Store {
           attempt: shownAttempt(shapeOf(item), item.answers, {
             item_id: input.itemId,
             answer: input.answer,
+            result: storedResults.unchecked,
             ts: now,
             seq: 0,
           }),
@@ -1161,7 +1162,7 @@ export class Store {
       .parse(
         (
           await this.db.query(
-            `SELECT DISTINCT ON (a.item_id) a.item_id,a.answer,a.ts,a.seq,h.plan_key,k.answers
+            `SELECT DISTINCT ON (a.item_id) a.item_id,a.answer,a.result,a.ts,a.seq,h.plan_key,k.answers
             FROM lesson_homework_attempts a JOIN lesson_homework h ON h.id=a.item_id LEFT JOIN lesson_homework_keys k ON k.item_id=a.item_id
             WHERE a.user_email=$1 AND ($2::text IS NULL OR h.plan_key=$2)
             ORDER BY a.item_id,a.ts DESC,a.seq DESC`,
@@ -1203,7 +1204,7 @@ export class Store {
         .parse(
           (
             await this.db.query(
-              "SELECT item_id,answer,ts,seq FROM lesson_homework_attempts WHERE user_email=$1 AND item_id=$2 ORDER BY ts DESC,seq DESC LIMIT 1",
+              "SELECT item_id,answer,result,ts,seq FROM lesson_homework_attempts WHERE user_email=$1 AND item_id=$2 ORDER BY ts DESC,seq DESC LIMIT 1",
               [actor.email, itemId],
             )
           ).rows,
@@ -1238,6 +1239,7 @@ export class Store {
         attempt: shownAttempt(shape, item.answers, {
           item_id: itemId,
           answer,
+          result: storedResults.marked,
           ts,
           seq,
         }),
@@ -1746,6 +1748,7 @@ const attemptedItemRowSchema = z.object({
 const storedAttemptRowSchema = z.object({
   item_id: z.string(),
   answer: z.string(),
+  result: z.string(),
   ts: z.coerce.number(),
   seq: z.coerce.number(),
 });
@@ -1759,14 +1762,23 @@ const storedResults = {
 } as const satisfies Record<HomeworkResult, string>;
 /**
  * A stored answer as everyone above the store sees it: without its marker,
- * and graded again against the item's current book answers in its shape.
+ * and graded again against the item's current book answers in its shape. A
+ * mark is the marker on a row stored correct; an answer saved before marks
+ * existed may start with the marker on another row, and keeps it.
  */
 function shownAttempt(
   shape: GradeShape,
   answers: string | null,
-  { item_id, answer: stored, ts, seq }: z.infer<typeof storedAttemptRowSchema>,
+  {
+    item_id,
+    answer: stored,
+    result,
+    ts,
+    seq,
+  }: z.infer<typeof storedAttemptRowSchema>,
 ): HomeworkAttempt {
-  const marked = stored.startsWith(markedCorrect);
+  const marked =
+    stored.startsWith(markedCorrect) && result === storedResults.marked;
   const answer = marked ? stored.slice(markedCorrect.length) : stored;
   const accepted = answers === null ? null : storedAnswersSchema.parse(answers);
   return homeworkAttemptSchema.parse({
