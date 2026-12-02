@@ -18,7 +18,8 @@ import example from "./lesson-homework-keys.example.json" with { type: "json" };
 // while a save is out stays unsaved. The same cards save inside the lesson
 // that plan 05 matches. The teacher reads Snir's answers on cards with no
 // fields, and her own save writes nothing. Then the three-way check: a
-// correct answer in other case and accents stays in its field in green, an
+// correct answer in other case and accents stays in its field in green, a
+// two-word blank typed key by key keeps its space and checks correct, an
 // almost and a wrong answer show the book answer, Mark as correct turns the
 // wrong one into Marked correct, and a reload shows all four, filled in; the
 // teacher reads Marked correct with nothing to press. No field anywhere has a
@@ -63,6 +64,7 @@ const items = {
   negative: idOf("שנו לשלילה: Zuzu stă lângă ușă."),
   translate: idOf("Tradu în română: האוטובוס כחול."),
   story: idOf("Scrie două propoziții despre drumul lui Zuzu cu autobuzul."),
+  market: idOf("Mâine Zuzu merge ___ cu Pisica."),
 };
 const body = (which) =>
   fixture.items.find((item) => item.id === items[which]).body;
@@ -75,6 +77,7 @@ const cardText = {
   negative: "שנו לשלילה",
   translate: "Tradu în română",
   story: "Scrie două propoziții",
+  market: "Mâine Zuzu merge",
 };
 const lessonTitle = "Lesson 5 · fixture practice";
 const story = "Zuzu stă la geam. Autobuzul merge încet.";
@@ -789,7 +792,7 @@ async function teacher() {
 
 /**
  * The three-way check on plan 05, on a phone: correct in other case and
- * accents, almost, wrong, and one wrong answer marked correct, each from its
+ * accents, a two-word blank typed key by key, almost, wrong, and one wrong answer marked correct, each from its
  * card; then all four after a reload, and the teacher's read-only view.
  */
 async function lenient() {
@@ -799,6 +802,7 @@ async function lenient() {
   const twoBlanks = card(s.entry, "twoBlanks");
   const plural = card(s.entry, "plural");
   const translate = card(s.entry, "translate");
+  const market = card(s.entry, "market");
   await oneBlank.blank(1, 1).waitFor();
   const book = (which) => keyOf(items[which]).join("; ");
 
@@ -814,6 +818,16 @@ async function lenient() {
   assert.equal(await oneBlank.blank(1, 1).inputValue(), "COBOARA");
   assert.equal(await green(oneBlank.blank(1, 1)), true, "correct is green");
   assert.equal(await oneBlank.mark.count(), 0);
+
+  await market.blank(1, 1).pressSequentially("la piață", { delay: 30 });
+  assert.equal(
+    await market.blank(1, 1).inputValue(),
+    "la piață",
+    "a blank keeps the space typed between two words",
+  );
+  await market.check.click();
+  await market.status("Correct").waitFor();
+  assert.equal(await market.blank(1, 1).inputValue(), "la piață");
 
   const close = "Pisicile urca in autobus.";
   await plural.changed.fill(close);
@@ -879,6 +893,8 @@ async function lenient() {
   await oneBlank.status("Correct").waitFor();
   assert.equal(await oneBlank.blank(1, 1).inputValue(), "COBOARA");
   assert.equal(await green(oneBlank.blank(1, 1)), true);
+  await market.status("Correct").waitFor();
+  assert.equal(await market.blank(1, 1).inputValue(), "la piață");
   await plural.status("Almost").waitFor();
   assert.equal(await plural.changed.inputValue(), close);
   await plural.mark.waitFor();
@@ -893,7 +909,7 @@ async function lenient() {
   assert.deepEqual(await retryPlaceholders(page), []);
   assert.equal(
     traffic.batches.length,
-    4,
+    5,
     "each Check sent its card alone, and Mark as correct no batch",
   );
   await s.toggle.scrollIntoViewIfNeeded();
