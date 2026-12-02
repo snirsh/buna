@@ -1,0 +1,92 @@
+{
+  "plans": [
+    {
+      "planKey": "07",
+      "revision": 2,
+      "title": "Lesson 7: Zuzu's blue hat",
+      "matchers": {
+        "titleContains": ["lesson 7", "plan 07", "שיעור 7"],
+        "titleRegex": null
+      },
+      "source": "booklet",
+      "exercises": {
+        "v": 2,
+        "planKey": "07",
+        "groups": [
+          {
+            "id": "cuvinte",
+            "title": "Cuvinte",
+            "kind": "reference",
+            "reference": {
+              "header": ["română", "עברית"],
+              "rows": [
+                ["pisică", "חתול"],
+                ["pălărie", "כובע"],
+                ["albastră", "כחולה"]
+              ]
+            },
+            "items": []
+          },
+          {
+            "id": "palarii",
+            "title": "Pălăriile albastre",
+            "kind": "free_write",
+            "items": [
+              {
+                "id": "hw:07:98b7f0a0a1",
+                "type": "free_write",
+                "prompt": "Scrie trei propoziții despre pălăria albastră a lui Zuzu.",
+                "promptLang": "ro",
+                "answerLang": "ro",
+                "hasKey": true
+              }
+            ]
+          },
+          {
+            "id": "deseneaza",
+            "title": "Desenează",
+            "kind": "task",
+            "items": [
+              {
+                "id": "hw:07:b0ffc025f5",
+                "type": "task",
+                "prompt": "Desenează o pălărie și scrie culoarea ei în română.",
+                "promptLang": "ro",
+                "answerLang": "ro",
+                "hasKey": false
+              }
+            ]
+          },
+          {
+            "id": "zuzu-in-piata",
+            "title": "זוזו בשוק",
+            "instruction": "תרגמו.",
+            "kind": "translate",
+            "items": [
+              {
+                "id": "hw:07:e2f66451cb",
+                "type": "translate",
+                "prompt": "החתול זוזו קונה כובע כחול.",
+                "promptLang": "he",
+                "answerLang": "ro",
+                "hasKey": true,
+                "direction": "he-ro",
+                "granularity": "sentence"
+              },
+              {
+                "id": "hw:07:36d91d0f1a",
+                "type": "translate",
+                "prompt": "pisică",
+                "promptLang": "ro",
+                "answerLang": "he",
+                "hasKey": false,
+                "direction": "ro-he",
+                "granularity": "word"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -442,7 +442,11 @@ test("GET /api/lesson-homework serves the catalog to both signed-in people and n
       assert.equal(response.status, 200);
       assert.equal(response.headers.get("cache-control"), "no-store");
       const body = (await response.json()) as {
-        plans: { planKey: string; items: Record<string, unknown>[] }[];
+        plans: {
+          planKey: string;
+          format: string;
+          items: Record<string, unknown>[];
+        }[];
       };
       assert.deepEqual(homeworkCatalogSchema.parse(body), body);
       assert.deepEqual(
@@ -451,12 +455,14 @@ test("GET /api/lesson-homework serves the catalog to both signed-in people and n
       );
       for (const entry of body.plans) {
         assert.deepEqual(Object.keys(entry).sort(), [
+          "format",
           "items",
           "matchers",
           "planKey",
           "source",
           "title",
         ]);
+        assert.equal(entry.format, "v1");
         for (const item of entry.items)
           assert.deepEqual(Object.keys(item).sort(), [
             "body",

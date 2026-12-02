@@ -1,5 +1,10 @@
 import { z } from "zod";
 import { hebrewText } from "./hebrew.ts";
+import { homeworkItemIdSchema, planKeySchema } from "./homework-ids.ts";
+import { foldAnswer } from "./answer-grade.ts";
+import { homeworkPlanV2Schema, markedCorrect } from "./homework-v2.ts";
+
+export { homeworkItemIdPattern, planKeySchema } from "./homework-ids.ts";
 
 /**
  * Read-only homework from the teacher's lesson-plan notebook, keyed by plan.
@@ -21,14 +26,6 @@ export type HomeworkItemStyle = (typeof homeworkItemStyles)[number];
 /** Where in the notebook a plan came from. Never the notebook's own wording. */
 export const homeworkSources = ["lesson-plan", "booklet", "syllabus"] as const;
 export type HomeworkSource = (typeof homeworkSources)[number];
-
-/** "02", "06b", "20", or a word key such as "syllabus". */
-export const planKeySchema = z
-  .string()
-  .regex(
-    /^(?:\d{2}[a-z]?|[a-z][a-z0-9-]{0,39})$/,
-    "Use a two-digit plan number such as 07 or 06b, or a lowercase word key.",
-  );
 
 /**
  * How a calendar lesson finds its plan. Any one rule is enough. Add a field
@@ -61,17 +58,14 @@ export type LessonMatchers = z.infer<typeof lessonMatchersSchema>;
 export const homeworkPlanSchema = z
   .object({
     planKey: planKeySchema,
-    revision: z.number().int().min(1),
+    /** lesson_homework_plans.revision is a Postgres INTEGER. */
+    revision: z.number().int().min(1).max(2_147_483_647),
     title: z.string().trim().min(1).max(120),
     matchers: lessonMatchersSchema,
     source: z.enum(homeworkSources),
   })
   .strict();
 export type HomeworkPlan = z.infer<typeof homeworkPlanSchema>;
-
-export const homeworkItemIdPattern =
-  /^hw:(?:\d{2}[a-z]?|[a-z][a-z0-9-]{0,39}):[0-9a-f]{10}(?:-[2-9]|-[1-9]\d+)?$/;
-const homeworkItemIdSchema = z.string().regex(homeworkItemIdPattern);
 
 export const homeworkItemSchema = z
   .object({
@@ -129,7 +123,9 @@ export type HomeworkContent = z.infer<typeof homeworkContentSchema>;
 
 /**
  * What GET /api/lesson-homework returns: each plan's latest revision. An item
- * says whether it has a book answer, never what the answer is.
+ * says whether it has a book answer, never what the answer is. A plan whose
+ * latest revision holds exercises is `v2` and carries them too; its `items`
+ * are the same lesson_homework rows either way.
  */
 export const catalogItemSchema = homeworkItemSchema
   .pick({
@@ -141,9 +137,16 @@ export const catalogItemSchema = homeworkItemSchema
   })
   .extend({ hasKey: z.boolean() });
 export type CatalogItem = z.infer<typeof catalogItemSchema>;
-export const catalogPlanSchema = homeworkPlanSchema
+const catalogPlanFields = homeworkPlanSchema
   .pick({ planKey: true, title: true, matchers: true, source: true })
   .extend({ items: z.array(catalogItemSchema) });
+export const catalogPlanSchema = z.discriminatedUnion("format", [
+  catalogPlanFields.extend({ format: z.literal("v1") }),
+  catalogPlanFields.extend({
+    format: z.literal("v2"),
+    exercises: homeworkPlanV2Schema,
+  }),
+]);
 export type CatalogPlan = z.infer<typeof catalogPlanSchema>;
 export const homeworkCatalogSchema = z.object({
   plans: z.array(catalogPlanSchema),
@@ -235,7 +238,19 @@ export function homeworkItemLang(body: string): "he" | "ro" {
   return letter && hebrewText.test(letter) ? "he" : "ro";
 }
 
-export const homeworkResults = ["correct", "incorrect", "unchecked"] as const;
+/**
+ * What a saved answer shows, graded again on every read against the item's
+ * current book answers (see `gradeAnswer`): `marked` when Snir counted an
+ * answer the check did not take, `unchecked` when the item has none. The
+ * database stores only correct, incorrect or unchecked.
+ */
+export const homeworkResults = [
+  "correct",
+  "marked",
+  "almost",
+  "wrong",
+  "unchecked",
+] as const;
 export type HomeworkResult = (typeof homeworkResults)[number];
 
 const trailingPunctuation = /[\s.,!?;:…'"”“„«»’‘׳״׃]+$/u;
@@ -264,22 +279,21 @@ export function normalizeAnswer(value: string): string {
     .replace(trailingPunctuation, "");
 }
 
-/** True when the answer, normalized, equals any normalized accepted answer. */
-export function checkAnswer(
-  answer: string,
-  accepted: readonly string[],
-): boolean {
-  const given = normalizeAnswer(answer);
-  return accepted.some((option) => normalizeAnswer(option) === given);
-}
-
-/** An answer as typed, trimmed. Punctuation alone is not an answer. */
+/**
+ * An answer as typed, trimmed. What the check reads as nothing (see
+ * `foldAnswer`) is not an answer: punctuation alone, or a fill answer whose
+ * blanks all hold only that. Only the server writes the marked-correct marker.
+ */
 export const homeworkAnswerSchema = z
   .string()
   .trim()
   .min(1)
   .max(500)
-  .refine((answer) => normalizeAnswer(answer) !== "", "Type an answer.");
+  .refine((answer) => foldAnswer(answer) !== "", "Type an answer.")
+  .refine(
+    (answer) => !answer.includes(markedCorrect),
+    "An answer cannot hold a record separator.",
+  );
 
 /** The body of POST /api/lesson-homework/attempts. */
 export const homeworkAttemptInputSchema = z
@@ -287,21 +301,50 @@ export const homeworkAttemptInputSchema = z
   .strict();
 export type HomeworkAttemptInput = z.infer<typeof homeworkAttemptInputSchema>;
 
+/** The body of POST /api/lesson-homework/attempts/batch: each item at most once. */
+export const homeworkAttemptBatchInputSchema = z
+  .object({ attempts: z.array(homeworkAttemptInputSchema).min(1).max(200) })
+  .strict()
+  .superRefine((batch, context) => {
+    const seen = new Set<string>();
+    for (const [index, { itemId }] of batch.attempts.entries()) {
+      if (seen.has(itemId))
+        context.addIssue({
+          code: "custom",
+          message: "This item id appears twice.",
+          path: ["attempts", index, "itemId"],
+        });
+      seen.add(itemId);
+    }
+  });
+
+/** The body of POST /api/lesson-homework/attempts/mark-correct. */
+export const homeworkMarkInputSchema = z
+  .object({ itemId: homeworkItemIdSchema })
+  .strict();
+
 const attemptFields = {
   itemId: homeworkItemIdSchema,
   answer: z.string(),
   ts: z.number(),
   seq: z.number().int(),
 };
+const acceptedSchema = z.array(z.string()).min(1);
 /**
  * One saved answer. A checked answer carries the book answers it was checked
- * against; an unchecked one never does.
+ * against; an unchecked one never does, and a marked one does when its item
+ * has them.
  */
 export const homeworkAttemptSchema = z.discriminatedUnion("result", [
   z.object({
     ...attemptFields,
-    result: z.enum(homeworkResults).exclude(["unchecked"]),
-    accepted: z.array(z.string()).min(1),
+    result: z.enum(homeworkResults).extract(["correct", "almost", "wrong"]),
+    accepted: acceptedSchema,
+  }),
+  z.object({
+    ...attemptFields,
+    result: z.literal("marked"),
+    accepted: acceptedSchema.optional(),
   }),
   z.object({ ...attemptFields, result: z.literal("unchecked") }),
 ]);
@@ -329,6 +372,18 @@ export const homeworkAttemptWriteSchema = z.discriminatedUnion("status", [
 ]);
 export type HomeworkAttemptWrite = z.infer<typeof homeworkAttemptWriteSchema>;
 
+/** What a batch POST does: every answer saved, in input order, or nothing for the teacher. */
+export const homeworkAttemptBatchWriteSchema = z.discriminatedUnion("status", [
+  z.object({
+    status: z.literal("recorded"),
+    attempts: z.array(homeworkAttemptSchema),
+  }),
+  z.object({ status: z.literal("teacher-skipped") }),
+]);
+export type HomeworkAttemptBatchWrite = z.infer<
+  typeof homeworkAttemptBatchWriteSchema
+>;
+
 /** GET /api/lesson-homework/attempts: the latest answer per item. */
 export const homeworkAttemptsSchema = z.object({
   attempts: z.array(homeworkAttemptSchema),
@@ -341,6 +396,15 @@ export const homeworkKeySchema = z
   })
   .strict();
 export type HomeworkKey = z.infer<typeof homeworkKeySchema>;
+
+/** The exercises import file: plan revisions, each with its v2 exercises. */
+export const homeworkV2FileSchema = z
+  .object({
+    plans: z.array(
+      homeworkPlanSchema.extend({ exercises: homeworkPlanV2Schema }),
+    ),
+  })
+  .strict();
 
 /** The key import file: `{ "keys": [{ "itemId": "hw:…", "answers": ["…"] }] }`. */
 export const homeworkKeysFileSchema = z

@@ -39,15 +39,15 @@ import {
   type TopicAssignment,
   type TopicImportPlan,
 } from "../src/topics.ts";
+import { gradeAnswer } from "../src/answer-grade.ts";
 import {
-  checkAnswer,
   comparePlanKeys,
   homeworkAttemptSchema,
   homeworkItemSchema,
   homeworkPlanSchema,
-  homeworkResults,
   isSyllabusPlan,
   type HomeworkAttempt,
+  type HomeworkAttemptBatchWrite,
   type HomeworkAttemptInput,
   type HomeworkAttemptWrite,
   type HomeworkCatalog,
@@ -55,13 +55,24 @@ import {
   type HomeworkItem,
   type HomeworkKey,
   type HomeworkPlan,
+  type HomeworkResult,
 } from "../src/lesson-homework.ts";
+import {
+  fillSeparator,
+  markedCorrect,
+  parseHomeworkV2,
+  type GradeShape,
+  type HomeworkPlanV2,
+} from "../src/homework-v2.ts";
 import {
   compareHomeworkContent,
   compareHomeworkKeys,
+  compareHomeworkV2,
   mismatchedItemIds,
   type HomeworkImportReport,
   type HomeworkKeysReport,
+  type HomeworkV2Plan,
+  type HomeworkV2Report,
 } from "./lesson-homework.ts";
 import {
   ENRICHMENT_KINDS,
@@ -204,6 +215,7 @@ export class Store {
     `);
         await db.exec(`
       CREATE TABLE IF NOT EXISTS lesson_homework_plans(plan_key TEXT NOT NULL,revision INTEGER NOT NULL,title TEXT NOT NULL,matchers TEXT NOT NULL,source TEXT NOT NULL,PRIMARY KEY(plan_key,revision));
+      ALTER TABLE lesson_homework_plans ADD COLUMN IF NOT EXISTS exercises TEXT;
       CREATE TABLE IF NOT EXISTS lesson_homework(id TEXT PRIMARY KEY,plan_key TEXT NOT NULL,position INTEGER NOT NULL,body TEXT NOT NULL,style TEXT NOT NULL,group_label TEXT,source TEXT NOT NULL);
       CREATE INDEX IF NOT EXISTS lesson_homework_plan ON lesson_homework(plan_key,position);
     `);
@@ -624,9 +636,27 @@ export class Store {
     };
   }
   /**
+   * The exercises of each plan's latest revision, by plan key, for the plans
+   * in `planKeys` (see `exercisesByPlan`).
+   */
+  private async latestExercises(
+    planKeys: readonly string[],
+  ): Promise<Map<string, HomeworkPlanV2>> {
+    return exercisesByPlan(
+      (
+        await this.db.query(
+          "SELECT DISTINCT ON (plan_key) plan_key,exercises FROM lesson_homework_plans WHERE plan_key=ANY($1) ORDER BY plan_key,revision DESC",
+          [planKeys],
+        )
+      ).rows,
+    );
+  }
+  /**
    * Each plan's latest revision with its items. A plan with no items is left
    * out. A plan's `lessonDates` also hold the dates mapped to it, except the
-   * syllabus's; a date mapped to a plan that is not here adds nothing.
+   * syllabus's; a date mapped to a plan that is not here adds nothing. A plan
+   * whose latest revision holds exercises is `v2`, each item's `hasKey` set
+   * from the keys here, whatever the stored exercises say.
    */
   async lessonHomeworkCatalog(): Promise<HomeworkCatalog> {
     const { plans, items } = await this.lessonHomework();
@@ -647,10 +677,24 @@ export class Store {
     const mapped = new Map<string, string[]>();
     for (const { lessonDate, planKey } of await this.lessonPlanDates())
       mapped.set(planKey, [...(mapped.get(planKey) ?? []), lessonDate]);
+    // The revisions read above, not the latest now: an import may have
+    // committed a newer one since.
+    const exercises = exercisesByPlan(
+      (
+        await this.db.query(
+          "SELECT plan_key,exercises FROM lesson_homework_plans WHERE (plan_key,revision) IN (SELECT * FROM unnest($1::text[],$2::int[]))",
+          [
+            [...latest.keys()],
+            [...latest.values()].map((plan) => plan.revision),
+          ],
+        )
+      ).rows,
+    );
     return {
       plans: [...latest.values()]
         .sort((a, b) => comparePlanKeys(a.planKey, b.planKey))
         .map((plan) => ({
+          ...withExercises(exercises.get(plan.planKey), keyed),
           planKey: plan.planKey,
           title: plan.title,
           matchers: isSyllabusPlan(plan)
@@ -889,97 +933,348 @@ export class Store {
     });
   }
   /**
-   * Saves Snir's answer to a lesson homework item, checked against the item's
-   * book answers when it has them. The teacher's call reads and writes nothing.
+   * How an insert-only import of v2 plan revisions would change
+   * lesson_homework_plans (see `compareHomeworkV2`). Reads only. Throws,
+   * naming plan revisions and item ids and never text, when the import must
+   * be refused.
    */
+  async compareLessonHomeworkV2(
+    plans: readonly HomeworkV2Plan[],
+  ): Promise<HomeworkV2Report> {
+    const planKeys = [...new Set(plans.map((plan) => plan.planKey))];
+    const itemIds = plans.flatMap((plan) =>
+      plan.exercises.groups.flatMap((group) =>
+        group.items.map((item) => item.id),
+      ),
+    );
+    const stored = z
+      .array(homeworkPlanRowSchema.extend({ exercises: z.string().nullable() }))
+      .parse(
+        (
+          await this.db.query(
+            "SELECT plan_key,revision,title,matchers,source,exercises FROM lesson_homework_plans WHERE plan_key=ANY($1)",
+            [planKeys],
+          )
+        ).rows,
+      )
+      .map((row) => ({
+        ...homeworkPlanFromRow(row),
+        exercises: row.exercises,
+      }));
+    const planItems = new Map<string, Set<string>>();
+    for (const row of z
+      .array(z.object({ id: z.string(), plan_key: z.string() }))
+      .parse(
+        (
+          await this.db.query(
+            "SELECT id,plan_key FROM lesson_homework WHERE plan_key=ANY($1)",
+            [planKeys],
+          )
+        ).rows,
+      ))
+      planItems.set(
+        row.plan_key,
+        (planItems.get(row.plan_key) ?? new Set()).add(row.id),
+      );
+    const keyed = z
+      .array(z.object({ item_id: z.string() }))
+      .parse(
+        (
+          await this.db.query(
+            "SELECT item_id FROM lesson_homework_keys WHERE item_id=ANY($1)",
+            [itemIds],
+          )
+        ).rows,
+      );
+    const report = compareHomeworkV2(
+      stored,
+      planItems,
+      new Set(keyed.map((row) => row.item_id)),
+      plans,
+    );
+    if (
+      report.conflicts.length ||
+      report.unknownIds.length ||
+      report.refused.length
+    )
+      throw new Error(
+        [
+          "The lesson homework exercises import was refused. Nothing was written.",
+          report.conflicts.length
+            ? `Stored with different content: ${report.conflicts.join(", ")}.`
+            : "",
+          report.unknownIds.length
+            ? `Not a lesson homework item of its plan: ${report.unknownIds.join(", ")}.`
+            : "",
+          report.refused.length ? `${report.refused.join("; ")}.` : "",
+        ]
+          .filter(Boolean)
+          .join(" "),
+      );
+    return report;
+  }
+  /**
+   * Inserts the plan revisions that are missing, each with its exercises.
+   * Never updates or deletes, and writes nothing when
+   * `compareLessonHomeworkV2` refuses.
+   */
+  async addLessonHomeworkV2(
+    plans: readonly HomeworkV2Plan[],
+  ): Promise<HomeworkV2Report> {
+    return this.db.bookingLock(async () => {
+      const report = await this.compareLessonHomeworkV2(plans);
+      const written = await this.db.query(
+        `INSERT INTO lesson_homework_plans(plan_key,revision,title,matchers,source,exercises)
+        SELECT plan_key,revision,title,matchers,source,exercises
+        FROM json_to_recordset($1::json) AS x(plan_key TEXT,revision INTEGER,title TEXT,matchers TEXT,source TEXT,exercises TEXT)
+        ON CONFLICT DO NOTHING`,
+        [
+          JSON.stringify(
+            plans.map((plan) => ({
+              plan_key: plan.planKey,
+              revision: plan.revision,
+              title: plan.title,
+              matchers: JSON.stringify(plan.matchers),
+              source: plan.source,
+              exercises: JSON.stringify(plan.exercises),
+            })),
+          ),
+        ],
+      );
+      if (written.changes !== report.plans.insert)
+        throw new Error(
+          "The lesson homework exercises import wrote a different number of rows than it compared. Nothing was saved.",
+        );
+      return report;
+    });
+  }
+  /**
+   * What the answer check reads of each item: its exercise in its plan's
+   * latest exercises, or a short answer when that revision has none for it.
+   */
+  private async gradeShapes(planKeys: readonly string[]) {
+    const shapes = new Map<string, GradeShape>();
+    for (const [planKey, plan] of await this.latestExercises(planKeys))
+      for (const group of plan.groups)
+        for (const item of group.items)
+          shapes.set(`${planKey} ${item.id}`, item);
+    return (row: { plan_key: string; item_id: string }): GradeShape =>
+      shapes.get(`${row.plan_key} ${row.item_id}`) ?? { type: "short_answer" };
+  }
+  /** Saves Snir's answer to one lesson homework item, as `recordHomeworkAttempts` does. */
   async recordHomeworkAttempt(
     actor: Actor,
     input: HomeworkAttemptInput,
     now = Date.now(),
   ): Promise<HomeworkAttemptWrite> {
-    if (actor.role !== "student") return { status: "teacher-skipped" };
-    const row = z
-      .object({ answers: z.string().nullable() })
-      .optional()
-      .parse(
-        await this.db
-          .prepare(
-            "SELECT k.answers FROM lesson_homework h LEFT JOIN lesson_homework_keys k ON k.item_id=h.id WHERE h.id=?",
-          )
-          .get(input.itemId),
-      );
-    if (!row) throw new ApiError(404, "Unknown homework item.");
-    const accepted =
-      row.answers === null ? null : storedAnswersSchema.parse(row.answers);
-    const check = accepted
-      ? {
-          result: checkAnswer(input.answer, accepted)
-            ? ("correct" as const)
-            : ("incorrect" as const),
-          accepted,
-        }
-      : { result: "unchecked" as const };
-    const { seq } = z.object({ seq: z.coerce.number() }).parse(
-      await this.db
-        .prepare(
-          "INSERT INTO lesson_homework_attempts(id,user_email,item_id,answer,result,ts) VALUES(?,?,?,?,?,?) RETURNING seq",
-        )
-        .get(
-          randomUUID(),
-          actor.email,
-          input.itemId,
-          input.answer,
-          check.result,
-          now,
-        ),
-    );
-    const attempt: HomeworkAttempt = {
-      itemId: input.itemId,
-      answer: input.answer,
-      ts: now,
-      seq,
-      ...check,
-    };
-    return { status: "recorded", attempt };
+    const write = await this.recordHomeworkAttempts(actor, [input], now);
+    return write.status === "recorded"
+      ? { status: "recorded", attempt: write.attempts[0] }
+      : write;
   }
   /**
-   * The email's latest answer per item, by item id. A checked answer carries
-   * its item's book answers; nothing else does.
+   * Saves Snir's answers to lesson homework items in one transaction, at one
+   * time no earlier than any answer or mark already saved for them, each
+   * graded against its item's book answers when it has them, and returns them
+   * in input order. An unknown item saves nothing, and neither does a fill
+   * separator in an answer to an item without blanks. Runs under the write
+   * lock, so a mark never lands between its reads and its insert.
+   * The teacher's call reads and writes nothing.
    */
-  async latestHomeworkAttempts(email: string): Promise<HomeworkAttempt[]> {
-    const rows = z
-      .array(
-        z.object({
-          item_id: z.string(),
-          answer: z.string(),
-          result: z.enum(homeworkResults),
-          ts: z.coerce.number(),
-          seq: z.coerce.number(),
-          answers: z.string().nullable(),
-        }),
-      )
-      .parse(
-        await this.db
-          .prepare(
-            `SELECT DISTINCT ON (a.item_id) a.item_id,a.answer,a.result,a.ts,a.seq,k.answers
-            FROM lesson_homework_attempts a LEFT JOIN lesson_homework_keys k ON k.item_id=a.item_id
-            WHERE a.user_email=?
-            ORDER BY a.item_id,a.ts DESC,a.seq DESC`,
+  async recordHomeworkAttempts(
+    actor: Actor,
+    inputs: readonly HomeworkAttemptInput[],
+    now = Date.now(),
+  ): Promise<HomeworkAttemptBatchWrite> {
+    if (actor.role !== "student") return { status: "teacher-skipped" };
+    return this.db.bookingLock(async () => {
+      const items = new Map(
+        z
+          .array(attemptedItemRowSchema)
+          .parse(
+            (
+              await this.db.query(
+                "SELECT h.id AS item_id,h.plan_key,k.answers FROM lesson_homework h LEFT JOIN lesson_homework_keys k ON k.item_id=h.id WHERE h.id=ANY($1)",
+                [inputs.map((input) => input.itemId)],
+              )
+            ).rows,
           )
-          .all(email),
+          .map((row) => [row.item_id, row]),
       );
-    return rows.map((row) =>
-      homeworkAttemptSchema.parse({
-        itemId: row.item_id,
-        answer: row.answer,
-        ts: row.ts,
-        seq: row.seq,
-        result: row.result,
-        ...(row.result === "unchecked"
-          ? {}
-          : { accepted: storedAnswersSchema.parse(row.answers) }),
-      }),
-    );
+      const shapeOf = await this.gradeShapes([
+        ...new Set([...items.values()].map((item) => item.plan_key)),
+      ]);
+      const [{ ts: savedTs }] = z
+        .array(z.object({ ts: z.coerce.number() }))
+        .length(1)
+        .parse(
+          (
+            await this.db.query(
+              "SELECT COALESCE(MAX(ts),0) AS ts FROM lesson_homework_attempts WHERE user_email=$1 AND item_id=ANY($2)",
+              [actor.email, inputs.map((input) => input.itemId)],
+            )
+          ).rows,
+        );
+      const ts = Math.max(now, savedTs);
+      const checked = inputs.map((input) => {
+        const item = items.get(input.itemId);
+        if (!item) throw new ApiError(404, "Unknown homework item.");
+        if (
+          input.answer.includes(fillSeparator) &&
+          shapeOf(item).type !== "fill_blank"
+        )
+          throw new ApiError(
+            400,
+            "Only an answer with blanks can hold a unit separator.",
+          );
+        return {
+          id: randomUUID(),
+          attempt: shownAttempt(shapeOf(item), item.answers, {
+            item_id: input.itemId,
+            answer: input.answer,
+            result: storedResults.unchecked,
+            ts,
+            seq: 0,
+          }),
+        };
+      });
+      const saved = await this.db.query(
+        `INSERT INTO lesson_homework_attempts(id,user_email,item_id,answer,result,ts)
+        SELECT id,user_email,item_id,answer,result,ts
+        FROM json_to_recordset($1::json) AS x(position INTEGER,id TEXT,user_email TEXT,item_id TEXT,answer TEXT,result TEXT,ts BIGINT)
+        ORDER BY position
+        RETURNING id,seq`,
+        [
+          JSON.stringify(
+            checked.map(({ id, attempt }, position) => ({
+              position,
+              id,
+              user_email: actor.email,
+              item_id: attempt.itemId,
+              answer: attempt.answer,
+              result: storedResults[attempt.result],
+              ts,
+            })),
+          ),
+        ],
+      );
+      const seqs = new Map(
+        z
+          .array(z.object({ id: z.string(), seq: z.coerce.number() }))
+          .parse(saved.rows)
+          .map((row) => [row.id, row.seq]),
+      );
+      return {
+        status: "recorded" as const,
+        attempts: checked.map(({ id, attempt }): HomeworkAttempt => {
+          const seq = seqs.get(id);
+          if (seq === undefined)
+            throw new Error(
+              "A homework answer was not saved. Nothing was saved.",
+            );
+          return { ...attempt, seq };
+        }),
+      };
+    });
+  }
+  /**
+   * The email's latest answer per item, by item id, in `planKey` alone when
+   * given, graded against each item's current book answers and exercise. A
+   * checked answer carries those book answers; nothing else does.
+   */
+  async latestHomeworkAttempts(
+    email: string,
+    planKey: string | null = null,
+  ): Promise<HomeworkAttempt[]> {
+    const rows = z
+      .array(attemptedItemRowSchema.extend(storedAttemptRowSchema.shape))
+      .parse(
+        (
+          await this.db.query(
+            `SELECT DISTINCT ON (a.item_id) a.item_id,a.answer,a.result,a.ts,a.seq,h.plan_key,k.answers
+            FROM lesson_homework_attempts a JOIN lesson_homework h ON h.id=a.item_id LEFT JOIN lesson_homework_keys k ON k.item_id=a.item_id
+            WHERE a.user_email=$1 AND ($2::text IS NULL OR h.plan_key=$2)
+            ORDER BY a.item_id,a.ts DESC,a.seq DESC`,
+            [email, planKey],
+          )
+        ).rows,
+      );
+    const shapeOf = await this.gradeShapes([
+      ...new Set(rows.map((row) => row.plan_key)),
+    ]);
+    return rows.map((row) => shownAttempt(shapeOf(row), row.answers, row));
+  }
+  /**
+   * Counts Snir's latest answer to an item as correct, keyed or not: appends
+   * it again behind the marker, as a correct row. Refuses with 409 when there
+   * is no answer yet or it already shows correct or marked. Runs under the
+   * write lock, so the answer it copies is still the latest when it appends.
+   * The teacher's call reads and writes nothing.
+   */
+  async markHomeworkCorrect(
+    actor: Actor,
+    itemId: string,
+    now = Date.now(),
+  ): Promise<HomeworkAttemptWrite> {
+    if (actor.role !== "student") return { status: "teacher-skipped" };
+    return this.db.bookingLock(async () => {
+      const [item] = z
+        .array(attemptedItemRowSchema)
+        .parse(
+          (
+            await this.db.query(
+              "SELECT h.id AS item_id,h.plan_key,k.answers FROM lesson_homework h LEFT JOIN lesson_homework_keys k ON k.item_id=h.id WHERE h.id=$1",
+              [itemId],
+            )
+          ).rows,
+        );
+      if (!item) throw new ApiError(404, "Unknown homework item.");
+      const [latest] = z
+        .array(storedAttemptRowSchema)
+        .parse(
+          (
+            await this.db.query(
+              "SELECT item_id,answer,result,ts,seq FROM lesson_homework_attempts WHERE user_email=$1 AND item_id=$2 ORDER BY ts DESC,seq DESC LIMIT 1",
+              [actor.email, itemId],
+            )
+          ).rows,
+        );
+      if (!latest) throw new ApiError(409, "Save an answer first.");
+      const shape = (await this.gradeShapes([item.plan_key]))(item);
+      const shown = shownAttempt(shape, item.answers, latest);
+      if (shown.result === "correct" || shown.result === "marked")
+        throw new ApiError(409, "This answer already counts as correct.");
+      const answer = markedCorrect + shown.answer;
+      const ts = Math.max(now, latest.ts);
+      const [{ seq }] = z
+        .array(z.object({ seq: z.coerce.number() }))
+        .length(1)
+        .parse(
+          (
+            await this.db.query(
+              "INSERT INTO lesson_homework_attempts(id,user_email,item_id,answer,result,ts) VALUES($1,$2,$3,$4,$5,$6) RETURNING seq",
+              [
+                randomUUID(),
+                actor.email,
+                itemId,
+                answer,
+                storedResults.marked,
+                ts,
+              ],
+            )
+          ).rows,
+        );
+      return {
+        status: "recorded",
+        attempt: shownAttempt(shape, item.answers, {
+          item_id: itemId,
+          answer,
+          result: storedResults.marked,
+          ts,
+          seq,
+        }),
+      };
+    });
   }
   /** Appends a student's attempt. A retry with the same id writes nothing. */
   async recordStudyAttempt(
@@ -1541,11 +1836,99 @@ function homeworkItemFromRow(row: unknown): HomeworkItem {
     source: record.source,
   });
 }
+/**
+ * Each plan revision row's exercises, by plan key. A row that holds none, or
+ * text that is not a v2 plan for its key, is left out and reads as v1.
+ */
+function exercisesByPlan(rows: unknown[]): Map<string, HomeworkPlanV2> {
+  const byPlan = new Map<string, HomeworkPlanV2>();
+  for (const row of z
+    .array(z.object({ plan_key: z.string(), exercises: z.string().nullable() }))
+    .parse(rows)) {
+    const exercises =
+      row.exercises === null ? null : parseHomeworkV2(row.exercises);
+    if (exercises?.planKey === row.plan_key)
+      byPlan.set(row.plan_key, exercises);
+  }
+  return byPlan;
+}
+/** A catalog plan's format, and its exercises with `hasKey` read from `keyed`. */
+function withExercises(
+  exercises: HomeworkPlanV2 | undefined,
+  keyed: ReadonlySet<string>,
+) {
+  return exercises
+    ? {
+        format: "v2" as const,
+        exercises: {
+          ...exercises,
+          groups: exercises.groups.map((group) => ({
+            ...group,
+            items: group.items.map((item) => ({
+              ...item,
+              hasKey: keyed.has(item.id),
+            })),
+          })),
+        },
+      }
+    : { format: "v1" as const };
+}
 /** A key's answers column: a JSON array of strings. */
 const storedAnswersSchema = z
   .string()
   .transform((text) => JSON.parse(text))
   .pipe(z.array(z.string()).min(1));
+/** A homework item as an answer to it is graded: its plan, for its exercise, and its book answers, if any. */
+const attemptedItemRowSchema = z.object({
+  item_id: z.string(),
+  plan_key: z.string(),
+  answers: z.string().nullable(),
+});
+const storedAttemptRowSchema = z.object({
+  item_id: z.string(),
+  answer: z.string(),
+  result: z.string(),
+  ts: z.coerce.number(),
+  seq: z.coerce.number(),
+});
+/** The result column keeps only correct, incorrect and unchecked. */
+const storedResults = {
+  correct: "correct",
+  marked: "correct",
+  almost: "incorrect",
+  wrong: "incorrect",
+  unchecked: "unchecked",
+} as const satisfies Record<HomeworkResult, string>;
+/**
+ * A stored answer as everyone above the store sees it: without its marker,
+ * and graded again against the item's current book answers in its shape. A
+ * mark is the marker on a row stored correct; an answer saved before marks
+ * existed may start with the marker on another row, and keeps it.
+ */
+function shownAttempt(
+  shape: GradeShape,
+  answers: string | null,
+  {
+    item_id,
+    answer: stored,
+    result,
+    ts,
+    seq,
+  }: z.infer<typeof storedAttemptRowSchema>,
+): HomeworkAttempt {
+  const marked =
+    stored.startsWith(markedCorrect) && result === storedResults.marked;
+  const answer = marked ? stored.slice(markedCorrect.length) : stored;
+  const accepted = answers === null ? null : storedAnswersSchema.parse(answers);
+  return homeworkAttemptSchema.parse({
+    itemId: item_id,
+    answer,
+    ts,
+    seq,
+    result: gradeAnswer(shape, answer, accepted, { marked }),
+    ...(accepted ? { accepted } : {}),
+  });
+}
 const lessonPlanDateRowSchema = z.object({
   lesson_date: z.string(),
   plan_key: z.string(),

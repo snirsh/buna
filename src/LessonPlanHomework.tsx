@@ -459,16 +459,20 @@ type Submit =
 
 const resultLabels: Record<HomeworkResult, { label: string; tone: string }> = {
   correct: { label: "Correct", tone: "status-green" },
-  incorrect: { label: "Not correct", tone: "status-yellow" },
+  marked: { label: "Marked correct", tone: "status-green" },
+  almost: { label: "Almost", tone: "status-yellow" },
+  wrong: { label: "Not correct", tone: "status-yellow" },
   unchecked: { label: "Unchecked", tone: "" },
 };
 
 /** What a screen reader hears after Snir saves an answer. */
 function announce(attempt: HomeworkAttempt): string {
   const { label } = resultLabels[attempt.result];
-  return attempt.result === "unchecked"
-    ? `Saved: ${attempt.answer}. ${label}, no book answer.`
-    : `${label}: ${attempt.answer}. ${bookLabel(attempt.accepted)} ${attempt.accepted.join("; ")}.`;
+  if (attempt.result === "unchecked")
+    return `Saved: ${attempt.answer}. ${label}, no book answer.`;
+  return attempt.accepted
+    ? `${label}: ${attempt.answer}. ${bookLabel(attempt.accepted)} ${attempt.accepted.join("; ")}.`
+    : `${label}: ${attempt.answer}.`;
 }
 
 const bookLabel = (accepted: readonly string[]) =>
@@ -581,7 +585,7 @@ function AnswerResult({
           <span className="quiet">· No book answer</span>
         )}
       </p>
-      {attempt.result !== "unchecked" && (
+      {attempt.result !== "unchecked" && attempt.accepted && (
         <p className="lesson-plan-result">
           <span className="quiet">{bookLabel(attempt.accepted)}</span>
           {attempt.accepted.map((accepted, at) => (
