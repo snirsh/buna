@@ -46,7 +46,7 @@
   :root {
     font-family: "Figtree", sans-serif;
     color: #242b30;
-    background: #f5f6f7;
+    background: var(--ground);
     font-synthesis: none;
     text-rendering: optimizeLegibility;
     -webkit-font-smoothing: antialiased;
@@ -56,6 +56,7 @@
     --yellow: #f1d044;
     --yellow-hover: #e7c330;
     --surface: #fff;
+    --ground: #f5f6f7;
     --green: #28624c;
     --radius: 10px;
   }
@@ -824,7 +825,7 @@
     max-width: 48ch;
     margin: 0 auto 24px;
     padding: 14px 18px;
-    background: #f5f6f7;
+    background: var(--ground);
     border-radius: 6px;
   }
   .recall-connection > span {
@@ -3001,7 +3002,7 @@
     transform 100ms ease-out;
 }
 .accent-keys > button:hover:not(:disabled) {
-  background: #f5f6f7;
+  background: var(--ground);
   border-color: #b8c2c8;
 }
 .accent-keys > button:active:not(:disabled) {
@@ -3245,7 +3246,7 @@
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--surface);
-  scrollbar-color: #b8c2c8 #f5f6f7;
+  scrollbar-color: #b8c2c8 var(--ground);
   overscroll-behavior: contain;
 }
 .calendar-time-axis {
@@ -3567,7 +3568,7 @@ textarea {
   align-items: center;
   gap: 8px 20px;
   padding: 20px 24px;
-  background: #f5f6f7;
+  background: var(--ground);
   border-bottom: 1px solid var(--line);
 }
 .review-workspace > .section-picker > label {
@@ -3753,7 +3754,7 @@ kbd {
   color: var(--muted);
 }
 .practice-mode button:hover {
-  background: #f5f6f7;
+  background: var(--ground);
   color: var(--ink);
 }
 .practice-mode button.selected {
@@ -3884,7 +3885,7 @@ kbd {
    section band that heads the card. */
 .flip-grades {
   padding: 20px 24px 18px;
-  background: #f5f6f7;
+  background: var(--ground);
 }
 .flip-grades > p:first-child {
   margin-bottom: 14px;
@@ -4294,7 +4295,7 @@ kbd {
   margin: 0 0 16px;
   padding: 14px 16px;
   border-radius: 8px;
-  background: #f5f6f7;
+  background: var(--ground);
   white-space: pre-wrap;
 }
 .drill-prompt {
@@ -4406,7 +4407,7 @@ kbd {
   margin: 0 0 18px;
   padding: 12px 16px;
   border-radius: 8px;
-  background: #f5f6f7;
+  background: var(--ground);
 }
 .listening-panel .speech-actions {
   gap: 10px 18px;
@@ -4945,7 +4946,7 @@ kbd {
   display: grid;
   gap: 8px;
   padding: 14px 18px;
-  background: #f5f6f7;
+  background: var(--ground);
   border-radius: 6px;
   font-size: 14px;
 }
