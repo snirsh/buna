@@ -1,5 +1,8 @@
 import { z } from "zod";
 import { hebrewText } from "./hebrew.ts";
+import { homeworkItemIdSchema, planKeySchema } from "./homework-ids.ts";
+
+export { homeworkItemIdPattern, planKeySchema } from "./homework-ids.ts";
 
 /**
  * Read-only homework from the teacher's lesson-plan notebook, keyed by plan.
@@ -21,14 +24,6 @@ export type HomeworkItemStyle = (typeof homeworkItemStyles)[number];
 /** Where in the notebook a plan came from. Never the notebook's own wording. */
 export const homeworkSources = ["lesson-plan", "booklet", "syllabus"] as const;
 export type HomeworkSource = (typeof homeworkSources)[number];
-
-/** "02", "06b", "20", or a word key such as "syllabus". */
-export const planKeySchema = z
-  .string()
-  .regex(
-    /^(?:\d{2}[a-z]?|[a-z][a-z0-9-]{0,39})$/,
-    "Use a two-digit plan number such as 07 or 06b, or a lowercase word key.",
-  );
 
 /**
  * How a calendar lesson finds its plan. Any one rule is enough. Add a field
@@ -68,10 +63,6 @@ export const homeworkPlanSchema = z
   })
   .strict();
 export type HomeworkPlan = z.infer<typeof homeworkPlanSchema>;
-
-export const homeworkItemIdPattern =
-  /^hw:(?:\d{2}[a-z]?|[a-z][a-z0-9-]{0,39}):[0-9a-f]{10}(?:-[2-9]|-[1-9]\d+)?$/;
-const homeworkItemIdSchema = z.string().regex(homeworkItemIdPattern);
 
 export const homeworkItemSchema = z
   .object({
