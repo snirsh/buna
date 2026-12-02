@@ -35,6 +35,15 @@ test("no keys means no request", () => {
   assert.equal(enrichmentRequest({ keys: [] }), null);
 });
 
+test("a key the API would refuse is left out of the request", () => {
+  const long = `w:${"a".repeat(201)}`;
+  assert.deepEqual(
+    enrichmentRequest({ keys: ["w:", "w:mamă", long, "w:da.", "w:x\u0000"] }),
+    enrichmentRequest({ keys: ["w:mamă"] }),
+  );
+  assert.equal(enrichmentRequest({ keys: ["w:", long] }), null);
+});
+
 test("more than 100 keys split into requests of at most 100", () => {
   const keys = Array.from({ length: 201 }, (_, index) => `w:k${String(index).padStart(3, "0")}`);
   const request = enrichmentRequest({ keys });

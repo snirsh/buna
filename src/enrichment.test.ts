@@ -9,6 +9,7 @@ import {
   wordEntryId,
   type EnrichmentBody,
 } from "./enrichment.ts";
+import { wordKey } from "./word-key.ts";
 
 // Invented, obviously synthetic content: the words are real, the notes are not
 // lesson material.
@@ -91,6 +92,50 @@ test("word entry ids are w: and a normalized word key", () => {
   for (const id of ["w:", "pisică", "w:Pisică", "w: pisică", "w:pisică.", "w:ţară"])
     assert.equal(isWordEntryId(id), false, id);
   assert.equal(isWordEntryId(`w:${"a".repeat(201)}`), false);
+});
+
+/** Every string of up to five of these: letters, spaces and key punctuation. */
+function spellings() {
+  const parts = ["a", "Ă", " ", "\t", ".", "…", "!", "/"];
+  let level = [""];
+  const all: string[] = [];
+  for (let length = 1; length <= 5; length++) {
+    level = level.flatMap((start) => parts.map((part) => start + part));
+    all.push(...level);
+  }
+  return all;
+}
+
+/** wordKey before it stripped a mixed run such as ". …"; practice sentences store its keys. */
+function earlierWordKey(value: string) {
+  return value
+    .normalize("NFC")
+    .toLocaleLowerCase("ro")
+    .replaceAll("ş", "ș")
+    .replaceAll("ţ", "ț")
+    .trim()
+    .replace(/\s+/gu, " ")
+    .replace(/[.!?…]+$/u, "")
+    .trim()
+    .replace(/\s*\/\s*/gu, " / ");
+}
+
+test("every word gets an id the enrichment API accepts", () => {
+  assert.equal(wordEntryId("Da. …"), "w:da");
+  assert.equal(wordEntryId("Bine ! ?"), "w:bine");
+  for (const spelling of spellings()) {
+    const id = wordEntryId(spelling);
+    if (id !== "w:") assert.equal(isWordEntryId(id), true, JSON.stringify(spelling));
+    assert.equal(wordKey(wordKey(spelling)), wordKey(spelling));
+  }
+});
+
+test("a key that did not end in punctuation is the key it was", () => {
+  for (const spelling of spellings()) {
+    const earlier = earlierWordKey(spelling);
+    if (!/[.!?…]$/u.test(earlier))
+      assert.equal(wordKey(spelling), earlier, JSON.stringify(spelling));
+  }
 });
 
 test("each kind takes its own id form", () => {

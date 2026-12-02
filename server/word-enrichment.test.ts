@@ -20,6 +20,7 @@ import {
 } from "./enrichment.ts";
 import {
   enrichmentResponseSchema,
+  wordEntryId,
   type EnrichmentBody,
   type EnrichmentKind,
 } from "../src/enrichment.ts";
@@ -210,6 +211,12 @@ test("GET /api/enrichment gives both roles the newest valid word and phrase entr
       await entries(drillPath.slice("/api/enrichment".length)),
       { [phrase]: body("phrase one"), "w:pâine": body("pâine one") },
     );
+    // A spelling that ends in a dot and an ellipsis asks beside an ordinary key.
+    await insertRows(f.store, [row("w:da", 1, "word", "da one")]);
+    assert.deepEqual(await entries(keys(wordEntryId("Da. …"), "w:pâine")), {
+      "w:da": body("da one"),
+      "w:pâine": body("pâine one"),
+    });
     assert.deepEqual(
       await entries(keys("w:soră"), f.teacher),
       {},
