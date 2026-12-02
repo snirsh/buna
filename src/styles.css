@@ -4952,6 +4952,14 @@ kbd {
   min-height: 44px;
   gap: 8px;
 }
+.hw-save-all[aria-disabled="true"] {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+.hw-save-all[aria-disabled="true"]:hover {
+  border-color: #cdd4d8;
+  background: white;
+}
 .hw-dot {
   flex: none;
   width: 7px;

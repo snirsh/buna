@@ -380,11 +380,14 @@ export function HomeworkExercises({
           {readOnly ? loadCopy.teacher[load] : loadCopy.student[load]}
         </p>
         {!readOnly && (
+          // aria-disabled, not disabled, so focus stays on it once it has saved everything.
           <button
             className="button button-secondary hw-save-all"
             type="button"
-            disabled={everything.length === 0}
-            onClick={() => void act.saveMany(everything)}
+            aria-disabled={everything.length === 0}
+            onClick={() => {
+              if (everything.length > 0) void act.saveMany(everything);
+            }}
           >
             {unsaved && (
               <span className="hw-dot hw-dot-warning" aria-hidden="true" />
@@ -442,7 +445,21 @@ function Group({
   onPassage: (id: string, open: boolean) => void;
 }) {
   const titleId = useId();
+  const title = useRef<HTMLHeadingElement>(null);
   const { passage, reference, notes, examples, instruction } = group;
+  // Save group goes once nothing in the group is unsaved, and focus on it
+  // falls to the page; it comes back to the group's title.
+  const refocus = useRef(false);
+  const busy = group.items.some(
+    (item) => state.writes[item.id]?.kind === "saving",
+  );
+  useEffect(() => {
+    if (busy || !refocus.current) return;
+    refocus.current = false;
+    if (document.activeElement && document.activeElement !== document.body)
+      return;
+    title.current?.focus();
+  });
   return (
     <section
       className="hw-group"
@@ -452,6 +469,8 @@ function Group({
       <Heading
         className="hw-group-title"
         id={titleId}
+        ref={title}
+        tabIndex={-1}
         {...textLang(group.title)}
       >
         {group.title}
@@ -559,7 +578,10 @@ function Group({
             className="button button-primary"
             type="button"
             disabled={sendable.length === 0}
-            onClick={() => void act.saveMany(sendable)}
+            onClick={() => {
+              refocus.current = true;
+              void act.saveMany(sendable);
+            }}
           >
             Save group
           </button>
@@ -649,6 +671,25 @@ const ExerciseCard = memo(function ExerciseCard({
       ? blankVerdicts(item, draft.values, status.accepted)
       : null;
   const typed = typedLang(item);
+  // Check, Save, Mark correct and Undo go away once their save lands, and
+  // focus on them falls to the page. It comes back to the card's next action,
+  // else its verdict, unless it has already moved on.
+  const refocus = useRef(false);
+  useEffect(() => {
+    if (saving || !refocus.current) return;
+    refocus.current = false;
+    if (document.activeElement && document.activeElement !== document.body)
+      return;
+    (
+      card.current?.querySelector<HTMLElement>(
+        ".hw-actions button:not(:disabled)",
+      ) ?? card.current?.querySelector<HTMLElement>(".hw-verdict")
+    )?.focus();
+  });
+  function save(run: () => Promise<void>) {
+    refocus.current = true;
+    void run();
+  }
 
   const edit = (next: Draft) => act.edit(item.id, next);
   function insert(letter: string) {
@@ -678,7 +719,7 @@ const ExerciseCard = memo(function ExerciseCard({
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (readOnly || saving || answer === null || !dirty) return;
-    void act.send(item, answer);
+    save(() => act.send(item, answer));
   }
 
   const area: AreaProps = {
@@ -719,7 +760,7 @@ const ExerciseCard = memo(function ExerciseCard({
           <AnswerArea {...area} />
         </fieldset>
         <div className="hw-status">
-          <div className="hw-verdict">
+          <div className="hw-verdict" tabIndex={-1}>
             <Verdict status={status} mode={mode} />
           </div>
           {(!readOnly || settled.kind === "wrong") && (
@@ -742,7 +783,7 @@ const ExerciseCard = memo(function ExerciseCard({
                   className="text-link"
                   type="button"
                   disabled={saving}
-                  onClick={() => void act.send(item, latest.answer)}
+                  onClick={() => save(() => act.send(item, latest.answer))}
                 >
                   Undo
                 </button>
@@ -755,7 +796,7 @@ const ExerciseCard = memo(function ExerciseCard({
                     className="text-link"
                     type="button"
                     disabled={saving}
-                    onClick={() => void act.mark(item)}
+                    onClick={() => save(() => act.mark(item))}
                   >
                     Mark correct
                   </button>
