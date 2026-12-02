@@ -468,6 +468,21 @@ test("a fill answer needs one filled blank, and keeps its empty ones", () => {
   assert.equal(parse(`${fillSeparator}${"a".repeat(500)}`).success, false);
 });
 
+test("a one-blank answer saved as the whole sentence is graded by its blank", () => {
+  const bus = classifyHomeworkItem({
+    body: "Zuzu ___ din autobuz.",
+    style: "numbered",
+  });
+  assert.equal(
+    gradeHomeworkAnswer(bus, "Zuzu coboară din autobuz.", ["coboară"]),
+    "correct",
+  );
+  assert.equal(
+    gradeHomeworkAnswer(bus, "Zuzu urcă în autobuz.", ["coboară"]),
+    "wrong",
+  );
+});
+
 test("a fill answer is graded as its blank values joined, or the filled sentence", () => {
   const two = classifyHomeworkItem({
     body: "Zuzu ___ la ___.",

@@ -29,7 +29,8 @@ import example from "./lesson-homework-keys.example.json" with { type: "json" };
 // text fields, and either one pasted into a field becomes a space. Every
 // catalog and answers response is read: none holds a book answer for an item
 // Snir has not answered. An edit made while Mark as correct is out stays in
-// its field, and Check waits for the mark. Needs
+// its field, and Check waits for the mark. A one-blank answer saved as the
+// whole sentence shows it once, the word in its blank. Needs
 // a build (`npm run verify:homework-cards` builds). Screenshots and the video
 // go to HOMEWORK_CARDS_OUTPUT, by default artifacts/after next to the
 // repository, never into it. It runs Playwright's Chromium, or the browser at
@@ -1164,6 +1165,61 @@ async function marking() {
   await context.close();
 }
 
+/**
+ * A one-blank answer saved through the API as the whole sentence, as before
+ * the blanks existed: after a reload the card shows the sentence once with
+ * the word in its blank, checked against the book answer, and the blank
+ * edits and saves from there. The teacher reads the sentence once.
+ */
+async function legacy() {
+  const sentence = "Zuzu coboară din autobuz.";
+  const { context, page, traffic, ...s } = await open("student", {
+    viewport: desk,
+  });
+  const write = await page.evaluate(
+    async ([path, body]) => {
+      const response = await fetch(path, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      return [response.status, (await response.json()).attempt?.result];
+    },
+    [answersPath, { itemId: items.oneBlank, answer: sentence }],
+  );
+  assert.equal(write[0], 200);
+  await page.reload();
+  await s.toggle.click();
+  const oneBlank = card(s.entry, "oneBlank");
+  await oneBlank.root.locator(".lesson-plan-answer").waitFor();
+  const text = await oneBlank.root.textContent();
+  assert.doesNotMatch(text, /Zuzu\s*Zuzu/u, "the sentence shows once");
+  assert.match(text, /Your answer:\s*Zuzu coboară din autobuz\./u);
+  assert.equal(await oneBlank.blank(1, 1).inputValue(), "coboară");
+  assert.equal(write[1], "correct", "checked by the word in its blank");
+  await oneBlank.status("Correct").waitFor();
+  assert.equal(await guarded(page), false, "the saved sentence is no edit");
+  await oneBlank.blank(1, 1).fill("coboară repede");
+  await oneBlank.check.click();
+  await oneBlank.root
+    .locator(".lesson-plan-answer")
+    .getByText("Zuzu coboară repede din autobuz.", { exact: true })
+    .waitFor();
+  assert.deepEqual(traffic.batches.at(-1), {
+    attempts: [{ itemId: items.oneBlank, answer: "coboară repede" }],
+  });
+  assert.equal(await oneBlank.blank(1, 1).inputValue(), "coboară repede");
+  await context.close();
+
+  const teacherView = await open("teacher", { viewport: desk });
+  await teacherView.toggle.click();
+  const read = card(teacherView.entry, "oneBlank");
+  await read.root.getByText(/Snir’s answer/u).waitFor();
+  assert.doesNotMatch(await read.root.textContent(), /Zuzu\s*Zuzu/u);
+  await teacherView.context.close();
+}
+
 let server = null;
 try {
   server = await boot();
@@ -1173,6 +1229,7 @@ try {
   await lenient();
   await separators();
   await marking();
+  await legacy();
   await assertResponsesQuiet();
   await stop(server);
   server = null;

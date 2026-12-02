@@ -253,3 +253,23 @@ test("a plain answer saved before the blanks existed shows as it was written", (
     { itemId: twoBlanks.id, answer: "cumpără, stă jos" },
   ]);
 });
+
+test("a one-blank answer saved as the whole sentence fills its blank, and edits from there", () => {
+  const sheet = run({
+    type: "loaded",
+    attempts: [saved(oneBlank.id, "Zuzu coboară din autobuz.")],
+  });
+  assert.equal(cardAnswer(sheet, oneBlank), "coboară");
+  assert.deepEqual(cardChange(sheet, oneBlank), {
+    kind: "unchanged",
+    saved: true,
+  });
+  const edited = sheetReducer(sheet, {
+    type: "edited",
+    itemId: oneBlank.id,
+    answer: "coboară repede",
+  });
+  assert.deepEqual(unsavedEntries(edited, all), [
+    { itemId: oneBlank.id, answer: "coboară repede" },
+  ]);
+});

@@ -562,6 +562,29 @@ test("a plain answer is the value of a one-blank item and no value of a two-blan
   assert.equal(decodeFillAnswer("merge la piață", 2), null);
 });
 
+test("a one-blank answer saved as the whole sentence shows the sentence once", () => {
+  const bus = fill("Zuzu ___ din autobuz.");
+  for (const [legacy, shown] of [
+    ["Zuzu coboară din autobuz.", "Zuzu coboară din autobuz."],
+    ["  zuzu   coboara din autobuz", "Zuzu coboara din autobuz."],
+    ["ZUZU coboară repede din autobuz!", "Zuzu coboară repede din autobuz."],
+  ])
+    assert.equal(displayAnswer(bus, legacy), shown, legacy);
+  assert.equal(
+    displayAnswer(fill("זוזו ___ באוטובוס."), "זוזו נוסע באוטובוס."),
+    "זוזו נוסע באוטובוס.",
+  );
+  assert.equal(
+    displayAnswer(
+      fill("___ coboară din autobuz."),
+      "Zuzu coboară din autobuz.",
+    ),
+    "Zuzu coboară din autobuz.",
+  );
+  assert.equal(displayAnswer(bus, "coboară"), "Zuzu coboară din autobuz.");
+  assert.equal(displayAnswer(fill("Zuzu ___."), "Zuzuel"), "Zuzu Zuzuel.");
+});
+
 test("the filled sentence puts each value in its blank and keeps empty ones", () => {
   const { parts } = fill("Zuzu   ___\n la ___ cu autobuzul.");
   assert.equal(
