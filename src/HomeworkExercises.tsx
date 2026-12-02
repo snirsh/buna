@@ -157,7 +157,7 @@ function planActions(
   saved: LessonPlans["saved"],
   sayPlan: (text: string) => void,
   currentDraft: (id: Item["id"]) => Draft | undefined,
-  updateKept: (id: Item["id"], draft?: Draft) => void,
+  updateKept: (id: Item["id"], draft?: Draft, expected?: Draft) => void,
 ) {
   const fail = (item: Item, message: string, submitted?: Draft) => {
     if (
@@ -190,7 +190,7 @@ function planActions(
         dispatch({ type: "write", ids: [item.id], write: idle });
         return;
       }
-      updateKept(item.id, undefined);
+      updateKept(item.id, undefined, submitted);
       dispatch({ type: "clear", id: item.id });
       dispatch({ type: "write", ids: [item.id], write: idle });
       dispatch({
@@ -267,7 +267,7 @@ function planActions(
           for (const { item, answer } of chunk) {
             const draft = currentDraft(item.id);
             if (draft && encodeDraft(item, draft) === answer) {
-              updateKept(item.id, undefined);
+              updateKept(item.id, undefined, draft);
               dispatch({ type: "clear", id: item.id });
             }
           }
@@ -362,10 +362,16 @@ export function HomeworkExercises({
         saved,
         setPlanSaid,
         (id) => draftsRef.current[id],
-        (id, draft) => {
+        (id, draft, expected) => {
           const shared = { ...kept.get(planKey) };
-          if (draft === undefined) delete shared[id];
-          else shared[id] = draft;
+          if (draft === undefined) {
+            if (
+              expected !== undefined &&
+              JSON.stringify(shared[id]) !== JSON.stringify(expected)
+            )
+              return;
+            delete shared[id];
+          } else shared[id] = draft;
           kept.set(planKey, shared);
         },
       ),
