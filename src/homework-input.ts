@@ -23,7 +23,7 @@ const maxBlanks = 20;
 const letter = /\p{L}/u;
 
 const rewriteVerb =
-  /^(?:change|rewrite|make|turn|put|transform(?:a|ati)?|correct(?! or(?!\p{L}))|schimb(?:a|ati)|rescrie(?:ti)?|trece(?:ti)?|pune(?:ti)?|corecteaza|corectati|שנה|שני|שנו|הפוך|הפכי|הפכו|כתוב מחדש|כתבי מחדש|כתבו מחדש|העבר|העבירי|העבירו|תקן|תקני|תקנו)(?![\p{L}\p{N}])/u;
+  /^(?:change|rewrite|make|turn|put in order|put|transform(?:a|ati)?|correct(?! or(?!\p{L}))|arrange|reorder|schimb(?:a|ati)|rescrie(?:ti)?|trece(?:ti)?|pune(?:ti)?|corecteaza|corectati|ordon(?:eaza|ati)|aranj(?:eaza|ati)|שנה|שני|שנו|הפוך|הפכי|הפכו|כתוב מחדש|כתבי מחדש|כתבו מחדש|העבר|העבירי|העבירו|תקן|תקני|תקנו|סדר|סדרי|סדרו|(?:add|adauga(?:ti)?|הוסף|הוסיפי|הוסיפו)(?= \p{L}))(?![\p{L}\p{N}])/u;
 /** Verbs that often ask for something else ("Make sentences: …"). They count only beside a hint word. */
 const weakVerbs = new Set([
   "make",
@@ -36,7 +36,13 @@ const weakVerbs = new Set([
 ]);
 /** A Hebrew hint may carry a one-letter prefix: ברבים, לשאלה. */
 const hintWord =
-  /^(?:plural|singular|negative|negativ|negativa|questions?|interogativ|interogativa|intrebare|intrebari|past|future|trecut|viitor|feminine?|masculine?|[בלהו]?(?:רבים|יחיד|שלילה|שאלה|שאלות|עבר|עתיד|נקבה|זכר))$/u;
+  /^(?:plural(?:ul)?|singular(?:ul)?|negative|negativ|negativa|negation|negatia|questions?|interogativ|interogativa|intrebare|intrebari|past|present|future|trecut(?:ul)?|prezent(?:ul)?|viitor(?:ul)?|feminine?|masculine?|[בלהו]?(?:רבים|יחיד|שלילה|שאלה|שאלות|עבר|הווה|עתיד|נקבה|זכר))$/u;
+/** "Exercițiul 4 – ", "תרגיל 2:", "Exercise B -": a group label's lead before its topic, folded. */
+const exercisePrefix =
+  /^(?:exercises?|exercitii(?:le)?|exercitiu(?:l)?|תרגיל|תרגול)(?:\s+(?:\p{N}+\p{L}?|\p{L})(?![\p{L}\p{N}]))?\s*[.)]?\s*[-‐‑‒–—―:]?\s*/u;
+/** A topic word that asks for an answer, not a change: writing, translating, reading, questions, vocabulary, matching, finding. */
+const answerWord =
+  /^(?:writ\p{L}*|translat\p{L}*|comprehension|reading|questions?|answers?|vocabulary|words?|match\p{L}*|find|what|scri\p{L}*|tradu\p{L}*|intelegere\p{L}*|intrebar[ei]|raspuns\p{L}*|vocabular|cuvinte|potrivi\p{L}*|gasi\p{L}*|ce|[הו]?(?:כת[וי]?ב\p{L}*|תרג\p{L}*|הבנ\p{L}*|שאלה|שאלות|תשובות|ענו|מילים|התא\p{L}*|מצא\p{L}*|מה))$/u;
 
 const colonInstruction = /^([^\r\n:„“”"«»]+):\s*([\s\S]+)$/u;
 const quotedSpan = /[„“"«]([^„“”"«»]+)[”“"»]/u;
@@ -78,6 +84,26 @@ function isRewriteInstruction(text: string): boolean {
   );
 }
 
+/**
+ * A group label that asks to change each item, read after any "Exercise 4 –":
+ * a rewrite instruction, a trailing "(hint)", a bare hint ("שלילה", "Past
+ * forms") with no word that asks for an answer, or one hint to another
+ * ("prezent → trecut").
+ */
+function isChangeLabel(label: string): boolean {
+  const topic = fold(label)
+    .replace(exercisePrefix, "")
+    .replace(/[\s:]+$/u, "");
+  const [from, to, ...more] = topic.split(arrowCue);
+  return (
+    isRewriteInstruction(topic) ||
+    withoutTrailingHint(topic) !== null ||
+    (isHint(topic) &&
+      !(topic.match(/\p{L}+/gu) ?? []).some((word) => answerWord.test(word))) ||
+    (to !== undefined && more.length === 0 && isHint(from) && isHint(to))
+  );
+}
+
 /** `text` without a trailing "(hint)", or null when it does not end in one. */
 function withoutTrailingHint(text: string): string | null {
   const match = trailingParens.exec(text);
@@ -116,11 +142,11 @@ function changeSource(body: string, groupLabel: string | null): string | null {
   }
   const hinted = withoutTrailingHint(body);
   if (hinted !== null) return hinted;
-  const labelled =
-    groupLabel !== null &&
-    (isRewriteInstruction(groupLabel) ||
-      withoutTrailingHint(groupLabel.replace(/[\s:]+$/u, "")) !== null);
-  return labelled && !/[:\r\n]/u.test(body) ? body : null;
+  return groupLabel !== null &&
+    isChangeLabel(groupLabel) &&
+    !/[:\r\n]/u.test(body)
+    ? body
+    : null;
 }
 
 /** "--- Zuzu merge…": a dash run that opens a line before a space marks the line. */
