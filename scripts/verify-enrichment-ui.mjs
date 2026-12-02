@@ -617,12 +617,21 @@ const inPlanOrder = (items) =>
   [...bakeryItems.keys()].filter((item) => items.includes(item));
 
 const accents = (page, item) => page.locator(`${cardOf(item)} .hw-accents`);
+/** How far a card's panel is below the top of the card. */
+const panelTop = (page, item) =>
+  page
+    .locator(`${cardOf(item)} > .enrichment`)
+    .evaluate(
+      (element) =>
+        element.getBoundingClientRect().top -
+        element.parentElement.getBoundingClientRect().top,
+    );
 
 /**
  * Presses the first summary of an answered card for `hold` ms, with the mouse:
  * from its typed field, where the accent keys show above the panel, or from
- * nowhere. The one press opens it, and the panel stays put until the press has
- * landed. The accent keys go a moment later, or never show.
+ * nowhere, where they do not. The one press opens it, and the keys and the
+ * panel stay as they were.
  */
 async function pressSummary(page, item, from, hold) {
   const summary = page.locator(`${cardOf(item)} summary`).first();
@@ -639,6 +648,7 @@ async function pressSummary(page, item, from, hold) {
   await summary.scrollIntoViewIfNeeded();
   await settle(page);
   const before = await summary.boundingBox();
+  const top = await panelTop(page, item);
   const open = () => summary.evaluate((element) => element.parentElement.open);
   assert.equal(await open(), false);
   await page.mouse.move(
@@ -659,9 +669,10 @@ async function pressSummary(page, item, from, hold) {
   await page.waitForTimeout(500);
   assert.equal(
     await accents(page, item).isVisible(),
-    false,
-    "the accent keys stay away while focus is in the panel",
+    from === "field",
+    "focus in the panel neither shows nor hides the accent keys",
   );
+  assert.equal(await panelTop(page, item), top, "the panel has not moved");
   await summary.click();
   assert.equal(await open(), false);
 }
@@ -764,11 +775,13 @@ async function homeworkCards(width, height) {
     await assertCardPanel(page, card.sentence, ["after_wrong", "always"]);
 
     // Tab goes from the field through the actions and the accent keys to the
-    // panel, which then sits under the actions.
+    // panel, which stays under them.
     await page
       .locator(`${cardOf(card.sentence)} [data-typed]`)
       .first()
       .focus();
+    await accents(page, card.sentence).waitFor();
+    const top = await panelTop(page, card.sentence);
     const stops = [];
     for (let step = 0; step < 10; step++) {
       await page.keyboard.press("Tab");
@@ -788,7 +801,9 @@ async function homeworkCards(width, height) {
       "Related words",
       "Usage & grammar",
     ]);
-    await accents(page, card.sentence).waitFor({ state: "hidden" });
+    await page.waitForTimeout(500);
+    assert.equal(await accents(page, card.sentence).isVisible(), true);
+    assert.equal(await panelTop(page, card.sentence), top, "no shift on Tab");
     for (const stop of ["Related words", "More examples", "Mark correct"]) {
       await page.keyboard.press("Shift+Tab");
       assert.equal((await focused(page)).text, stop);
@@ -801,8 +816,12 @@ async function homeworkCards(width, height) {
 
     // A press on a summary lands, whatever the accent keys do.
     await pressSummary(page, card.phrase, "field", 0);
-    await pressSummary(page, card.phrase, "field", 200);
+    await pressSummary(page, card.phrase, "field", 800);
     await pressSummary(page, card.phrase, "nowhere", 100);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await pressSummary(page, card.phrase, "field", 100);
+    await pressSummary(page, card.phrase, "nowhere", 100);
+    await page.emulateMedia({ reducedMotion: "no-preference" });
 
     // Mark correct: the panel stays while it is in flight and when it fails.
     let fail;
@@ -1204,7 +1223,7 @@ try {
   console.log(
     [
       "Verified word enrichment: Type feedback right (after_correct and always notes) and wrong after a retry (after_wrong and always), the Flip reveal (always only), Sentence feedback for the practised word, a Tap practice choice, and a topic's word list (every note) behind a 'More about' disclosure on enriched rows only. No panel before an answer, during a retry, before a flip, with no entries or after a 500, while the round goes on. One /api/enrichment request per round across Type and Flip cards, keys sorted and encoded; Tap practice asks for its choice cards only; a loaded topic is kept and a failed one is asked again, as is a failed round when a new round brings the same words. The panel is a named region outside every live region, with Hebrew right to left; Tab reaches each summary with the 3px ring, Enter opens and Space closes it; clicks on a summary or its contents do not flip the card. Summaries and Listen/Slower at least 44×44 at 390; no horizontal scroll at 320, 390 and 1280; no serious or critical axe violations. No external requests.",
-      "Verified homework enrichment at 390 and 1280, from the real endpoint and the preview's own database: one /api/enrichment?plan request per opened page and none on reopening; no panel before an answer or beside a draft; correct, almost, marked, self-check and saved cards show it with their notes, under the form and as wide as the card; a wrong card shows it with Show answer only, and keeps it while Mark correct is in flight or fails; an item without an entry never shows it; a reload brings the panels back closed; the teacher sees the same panels and only Show answer; a 500 shows no panel and the cards still check. Tab goes field, actions, accent keys, panel; one press on a summary opens it while the accent keys show, and the keys stay away while focus is in the panel.",
+      "Verified homework enrichment at 390 and 1280, from the real endpoint and the preview's own database: one /api/enrichment?plan request per opened page and none on reopening; no panel before an answer or beside a draft; correct, almost, marked, self-check and saved cards show it with their notes, under the form and as wide as the card; a wrong card shows it with Show answer only, and keeps it while Mark correct is in flight or fails; an item without an entry never shows it; a reload brings the panels back closed; the teacher sees the same panels and only Show answer; a 500 shows no panel and the cards still check. Tab goes field, actions, accent keys, panel; one press on a summary opens it, quick or held and with reduced motion, and focus in the panel neither shows nor hides the keys, so the panel does not move.",
       ...captured,
     ].join("\n"),
   );
