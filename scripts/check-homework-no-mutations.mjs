@@ -16,10 +16,10 @@ for (const root of roots) await walk(root);
 const deletion = ["DEL", "ETE"].join("");
 const update = ["UP", "DATE"].join("");
 const table = "lesson_homework";
-const identifier = `(?:"${table}(?:_\\w+)?"|\\[${table}(?:_\\w+)?\\]|${table}(?:_\\w+)?)(?=\\s|$|[;)('"\`$])`;
+const identifier = `(?:"${table}(?:_\\w+)?"|\\[${table}(?:_\\w+)?\\]|(?<![\\w$])${table}(?:_\\w+)?)(?=\\s|$|[;)('"\`$])`;
 const qualified = `(?:(?:\\w+|"\\w+")\\.)?${identifier}`;
 const mutation = new RegExp(
-  `\\b(?:${deletion}\\s+FROM\\s+(?:ONLY\\s+)?${qualified}|${update}\\s+(?:ONLY\\s+)?${qualified}(?:\\s+(?:AS\\s+)?(?:\\w+|"\\w+"))?\\s+SET\\b|TRUNCATE(?:\\s+TABLE)?\\s+[^;]*?${identifier}|INSERT\\s+INTO\\s+${qualified}[^;]*?\\bON\\s+CONFLICT[^;]*?\\bDO\\s+UPDATE\\b)`,
+  `\\b(?:${deletion}\\s+FROM\\s+(?:ONLY\\s+)?${qualified}|${update}\\s+(?:ONLY\\s+)?${qualified}(?:\\s+(?:AS\\s+)?(?:\\w+|"\\w+"))?\\s+SET\\b|TRUNCATE(?:\\s+TABLE)?\\s+[\\s\\S]*?${identifier}|INSERT\\s+INTO\\s+${qualified}[\\s\\S]*?\\bON\\s+CONFLICT[\\s\\S]*?\\bDO\\s+UPDATE\\b)`,
   "iu",
 );
 
@@ -60,6 +60,88 @@ function identAt(text, index) {
   let end = index + 1;
   while (end < text.length && /[\p{L}\p{N}_$]/u.test(text[end])) end += 1;
   return text.slice(index, end);
+}
+
+function statements(source) {
+  const parts = [];
+  let start = 0;
+  let i = 0;
+  let mode = "code";
+  let dollar = null;
+  while (i < source.length) {
+    const c = source[i];
+    const two = source.slice(i, i + 2);
+    if (mode === "s") {
+      if (c === "\\") {
+        i += 2;
+        continue;
+      }
+      if (two === "''") {
+        i += 2;
+        continue;
+      }
+      if (c === "'") mode = "code";
+      i += 1;
+      continue;
+    }
+    if (mode === "d") {
+      if (c === "\\") {
+        i += 2;
+        continue;
+      }
+      if (two === '""') {
+        i += 2;
+        continue;
+      }
+      if (c === '"') mode = "code";
+      i += 1;
+      continue;
+    }
+    if (mode === "t") {
+      if (c === "`") mode = "code";
+      i += 1;
+      continue;
+    }
+    if (mode === "dollar") {
+      if (dollar && source.startsWith(dollar, i)) {
+        i += dollar.length;
+        mode = "code";
+        dollar = null;
+        continue;
+      }
+      i += 1;
+      continue;
+    }
+    if (c === "'") {
+      mode = "s";
+      i += 1;
+      continue;
+    }
+    if (c === '"') {
+      mode = "d";
+      i += 1;
+      continue;
+    }
+    if (c === "`") {
+      mode = "t";
+      i += 1;
+      continue;
+    }
+    const tag = dollarAt(source, i);
+    if (tag) {
+      mode = "dollar";
+      dollar = tag;
+      i += tag.length;
+      continue;
+    }
+    if (c === ";") {
+      parts.push(source.slice(start, i));
+      start = i + 1;
+    }
+    i += 1;
+  }
+  parts.push(source.slice(start));
+  return parts;
 }
 
 /** Strip SQL comments, keeping string and dollar-quote contents, with nested block comments. */
@@ -544,7 +626,8 @@ function uncommented(source) {
 const violations = [];
 for (const file of files) {
   const source = uncommented(await readFile(file, "utf8"));
-  if (mutation.test(source)) violations.push(file);
+  if (statements(source).some((statement) => mutation.test(statement)))
+    violations.push(file);
 }
 assert.deepEqual(violations, [], "no homework table mutation SQL is allowed");
 process.stdout.write(

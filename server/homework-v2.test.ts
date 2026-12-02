@@ -367,6 +367,26 @@ test("the mutation checker rejects each forbidden SQL form in its own scan", asy
       "truncate-list.ts",
       sql("TRUNCATE", "TABLE", "scratch,", "lesson_homework", "CASCADE"),
     ],
+    [
+      "conflict-semicolon-value.ts",
+      sql(
+        "INSERT",
+        "INTO",
+        "lesson_homework",
+        "(id)",
+        "VALUES",
+        "('a;b')",
+        "ON",
+        "CONFLICT",
+        "(id)",
+        "DO",
+        "UPDATE",
+        "SET",
+        "id",
+        "=",
+        "EXCLUDED.id",
+      ),
+    ],
   ];
   for (const [name, source] of cases) await assertRejectsFixture(name, source);
 });
@@ -454,6 +474,7 @@ test("the mutation checker allows non-SQL lookalikes in their own scan", async (
       "truncate-other-tables.ts",
       sql("TRUNCATE", "TABLE", "scratch,", "workspace", "CASCADE"),
     ],
+    ["truncate-suffix.ts", sql("TRUNCATE", "audit_lesson_homework")],
     [
       "out-of-range-escape.ts",
       [
