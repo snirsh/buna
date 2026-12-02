@@ -23,6 +23,7 @@ import {
   type EnrichmentBody,
   type EnrichmentKind,
 } from "../src/enrichment.ts";
+import { enrichmentRequest } from "../src/enrichment-request.ts";
 
 // Invented, obviously synthetic content. The words are real, the text is not
 // lesson material.
@@ -193,6 +194,14 @@ test("GET /api/enrichment gives both roles the newest valid word and phrase entr
       await entries(
         keys(phrase, "w:pâine", "w:pâine", "w:necunoscut", "w:tată"),
       ),
+      { [phrase]: body("phrase one"), "w:pâine": body("pâine one") },
+    );
+    // The path the drills build reads the same entries.
+    const [drillPath] =
+      enrichmentRequest({ keys: ["w:pâine", phrase, "w:pâine"] })?.paths ?? [];
+    assert.ok(drillPath?.startsWith("/api/enrichment?"));
+    assert.deepEqual(
+      await entries(drillPath.slice("/api/enrichment".length)),
       { [phrase]: body("phrase one"), "w:pâine": body("pâine one") },
     );
     assert.deepEqual(
