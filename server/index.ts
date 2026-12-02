@@ -46,10 +46,14 @@ import { checkSentenceAnswer, sentencesFor } from "../src/sentences.ts";
 import { sentenceLoader } from "./sentences.ts";
 import { topicResponseSchema } from "../src/topics.ts";
 import {
+  homeworkAttemptBatchInputSchema,
+  homeworkAttemptBatchWriteSchema,
   homeworkAttemptInputSchema,
   homeworkAttemptsSchema,
   homeworkAttemptWriteSchema,
   homeworkCatalogSchema,
+  homeworkMarkInputSchema,
+  planKeySchema,
 } from "../src/lesson-homework.ts";
 export type Config = CalendarConfig & {
   allowedOrigins: string[];
@@ -650,16 +654,48 @@ export async function createApplication(config: Config) {
           );
         }
         if (
+          url.pathname === "/api/lesson-homework/attempts/batch" &&
+          method === "POST"
+        ) {
+          const input = homeworkAttemptBatchInputSchema.parse(
+            await body(request),
+          );
+          return json(
+            response,
+            200,
+            homeworkAttemptBatchWriteSchema.parse(
+              await store.recordHomeworkAttempts(actor, input.attempts),
+            ),
+          );
+        }
+        if (
+          url.pathname === "/api/lesson-homework/attempts/mark-correct" &&
+          method === "POST"
+        ) {
+          const input = homeworkMarkInputSchema.parse(await body(request));
+          return json(
+            response,
+            200,
+            homeworkAttemptWriteSchema.parse(
+              await store.markHomeworkCorrect(actor, input.itemId),
+            ),
+          );
+        }
+        if (
           url.pathname === "/api/lesson-homework/attempts" &&
           method === "GET"
         ) {
           const email =
             actor.role === "student" ? actor.email : config.ownerEmail;
+          const plan = url.searchParams.get("plan");
+          const planKey = plan === null ? null : planKeySchema.parse(plan);
           return json(
             response,
             200,
             homeworkAttemptsSchema.parse({
-              attempts: email ? await store.latestHomeworkAttempts(email) : [],
+              attempts: email
+                ? await store.latestHomeworkAttempts(email, planKey)
+                : [],
             }),
             { "Cache-Control": "no-store" },
           );

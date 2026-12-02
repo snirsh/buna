@@ -1,7 +1,11 @@
 import { z } from "zod";
 import { hebrewText } from "./hebrew.ts";
 import { homeworkItemIdSchema, planKeySchema } from "./homework-ids.ts";
-import { homeworkPlanV2Schema } from "./homework-v2.ts";
+import {
+  fillSeparator,
+  homeworkPlanV2Schema,
+  markedCorrect,
+} from "./homework-v2.ts";
 
 export { homeworkItemIdPattern, planKeySchema } from "./homework-ids.ts";
 
@@ -236,7 +240,19 @@ export function homeworkItemLang(body: string): "he" | "ro" {
   return letter && hebrewText.test(letter) ? "he" : "ro";
 }
 
-export const homeworkResults = ["correct", "incorrect", "unchecked"] as const;
+/**
+ * What a saved answer shows, graded again on every read against the item's
+ * current book answers (see `gradeAnswer`): `marked` when Snir counted an
+ * answer the check did not take, `unchecked` when the item has none. The
+ * database stores only correct, incorrect or unchecked.
+ */
+export const homeworkResults = [
+  "correct",
+  "marked",
+  "almost",
+  "wrong",
+  "unchecked",
+] as const;
 export type HomeworkResult = (typeof homeworkResults)[number];
 
 const trailingPunctuation = /[\s.,!?;:…'"”“„«»’‘׳״׃]+$/u;
@@ -265,22 +281,24 @@ export function normalizeAnswer(value: string): string {
     .replace(trailingPunctuation, "");
 }
 
-/** True when the answer, normalized, equals any normalized accepted answer. */
-export function checkAnswer(
-  answer: string,
-  accepted: readonly string[],
-): boolean {
-  const given = normalizeAnswer(answer);
-  return accepted.some((option) => normalizeAnswer(option) === given);
-}
-
-/** An answer as typed, trimmed. Punctuation alone is not an answer. */
+/**
+ * An answer as typed, trimmed. Punctuation alone is not an answer, and
+ * neither is a fill answer whose blanks are all empty. Only the server writes
+ * the marked-correct marker.
+ */
 export const homeworkAnswerSchema = z
   .string()
   .trim()
   .min(1)
   .max(500)
-  .refine((answer) => normalizeAnswer(answer) !== "", "Type an answer.");
+  .refine(
+    (answer) => normalizeAnswer(answer.replaceAll(fillSeparator, " ")) !== "",
+    "Type an answer.",
+  )
+  .refine(
+    (answer) => !answer.includes(markedCorrect),
+    "An answer cannot hold a record separator.",
+  );
 
 /** The body of POST /api/lesson-homework/attempts. */
 export const homeworkAttemptInputSchema = z
@@ -288,21 +306,50 @@ export const homeworkAttemptInputSchema = z
   .strict();
 export type HomeworkAttemptInput = z.infer<typeof homeworkAttemptInputSchema>;
 
+/** The body of POST /api/lesson-homework/attempts/batch: each item at most once. */
+export const homeworkAttemptBatchInputSchema = z
+  .object({ attempts: z.array(homeworkAttemptInputSchema).min(1).max(200) })
+  .strict()
+  .superRefine((batch, context) => {
+    const seen = new Set<string>();
+    for (const [index, { itemId }] of batch.attempts.entries()) {
+      if (seen.has(itemId))
+        context.addIssue({
+          code: "custom",
+          message: "This item id appears twice.",
+          path: ["attempts", index, "itemId"],
+        });
+      seen.add(itemId);
+    }
+  });
+
+/** The body of POST /api/lesson-homework/attempts/mark-correct. */
+export const homeworkMarkInputSchema = z
+  .object({ itemId: homeworkItemIdSchema })
+  .strict();
+
 const attemptFields = {
   itemId: homeworkItemIdSchema,
   answer: z.string(),
   ts: z.number(),
   seq: z.number().int(),
 };
+const acceptedSchema = z.array(z.string()).min(1);
 /**
  * One saved answer. A checked answer carries the book answers it was checked
- * against; an unchecked one never does.
+ * against; an unchecked one never does, and a marked one does when its item
+ * has them.
  */
 export const homeworkAttemptSchema = z.discriminatedUnion("result", [
   z.object({
     ...attemptFields,
-    result: z.enum(homeworkResults).exclude(["unchecked"]),
-    accepted: z.array(z.string()).min(1),
+    result: z.enum(homeworkResults).extract(["correct", "almost", "wrong"]),
+    accepted: acceptedSchema,
+  }),
+  z.object({
+    ...attemptFields,
+    result: z.literal("marked"),
+    accepted: acceptedSchema.optional(),
   }),
   z.object({ ...attemptFields, result: z.literal("unchecked") }),
 ]);
@@ -329,6 +376,18 @@ export const homeworkAttemptWriteSchema = z.discriminatedUnion("status", [
   z.object({ status: z.literal("teacher-skipped") }),
 ]);
 export type HomeworkAttemptWrite = z.infer<typeof homeworkAttemptWriteSchema>;
+
+/** What a batch POST does: every answer saved, in input order, or nothing for the teacher. */
+export const homeworkAttemptBatchWriteSchema = z.discriminatedUnion("status", [
+  z.object({
+    status: z.literal("recorded"),
+    attempts: z.array(homeworkAttemptSchema),
+  }),
+  z.object({ status: z.literal("teacher-skipped") }),
+]);
+export type HomeworkAttemptBatchWrite = z.infer<
+  typeof homeworkAttemptBatchWriteSchema
+>;
 
 /** GET /api/lesson-homework/attempts: the latest answer per item. */
 export const homeworkAttemptsSchema = z.object({

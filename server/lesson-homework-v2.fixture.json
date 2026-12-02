@@ -6,11 +6,7 @@
         "revision": 1,
         "title": "Plan 09: Zuzu at the bakery",
         "matchers": {
-          "titleContains": [
-            "lesson 9",
-            "plan 09",
-            "שיעור 9"
-          ],
+          "titleContains": ["lesson 9", "plan 09", "שיעור 9"],
           "titleRegex": null
         },
         "source": "lesson-plan"
@@ -203,101 +199,67 @@
     "keys": [
       {
         "itemId": "hw:09:c5923716c6",
-        "answers": [
-          "cumpără"
-        ]
+        "answers": ["cumpără"]
       },
       {
         "itemId": "hw:09:1bad051cda",
-        "answers": [
-          "mănâncă, bea"
-        ]
+        "answers": ["mănâncă, bea"]
       },
       {
         "itemId": "hw:09:194538fedb",
-        "answers": [
-          "Pâinea este caldă.",
-          "Pâinea e caldă."
-        ]
+        "answers": ["Pâinea este caldă.", "Pâinea e caldă."]
       },
       {
         "itemId": "hw:09:8cf081352b",
-        "answers": [
-          "pâine albă"
-        ]
+        "answers": ["pâine albă"]
       },
       {
         "itemId": "hw:09:64fa49b63e",
-        "answers": [
-          "מאפייה"
-        ]
+        "answers": ["מאפייה"]
       },
       {
         "itemId": "hw:09:d6263e3c69",
-        "answers": [
-          "un corn"
-        ]
+        "answers": ["un corn"]
       },
       {
         "itemId": "hw:09:3ab55439c4",
-        "answers": [
-          "pâini calde",
-          "două pâini calde"
-        ]
+        "answers": ["pâini calde", "două pâini calde"]
       },
       {
         "itemId": "hw:09:e04a737c71",
-        "answers": [
-          "Zuzu nu are un corn."
-        ]
+        "answers": ["Zuzu nu are un corn."]
       },
       {
         "itemId": "hw:09:f7c7bdfce0",
-        "answers": [
-          "brutarul"
-        ]
+        "answers": ["brutarul"]
       },
       {
         "itemId": "hw:09:bf44e4befc",
-        "answers": [
-          "Zuzu mănâncă o pâine."
-        ]
+        "answers": ["Zuzu mănâncă o pâine."]
       },
       {
         "itemId": "hw:09:b765acc6ff",
-        "answers": [
-          "Pâinea este caldă."
-        ]
+        "answers": ["Pâinea este caldă."]
       },
       {
         "itemId": "hw:09:cbf162d934",
-        "answers": [
-          "Bună ziua! Ce doriți? Un corn, vă rog."
-        ]
+        "answers": ["Bună ziua! Ce doriți? Un corn, vă rog."]
       },
       {
         "itemId": "hw:09:470789178e",
-        "answers": [
-          "Dan"
-        ]
+        "answers": ["Dan"]
       },
       {
         "itemId": "hw:09:dfb5c3f62b",
-        "answers": [
-          "în fiecare dimineață / dimineața"
-        ]
+        "answers": ["în fiecare dimineață / dimineața"]
       },
       {
         "itemId": "hw:09:e91fa3f062",
-        "answers": [
-          "a"
-        ]
+        "answers": ["a"]
       },
       {
         "itemId": "hw:09:4cb09b46c5",
-        "answers": [
-          "b"
-        ]
+        "answers": ["b"]
       }
     ]
   },
@@ -308,11 +270,7 @@
         "revision": 2,
         "title": "Plan 09: Zuzu at the bakery",
         "matchers": {
-          "titleContains": [
-            "lesson 9",
-            "plan 09",
-            "שיעור 9"
-          ],
+          "titleContains": ["lesson 9", "plan 09", "שיעור 9"],
           "titleRegex": null
         },
         "source": "lesson-plan",
@@ -325,27 +283,12 @@
               "title": "Cuvinte noi",
               "kind": "reference",
               "reference": {
-                "header": [
-                  "română",
-                  "עברית"
-                ],
+                "header": ["română", "עברית"],
                 "rows": [
-                  [
-                    "pâine",
-                    "לחם"
-                  ],
-                  [
-                    "lapte",
-                    "חלב"
-                  ],
-                  [
-                    "corn",
-                    "קרואסון"
-                  ],
-                  [
-                    "brutar",
-                    "אופה"
-                  ]
+                  ["pâine", "לחם"],
+                  ["lapte", "חלב"],
+                  ["corn", "קרואסון"],
+                  ["brutar", "אופה"]
                 ]
               },
               "items": []
@@ -354,9 +297,7 @@
               "id": "completeaza",
               "title": "Completează",
               "instruction": "Scrie cuvântul care lipsește.",
-              "examples": [
-                "Zuzu are o pălărie albastră."
-              ],
+              "examples": ["Zuzu are o pălărie albastră."],
               "kind": "fill_blank",
               "items": [
                 {
@@ -377,11 +318,7 @@
                       "text": " pâine la brutărie."
                     }
                   ],
-                  "choices": [
-                    "cumpără",
-                    "vinde",
-                    "doarme"
-                  ]
+                  "choices": ["cumpără", "vinde", "doarme"]
                 },
                 {
                   "id": "hw:09:1bad051cda",
@@ -537,11 +474,7 @@
                   "promptLang": "ro",
                   "answerLang": "ro",
                   "hasKey": true,
-                  "tokens": [
-                    "caldă",
-                    "este",
-                    "pâinea"
-                  ]
+                  "tokens": ["caldă", "este", "pâinea"]
                 }
               ]
             },
@@ -557,10 +490,7 @@
                   "promptLang": "ro",
                   "answerLang": "ro",
                   "hasKey": true,
-                  "lines": [
-                    "— Un corn, vă rog.",
-                    "— Bună ziua! Ce doriți?"
-                  ]
+                  "lines": ["— Un corn, vă rog.", "— Bună ziua! Ce doriți?"]
                 }
               ]
             },
@@ -604,11 +534,7 @@
               "kind": "match",
               "passage": {
                 "id": "variante",
-                "lines": [
-                  "a) pâine",
-                  "b) lapte",
-                  "c) corn"
-                ]
+                "lines": ["a) pâine", "b) lapte", "c) corn"]
               },
               "items": [
                 {
@@ -618,11 +544,7 @@
                   "promptLang": "he",
                   "answerLang": "ro",
                   "hasKey": true,
-                  "options": [
-                    "a",
-                    "b",
-                    "c"
-                  ]
+                  "options": ["a", "b", "c"]
                 },
                 {
                   "id": "hw:09:4cb09b46c5",
@@ -631,11 +553,7 @@
                   "promptLang": "he",
                   "answerLang": "ro",
                   "hasKey": true,
-                  "options": [
-                    "a",
-                    "b",
-                    "c"
-                  ]
+                  "options": ["a", "b", "c"]
                 }
               ]
             },

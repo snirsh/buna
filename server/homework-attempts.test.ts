@@ -184,7 +184,7 @@ test("answers are checked, saved append-only, and keys stay hidden until an atte
       await (await answer(owner, keyed, "Zuzu are o pălărie verde.")).json(),
     );
     assert.ok(wrong.status === "recorded");
-    assert.equal(wrong.attempt.result, "incorrect");
+    assert.equal(wrong.attempt.result, "wrong");
     assert.deepEqual(wrong.attempt.accepted, [
       "Zuzu are o pălărie albastră.",
       "Pălăria lui Zuzu este albastră.",

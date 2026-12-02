@@ -39,15 +39,15 @@ import {
   type TopicAssignment,
   type TopicImportPlan,
 } from "../src/topics.ts";
+import { gradeAnswer } from "../src/answer-grade.ts";
 import {
-  checkAnswer,
   comparePlanKeys,
   homeworkAttemptSchema,
   homeworkItemSchema,
   homeworkPlanSchema,
-  homeworkResults,
   isSyllabusPlan,
   type HomeworkAttempt,
+  type HomeworkAttemptBatchWrite,
   type HomeworkAttemptInput,
   type HomeworkAttemptWrite,
   type HomeworkCatalog,
@@ -55,8 +55,15 @@ import {
   type HomeworkItem,
   type HomeworkKey,
   type HomeworkPlan,
+  type HomeworkResult,
 } from "../src/lesson-homework.ts";
-import { parseHomeworkV2, type HomeworkPlanV2 } from "../src/homework-v2.ts";
+import {
+  fillSeparator,
+  markedCorrect,
+  parseHomeworkV2,
+  type GradeShape,
+  type HomeworkPlanV2,
+} from "../src/homework-v2.ts";
 import {
   compareHomeworkContent,
   compareHomeworkKeys,
@@ -619,7 +626,9 @@ export class Store {
     planKeys: readonly string[],
   ): Promise<Map<string, HomeworkPlanV2>> {
     const rows = z
-      .array(z.object({ plan_key: z.string(), exercises: z.string().nullable() }))
+      .array(
+        z.object({ plan_key: z.string(), exercises: z.string().nullable() }),
+      )
       .parse(
         (
           await this.db.query(
@@ -907,97 +916,215 @@ export class Store {
     });
   }
   /**
-   * Saves Snir's answer to a lesson homework item, checked against the item's
-   * book answers when it has them. The teacher's call reads and writes nothing.
+   * What the answer check reads of each item: its exercise in its plan's
+   * latest exercises, or a short answer when that revision has none for it.
    */
+  private async gradeShapes(planKeys: readonly string[]) {
+    const shapes = new Map<string, GradeShape>();
+    for (const [planKey, plan] of await this.latestExercises(planKeys))
+      for (const group of plan.groups)
+        for (const item of group.items)
+          shapes.set(`${planKey} ${item.id}`, item);
+    return (row: { plan_key: string; item_id: string }): GradeShape =>
+      shapes.get(`${row.plan_key} ${row.item_id}`) ?? { type: "short_answer" };
+  }
+  /** Saves Snir's answer to one lesson homework item, as `recordHomeworkAttempts` does. */
   async recordHomeworkAttempt(
     actor: Actor,
     input: HomeworkAttemptInput,
     now = Date.now(),
   ): Promise<HomeworkAttemptWrite> {
-    if (actor.role !== "student") return { status: "teacher-skipped" };
-    const row = z
-      .object({ answers: z.string().nullable() })
-      .optional()
-      .parse(
-        await this.db
-          .prepare(
-            "SELECT k.answers FROM lesson_homework h LEFT JOIN lesson_homework_keys k ON k.item_id=h.id WHERE h.id=?",
-          )
-          .get(input.itemId),
-      );
-    if (!row) throw new ApiError(404, "Unknown homework item.");
-    const accepted =
-      row.answers === null ? null : storedAnswersSchema.parse(row.answers);
-    const check = accepted
-      ? {
-          result: checkAnswer(input.answer, accepted)
-            ? ("correct" as const)
-            : ("incorrect" as const),
-          accepted,
-        }
-      : { result: "unchecked" as const };
-    const { seq } = z.object({ seq: z.coerce.number() }).parse(
-      await this.db
-        .prepare(
-          "INSERT INTO lesson_homework_attempts(id,user_email,item_id,answer,result,ts) VALUES(?,?,?,?,?,?) RETURNING seq",
-        )
-        .get(
-          randomUUID(),
-          actor.email,
-          input.itemId,
-          input.answer,
-          check.result,
-          now,
-        ),
-    );
-    const attempt: HomeworkAttempt = {
-      itemId: input.itemId,
-      answer: input.answer,
-      ts: now,
-      seq,
-      ...check,
-    };
-    return { status: "recorded", attempt };
+    const write = await this.recordHomeworkAttempts(actor, [input], now);
+    return write.status === "recorded"
+      ? { status: "recorded", attempt: write.attempts[0] }
+      : write;
   }
   /**
-   * The email's latest answer per item, by item id. A checked answer carries
-   * its item's book answers; nothing else does.
+   * Saves Snir's answers to lesson homework items in one transaction, at one
+   * `now`, each graded against its item's book answers when it has them, and
+   * returns them in input order. An unknown item saves nothing, and neither
+   * does a fill separator in an answer to an item without blanks. The
+   * teacher's call reads and writes nothing.
    */
-  async latestHomeworkAttempts(email: string): Promise<HomeworkAttempt[]> {
-    const rows = z
-      .array(
-        z.object({
-          item_id: z.string(),
-          answer: z.string(),
-          result: z.enum(homeworkResults),
-          ts: z.coerce.number(),
-          seq: z.coerce.number(),
-          answers: z.string().nullable(),
-        }),
-      )
-      .parse(
-        await this.db
-          .prepare(
-            `SELECT DISTINCT ON (a.item_id) a.item_id,a.answer,a.result,a.ts,a.seq,k.answers
-            FROM lesson_homework_attempts a LEFT JOIN lesson_homework_keys k ON k.item_id=a.item_id
-            WHERE a.user_email=?
-            ORDER BY a.item_id,a.ts DESC,a.seq DESC`,
+  async recordHomeworkAttempts(
+    actor: Actor,
+    inputs: readonly HomeworkAttemptInput[],
+    now = Date.now(),
+  ): Promise<HomeworkAttemptBatchWrite> {
+    if (actor.role !== "student") return { status: "teacher-skipped" };
+    return this.db.transaction(async () => {
+      const items = new Map(
+        z
+          .array(attemptedItemRowSchema)
+          .parse(
+            (
+              await this.db.query(
+                "SELECT h.id AS item_id,h.plan_key,k.answers FROM lesson_homework h LEFT JOIN lesson_homework_keys k ON k.item_id=h.id WHERE h.id=ANY($1)",
+                [inputs.map((input) => input.itemId)],
+              )
+            ).rows,
           )
-          .all(email),
+          .map((row) => [row.item_id, row]),
       );
-    return rows.map((row) =>
-      homeworkAttemptSchema.parse({
-        itemId: row.item_id,
-        answer: row.answer,
-        ts: row.ts,
-        seq: row.seq,
-        result: row.result,
-        ...(row.result === "unchecked"
-          ? {}
-          : { accepted: storedAnswersSchema.parse(row.answers) }),
-      }),
-    );
+      const shapeOf = await this.gradeShapes([
+        ...new Set([...items.values()].map((item) => item.plan_key)),
+      ]);
+      const checked = inputs.map((input) => {
+        const item = items.get(input.itemId);
+        if (!item) throw new ApiError(404, "Unknown homework item.");
+        if (
+          input.answer.includes(fillSeparator) &&
+          shapeOf(item).type !== "fill_blank"
+        )
+          throw new ApiError(
+            400,
+            "Only an answer with blanks can hold a unit separator.",
+          );
+        return {
+          id: randomUUID(),
+          attempt: shownAttempt(shapeOf(item), item.answers, {
+            item_id: input.itemId,
+            answer: input.answer,
+            ts: now,
+            seq: 0,
+          }),
+        };
+      });
+      const saved = await this.db.query(
+        `INSERT INTO lesson_homework_attempts(id,user_email,item_id,answer,result,ts)
+        SELECT id,user_email,item_id,answer,result,ts
+        FROM json_to_recordset($1::json) AS x(position INTEGER,id TEXT,user_email TEXT,item_id TEXT,answer TEXT,result TEXT,ts BIGINT)
+        ORDER BY position
+        RETURNING id,seq`,
+        [
+          JSON.stringify(
+            checked.map(({ id, attempt }, position) => ({
+              position,
+              id,
+              user_email: actor.email,
+              item_id: attempt.itemId,
+              answer: attempt.answer,
+              result: storedResults[attempt.result],
+              ts: now,
+            })),
+          ),
+        ],
+      );
+      const seqs = new Map(
+        z
+          .array(z.object({ id: z.string(), seq: z.coerce.number() }))
+          .parse(saved.rows)
+          .map((row) => [row.id, row.seq]),
+      );
+      return {
+        status: "recorded" as const,
+        attempts: checked.map(({ id, attempt }): HomeworkAttempt => {
+          const seq = seqs.get(id);
+          if (seq === undefined)
+            throw new Error(
+              "A homework answer was not saved. Nothing was saved.",
+            );
+          return { ...attempt, seq };
+        }),
+      };
+    });
+  }
+  /**
+   * The email's latest answer per item, by item id, in `planKey` alone when
+   * given, graded against each item's current book answers and exercise. A
+   * checked answer carries those book answers; nothing else does.
+   */
+  async latestHomeworkAttempts(
+    email: string,
+    planKey: string | null = null,
+  ): Promise<HomeworkAttempt[]> {
+    const rows = z
+      .array(attemptedItemRowSchema.extend(storedAttemptRowSchema.shape))
+      .parse(
+        (
+          await this.db.query(
+            `SELECT DISTINCT ON (a.item_id) a.item_id,a.answer,a.ts,a.seq,h.plan_key,k.answers
+            FROM lesson_homework_attempts a JOIN lesson_homework h ON h.id=a.item_id LEFT JOIN lesson_homework_keys k ON k.item_id=a.item_id
+            WHERE a.user_email=$1 AND ($2::text IS NULL OR h.plan_key=$2)
+            ORDER BY a.item_id,a.ts DESC,a.seq DESC`,
+            [email, planKey],
+          )
+        ).rows,
+      );
+    const shapeOf = await this.gradeShapes([
+      ...new Set(rows.map((row) => row.plan_key)),
+    ]);
+    return rows.map((row) => shownAttempt(shapeOf(row), row.answers, row));
+  }
+  /**
+   * Counts Snir's latest answer to an item as correct, keyed or not: appends
+   * it again behind the marker, as a correct row. Refuses with 409 when there
+   * is no answer yet or it already shows correct or marked. The teacher's call
+   * reads and writes nothing.
+   */
+  async markHomeworkCorrect(
+    actor: Actor,
+    itemId: string,
+    now = Date.now(),
+  ): Promise<HomeworkAttemptWrite> {
+    if (actor.role !== "student") return { status: "teacher-skipped" };
+    return this.db.transaction(async () => {
+      const [item] = z
+        .array(attemptedItemRowSchema)
+        .parse(
+          (
+            await this.db.query(
+              "SELECT h.id AS item_id,h.plan_key,k.answers FROM lesson_homework h LEFT JOIN lesson_homework_keys k ON k.item_id=h.id WHERE h.id=$1",
+              [itemId],
+            )
+          ).rows,
+        );
+      if (!item) throw new ApiError(404, "Unknown homework item.");
+      const [latest] = z
+        .array(storedAttemptRowSchema)
+        .parse(
+          (
+            await this.db.query(
+              "SELECT item_id,answer,ts,seq FROM lesson_homework_attempts WHERE user_email=$1 AND item_id=$2 ORDER BY ts DESC,seq DESC LIMIT 1",
+              [actor.email, itemId],
+            )
+          ).rows,
+        );
+      if (!latest) throw new ApiError(409, "Save an answer first.");
+      const shape = (await this.gradeShapes([item.plan_key]))(item);
+      const shown = shownAttempt(shape, item.answers, latest);
+      if (shown.result === "correct" || shown.result === "marked")
+        throw new ApiError(409, "This answer already counts as correct.");
+      const answer = markedCorrect + shown.answer;
+      const ts = Math.max(now, latest.ts);
+      const [{ seq }] = z
+        .array(z.object({ seq: z.coerce.number() }))
+        .length(1)
+        .parse(
+          (
+            await this.db.query(
+              "INSERT INTO lesson_homework_attempts(id,user_email,item_id,answer,result,ts) VALUES($1,$2,$3,$4,$5,$6) RETURNING seq",
+              [
+                randomUUID(),
+                actor.email,
+                itemId,
+                answer,
+                storedResults.marked,
+                ts,
+              ],
+            )
+          ).rows,
+        );
+      return {
+        status: "recorded",
+        attempt: shownAttempt(shape, item.answers, {
+          item_id: itemId,
+          answer,
+          ts,
+          seq,
+        }),
+      };
+    });
   }
   /** Appends a student's attempt. A retry with the same id writes nothing. */
   async recordStudyAttempt(
@@ -1476,6 +1603,47 @@ const storedAnswersSchema = z
   .string()
   .transform((text) => JSON.parse(text))
   .pipe(z.array(z.string()).min(1));
+/** A homework item as an answer to it is graded: its plan, for its exercise, and its book answers, if any. */
+const attemptedItemRowSchema = z.object({
+  item_id: z.string(),
+  plan_key: z.string(),
+  answers: z.string().nullable(),
+});
+const storedAttemptRowSchema = z.object({
+  item_id: z.string(),
+  answer: z.string(),
+  ts: z.coerce.number(),
+  seq: z.coerce.number(),
+});
+/** The result column keeps only correct, incorrect and unchecked. */
+const storedResults = {
+  correct: "correct",
+  marked: "correct",
+  almost: "incorrect",
+  wrong: "incorrect",
+  unchecked: "unchecked",
+} as const satisfies Record<HomeworkResult, string>;
+/**
+ * A stored answer as everyone above the store sees it: without its marker,
+ * and graded again against the item's current book answers in its shape.
+ */
+function shownAttempt(
+  shape: GradeShape,
+  answers: string | null,
+  { item_id, answer: stored, ts, seq }: z.infer<typeof storedAttemptRowSchema>,
+): HomeworkAttempt {
+  const marked = stored.startsWith(markedCorrect);
+  const answer = marked ? stored.slice(markedCorrect.length) : stored;
+  const accepted = answers === null ? null : storedAnswersSchema.parse(answers);
+  return homeworkAttemptSchema.parse({
+    itemId: item_id,
+    answer,
+    ts,
+    seq,
+    result: gradeAnswer(shape, answer, accepted, { marked }),
+    ...(accepted ? { accepted } : {}),
+  });
+}
 const lessonPlanDateRowSchema = z.object({
   lesson_date: z.string(),
   plan_key: z.string(),
