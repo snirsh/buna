@@ -1118,8 +1118,8 @@ function Field({
   };
   const control = multiline ? (
     <textarea
-      {...answerFieldProps}
       {...shared}
+      {...answerFieldProps}
       className={`hw-input hw-textarea${long ? " hw-textarea-long" : ""}`}
       rows={long ? 3 : 1}
       onPointerDown={(event) => onField(event.currentTarget)}
@@ -1132,8 +1132,8 @@ function Field({
     />
   ) : (
     <input
-      {...answerFieldProps}
       {...shared}
+      {...answerFieldProps}
       className={blank === undefined ? "hw-input" : "hw-input hw-blank"}
       style={
         blank === undefined

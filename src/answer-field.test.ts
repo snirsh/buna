@@ -118,12 +118,18 @@ test("Every answer field takes the shared answer props and overrides none", () =
       "written-answer.tsx:AnswerForm input",
     ],
   );
-  for (const field of answers)
+  for (const field of answers) {
+    assert.equal(
+      field.spreads.at(-1),
+      "answerFieldProps",
+      `${field.id} spreads nothing after the shared props`,
+    );
     assert.deepEqual(
       guarded.filter((name) => field.attributes.has(name)),
       [],
       `${field.id} sets none of the four itself`,
     );
+  }
 });
 
 test("No other text field takes the shared answer props", () => {

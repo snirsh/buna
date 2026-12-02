@@ -49,6 +49,10 @@ const port = await new Promise((resolve, reject) => {
   });
 });
 const origin = `http://localhost:${port}`;
+const browser = await chromium.launch({
+  headless: true,
+  executablePath: process.env.CHROME_EXECUTABLE || undefined,
+});
 const server = spawn(
   process.execPath,
   [fileURLToPath(new URL("preview-teacher.mjs", import.meta.url))],
@@ -61,10 +65,6 @@ const server = spawn(
     stdio: ["ignore", "pipe", "inherit"],
   },
 );
-const browser = await chromium.launch({
-  headless: true,
-  executablePath: process.env.CHROME_EXECUTABLE || undefined,
-});
 const axe = axeGate();
 const seen = [];
 const problems = [];
