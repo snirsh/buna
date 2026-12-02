@@ -27,6 +27,7 @@ const tables = [
   "lesson_plan_dates",
   "lesson_homework_keys",
   "lesson_homework_attempts",
+  "word_enrichment",
 ];
 
 /** Added after existing databases were already in use. A read-only backup of a
@@ -44,10 +45,14 @@ const optionalTables = new Set([
   "lesson_plan_dates",
   "lesson_homework_keys",
   "lesson_homework_attempts",
+  "word_enrichment",
 ]);
 
-/** The keeper role has no grant on these, so a keeper backup leaves them out. */
-const restrictedTables = new Set(["lesson_homework_attempts"]);
+/** The keeper role may have no grant on these, so a keeper backup leaves them out. */
+const restrictedTables = new Set([
+  "lesson_homework_attempts",
+  "word_enrichment",
+]);
 
 /** Each of `names` that exists, and whether this role may read it. */
 async function presentTables(store: Store, names: string[]) {
@@ -73,11 +78,12 @@ async function presentTables(store: Store, names: string[]) {
  * one repeatable-read transaction, and returns its path. One-use password
  * reset links are left out. Throws, writing no file, when a required table
  * cannot be read. If a study, writing, exam, topic, lesson homework, lesson
- * plan date, homework key or homework answer table is missing, it is recorded
- * as an empty array so a backup taken before Store.open creates them still
- * succeeds and stays read-only. A restricted table that this role may not read
- * is left out, listed under `skippedTables`, and named on stderr. Any other
- * table it may not read stops the backup.
+ * plan date, homework key, homework answer or word enrichment table is
+ * missing, it is recorded as an empty array so a backup taken before
+ * Store.open creates them still succeeds and stays read-only. A restricted
+ * table that this role may not read is left out, listed under
+ * `skippedTables`, and named on stderr. Any other table it may not read stops
+ * the backup.
  */
 export async function backupDatabase(
   store: Store,

@@ -5,11 +5,14 @@ import { isCorrect, practiceResultSchema, type Done } from "./practice";
 import type { Word, Rating } from "./model";
 import { RomanianSpeech } from "./RomanianSpeech";
 import { SwipeCard } from "./practice-gestures";
+import type { EnrichmentBody } from "./enrichment";
+import { EnrichmentPanel } from "./EnrichmentPanel";
 import {
   AnswerForm,
   RecallFooter,
   Verdict,
   feedbackClass,
+  reviewResult,
   useWrittenAttempt,
 } from "./written-answer";
 
@@ -20,6 +23,7 @@ export function WrittenRecall({
   onComplete,
   autoFocus = true,
   formOpen = false,
+  enrichment,
 }: {
   word: Word;
   reverse: boolean;
@@ -29,6 +33,7 @@ export function WrittenRecall({
   autoFocus?: boolean;
   /** The word form is open: Esc and → belong to it, not to practice. */
   formOpen?: boolean;
+  enrichment?: EnrichmentBody;
 }) {
   const [hintUsed, setHintUsed] = useState(false);
   const [hintShown, setHintShown] = useState(false);
@@ -101,12 +106,19 @@ export function WrittenRecall({
             autoFocus={autoFocus}
           />
         ) : (
-          <Feedback
-            done={done}
-            word={word}
-            reverse={reverse}
-            onOverride={written.override}
-          />
+          <>
+            <Feedback
+              done={done}
+              word={word}
+              reverse={reverse}
+              onOverride={written.override}
+            />
+            <EnrichmentPanel
+              body={enrichment}
+              result={reviewResult(done)}
+              word={word.romanian}
+            />
+          </>
         )}
       </SwipeCard>
       <RecallFooter
