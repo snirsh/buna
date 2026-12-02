@@ -23,7 +23,7 @@ const maxBlanks = 20;
 const letter = /\p{L}/u;
 
 const rewriteVerb =
-  /^(?:change|rewrite|make|turn|put in order|put|transform(?:a|ati)?|correct(?! or(?!\p{L}))|arrange|reorder|schimb(?:a|ati)|rescrie(?:ti)?|trece(?:ti)?|pune(?:ti)?|corecteaza|corectati|ordon(?:eaza|ati)|aranj(?:eaza|ati)|שנה|שני|שנו|הפוך|הפכי|הפכו|כתוב מחדש|כתבי מחדש|כתבו מחדש|העבר|העבירי|העבירו|תקן|תקני|תקנו|סדר|סדרי|סדרו|(?:add|adauga(?:ti)?|הוסף|הוסיפי|הוסיפו)(?= \p{L}))(?![\p{L}\p{N}])/u;
+  /^(?:change|rewrite|make|turn|put in order|put|transform(?:a|ati)?|correct(?! or(?!\p{L}))|arrange|reorder|schimb(?:a|ati)|rescrie(?:ti)?|trece(?:ti)?|pune(?:ti)?|corecteaza|corectati|ordon(?:eaza|ati)|aranj(?:eaza|ati)|שנה|שני|שנו|הפוך|הפכי|הפכו|כתוב מחדש|כתבי מחדש|כתבו מחדש|העבר|העבירי|העבירו|תקן|תקני|תקנו|סדר(?= את(?!\p{L}))|סדרי|סדרו|(?:add|adauga(?:ti)?|הוסף|הוסיפי|הוסיפו)(?= \p{L}))(?![\p{L}\p{N}])/u;
 /** Verbs that often ask for something else ("Make sentences: …"). They count only beside a hint word. */
 const weakVerbs = new Set([
   "make",
