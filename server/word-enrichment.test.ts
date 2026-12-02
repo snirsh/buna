@@ -8,7 +8,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { backupDatabase } from "./backup.ts";
 import { createApplication, type Config } from "./index.ts";
+import { readSnapshot, restoreSnapshot } from "./restore.ts";
 import { Store } from "./store.ts";
 import {
   compareEnrichment,
@@ -708,6 +710,101 @@ test("the enrichment import previews, backs up and inserts, skips repeats, and r
     );
     assert.equal(existsSync(absent), false, "a refused file never connects");
     assert.deepEqual(await stored(), after);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("a backup holds word_enrichment, a keeper without a grant skips it, and a restore brings it back", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "buna-enrichment-backup-"));
+  const backups = join(directory, "backups");
+  const rows = enrichmentFileSchema.parse(
+    enrichmentFile([
+      fileEntry("w:mamă", 1, "word", "mamă one"),
+      fileEntry("w:mamă", 2, "word", "mamă two"),
+      fileEntry(phrase, 1, "phrase", "phrase one"),
+      fileEntry("hw:07:0123456789", 1, "homework", "homework one"),
+    ]),
+  );
+  const tableRows = async (store: Store) =>
+    (
+      await store.db.query(
+        "SELECT * FROM word_enrichment ORDER BY entry_id,revision",
+      )
+    ).rows;
+  try {
+    const source = await Store.open(join(directory, "source"));
+    let before: unknown[];
+    let full: string;
+    let partial: string;
+    const warnings: string[] = [];
+    try {
+      await source.addWordEnrichment(rows);
+      before = await tableRows(source);
+      assert.equal(before.length, 4);
+      full = await backupDatabase(source, backups);
+
+      await source.db.exec(`
+        CREATE ROLE keeper;
+        GRANT SELECT ON ALL TABLES IN SCHEMA public TO keeper;
+        REVOKE SELECT ON word_enrichment FROM keeper;
+        SET ROLE keeper;
+      `);
+      t.mock.method(process.stderr, "write", (text: string) => {
+        warnings.push(text);
+        return true;
+      });
+      partial = await backupDatabase(source, join(backups, "keeper"));
+      t.mock.restoreAll();
+      await source.db.exec("RESET ROLE");
+    } finally {
+      t.mock.restoreAll();
+      await source.close();
+    }
+
+    const fullText = await readFile(full, "utf8");
+    const snapshot = JSON.parse(fullText);
+    const sorted = (list: unknown[]) =>
+      list
+        .map((item) => item as { entry_id: string; revision: number })
+        .sort((a, b) =>
+          `${a.entry_id}@${a.revision}` < `${b.entry_id}@${b.revision}`
+            ? -1
+            : 1,
+        );
+    assert.deepEqual(sorted(snapshot.tables.word_enrichment), sorted(before));
+    assert.equal("skippedTables" in snapshot, false);
+
+    const partialText = await readFile(partial, "utf8");
+    const kept = JSON.parse(partialText);
+    assert.deepEqual(kept.skippedTables, ["word_enrichment"]);
+    assert.equal("word_enrichment" in kept.tables, false);
+    assert.deepEqual(warnings, [
+      "Skipped, this role cannot read: word_enrichment\n",
+    ]);
+    assert.throws(
+      () => readSnapshot(partialText, false),
+      /left out: word_enrichment\./u,
+    );
+
+    const destination = await Store.open(join(directory, "destination"));
+    try {
+      await restoreSnapshot(destination, readSnapshot(fullText, false));
+      assert.deepEqual(await tableRows(destination), before);
+      assert.deepEqual(
+        await destination.wordEnrichment({ keys: ["w:mamă", phrase] }),
+        { "w:mamă": body("mamă two"), [phrase]: body("phrase one") },
+      );
+    } finally {
+      await destination.close();
+    }
+
+    delete snapshot.tables.word_enrichment;
+    assert.deepEqual(
+      readSnapshot(JSON.stringify(snapshot), false).tables.word_enrichment,
+      [],
+      "a backup from before the table restores it empty",
+    );
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
