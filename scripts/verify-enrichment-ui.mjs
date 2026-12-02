@@ -321,6 +321,18 @@ async function assertPanel(page, word, expected) {
     ["rtl"],
     "Hebrew lines are right to left",
   );
+  await assertRomanianLtr(region, `the panel for ${word}`);
+}
+
+/** Every Romanian span under `scope` sets dir="ltr" alongside lang="ro". */
+async function assertRomanianLtr(scope, where) {
+  assert.deepEqual(
+    await scope
+      .locator('[lang="ro"]:not([dir="ltr"])')
+      .evaluateAll((all) => all.map((element) => element.outerHTML)),
+    [],
+    `Romanian text in ${where} is marked left to right`,
+  );
 }
 
 /** Every visible summary and Listen/Slower button in a panel is 44×44 or more. */
@@ -576,6 +588,7 @@ try {
         ["uneori", "More about uneori"],
       ],
     );
+    await assertRomanianLtr(page.locator(".topic-words"), "the word list");
     await page.locator("#main").focus();
     for (let step = 0; step < 80; step++) {
       if (
