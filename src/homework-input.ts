@@ -207,6 +207,19 @@ export function classifyHomeworkItem({
 /** U+001F, the unit separator: a key cannot type it. Fill answers store blank values joined by it. */
 export const fillSeparator = "\u001f";
 
+/** U+001E, the record separator: a key cannot type it. A stored answer that starts with it was marked correct by Snir. */
+export const markedCorrect = "\u001e";
+
+/** A stored answer without its marker, and whether Snir marked it correct. */
+export function decodeStoredAnswer(stored: string): {
+  answer: string;
+  marked: boolean;
+} {
+  return stored.startsWith(markedCorrect)
+    ? { answer: stored.slice(markedCorrect.length), marked: true }
+    : { answer: stored, marked: false };
+}
+
 /** Blank values as one stored answer. Control characters, the separator among them, become a space. */
 export function encodeFillAnswer(values: readonly string[]): string {
   return values

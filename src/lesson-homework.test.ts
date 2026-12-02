@@ -3,8 +3,10 @@ import test from "node:test";
 import fixture from "../server/lesson-homework.fixture.json" with { type: "json" };
 import {
   classifyHomeworkItem,
+  decodeStoredAnswer,
   encodeFillAnswer,
   fillSeparator,
+  markedCorrect,
 } from "./homework-input.ts";
 import {
   comparePlanKeys,
@@ -14,6 +16,7 @@ import {
   homeworkContentSchema,
   homeworkItemLang,
   homeworkKeysFileSchema,
+  homeworkMarkInputSchema,
   homeworkPlanSchema,
   lessonMatchersSchema,
   matchesLesson,
@@ -585,6 +588,53 @@ test("a changed sentence that is still the given one is wrong, never almost", ()
     gradeHomeworkAnswer(change, "Pisicile urca in autobus", key),
     "almost",
   );
+});
+
+test("a typed answer cannot hold the marked-correct marker; a stored one decodes without it", () => {
+  const itemId = "hw:07:98b7f0a0a1";
+  for (const answer of [
+    `${markedCorrect}Zuzu merge.`,
+    `Zuzu${markedCorrect} merge.`,
+    `Zuzu merge.${markedCorrect}`,
+  ]) {
+    assert.equal(
+      homeworkAttemptInputSchema.safeParse({ itemId, answer }).success,
+      false,
+      JSON.stringify(answer),
+    );
+    assert.equal(
+      homeworkAttemptBatchInputSchema.safeParse({
+        attempts: [{ itemId, answer }],
+      }).success,
+      false,
+    );
+  }
+  assert.equal(
+    homeworkAttemptInputSchema.safeParse({
+      itemId,
+      answer: `Zuzu${fillSeparator}merge`,
+    }).success,
+    true,
+  );
+  assert.deepEqual(decodeStoredAnswer(`${markedCorrect}Zuzu merge.`), {
+    answer: "Zuzu merge.",
+    marked: true,
+  });
+  assert.deepEqual(
+    decodeStoredAnswer(`${markedCorrect}ia${fillSeparator}doarme`),
+    { answer: `ia${fillSeparator}doarme`, marked: true },
+  );
+  assert.deepEqual(decodeStoredAnswer("Zuzu merge."), {
+    answer: "Zuzu merge.",
+    marked: false,
+  });
+  assert.deepEqual(homeworkMarkInputSchema.parse({ itemId }), { itemId });
+  for (const refused of [
+    {},
+    { itemId: "07:98b7f0a0a1" },
+    { itemId, answer: "Zuzu" },
+  ])
+    assert.equal(homeworkMarkInputSchema.safeParse(refused).success, false);
 });
 
 test("a batch holds 1 to 200 answers and names an item given twice", () => {

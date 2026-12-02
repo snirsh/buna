@@ -108,6 +108,40 @@ test("a draft that matches the saved answer is not unsaved", () => {
   assert.deepEqual(unsavedEntries(sheet, all), []);
 });
 
+test("an answer marked correct reads as its text, so the same draft is not unsaved", () => {
+  const marked: HomeworkAttempt = {
+    itemId: twoBlanks.id,
+    answer: blanks("ia", "doarme"),
+    ts: 2000,
+    seq: 2,
+    result: "marked",
+    accepted: ["Zuzu cumpără un bilet și stă la fereastră."],
+  };
+  const sheet = run(
+    { type: "loaded", attempts: [saved(twoBlanks.id, blanks("ia", "doarme"))] },
+    { type: "saved", attempts: [marked] },
+  );
+  assert.equal(sheet.answers.get(twoBlanks.id), marked);
+  assert.equal(cardAnswer(sheet, twoBlanks), blanks("ia", "doarme"));
+  const same = sheetReducer(sheet, {
+    type: "edited",
+    itemId: twoBlanks.id,
+    answer: blanks(" ia", "doarme "),
+  });
+  assert.deepEqual(cardChange(same, twoBlanks), {
+    kind: "unchanged",
+    saved: true,
+  });
+  const other = sheetReducer(sheet, {
+    type: "edited",
+    itemId: twoBlanks.id,
+    answer: blanks("ia", "stă"),
+  });
+  assert.deepEqual(unsavedEntries(other, all), [
+    { itemId: twoBlanks.id, answer: blanks("ia", "stă") },
+  ]);
+});
+
 test("a save in flight is not sent again, and text typed meanwhile stays unsaved", () => {
   const sent = run(
     { type: "edited", itemId: oneBlank.id, answer: "coboară" },

@@ -14,7 +14,11 @@ import { readSnapshot, restoreSnapshot } from "./restore.ts";
 import { createApplication, type Config } from "./index.ts";
 import { homeworkItemBaseId } from "./lesson-homework.ts";
 import { Store } from "./store.ts";
-import { encodeFillAnswer, fillSeparator } from "../src/homework-input.ts";
+import {
+  encodeFillAnswer,
+  fillSeparator,
+  markedCorrect,
+} from "../src/homework-input.ts";
 import {
   homeworkAttemptBatchWriteSchema,
   homeworkAttemptsSchema,
@@ -575,6 +579,109 @@ test("an almost or wrong answer is stored as incorrect, and every read grades it
       for (const hidden of unattempted.flatMap((key) => key.answers))
         assert.ok(!after.text.includes(hidden), hidden);
     }
+  } finally {
+    await close();
+  }
+});
+
+test("Mark as correct appends Snir's latest answer once, marked, and every read shows it marked", async () => {
+  const { app, call, claim, rows, latest, close } = await serve();
+  const mark = (cookie: string, payload: unknown, origin?: string) =>
+    call("/api/lesson-homework/attempts/mark-correct", cookie, payload, origin);
+  const recorded = async (response: Response) => {
+    assert.equal(response.status, 200);
+    const write = homeworkAttemptWriteSchema.parse(await response.json());
+    if (write.status !== "recorded") throw new Error("Not recorded.");
+    return write.attempt;
+  };
+  const answer = (cookie: string, itemId: string, text: string) =>
+    call("/api/lesson-homework/attempts", cookie, { itemId, answer: text });
+  const wrongText = "Zuzu are o pălărie verde.";
+  try {
+    await app.store.addLessonHomework(content);
+    await app.store.addLessonHomeworkKeys(keys);
+    const owner = await claim("owner@example.com", "student");
+    const teacher = await claim("teacher@example.com", "teacher");
+
+    assert.equal((await mark("", { itemId: keyed })).status, 401);
+    for (const payload of [
+      {},
+      { itemId: "07:98b7f0a0a1" },
+      { itemId: keyed, answer: "Zuzu" },
+    ])
+      assert.equal((await mark(owner, payload)).status, 400);
+    const unknown = await mark(owner, { itemId: "hw:07:0000000000" });
+    assert.equal(unknown.status, 404);
+    const unchecked = await mark(owner, { itemId: keyed });
+    assert.equal(unchecked.status, 409);
+    assert.deepEqual(await unchecked.json(), {
+      error: "Check an answer first.",
+    });
+    await recorded(await answer(owner, unkeyed, "Desenez o pălărie."));
+    assert.equal((await mark(owner, { itemId: unkeyed })).status, 409);
+    for (const typed of [
+      `${markedCorrect}${wrongText}`,
+      `Zuzu${markedCorrect}`,
+    ])
+      assert.equal((await answer(owner, keyed, typed)).status, 400);
+
+    const wrong = await recorded(await answer(owner, keyed, wrongText));
+    assert.equal(wrong.result, "wrong");
+    assert.deepEqual(await (await mark(teacher, { itemId: keyed })).json(), {
+      status: "teacher-skipped",
+    });
+    assert.equal(
+      (await mark(owner, { itemId: keyed }, "http://elsewhere.example")).status,
+      403,
+    );
+    assert.equal((await rows()).length, 2);
+
+    const marked = await recorded(await mark(owner, { itemId: keyed }));
+    assert.equal(marked.result, "marked");
+    assert.equal(marked.answer, wrongText);
+    assert.deepEqual("accepted" in marked && marked.accepted, [
+      "Zuzu are o pălărie albastră.",
+      "Pălăria lui Zuzu este albastră.",
+    ]);
+    assert.ok(marked.ts > wrong.ts || marked.seq > wrong.seq);
+    assert.deepEqual((await rows()).at(-1), {
+      user_email: "owner@example.com",
+      item_id: keyed,
+      answer: `${markedCorrect}${wrongText}`,
+      result: "correct",
+    });
+    const again = await recorded(await mark(owner, { itemId: keyed }));
+    assert.deepEqual(again, marked);
+    assert.equal((await rows()).length, 3);
+
+    for (const cookie of [owner, teacher]) {
+      const after = await latest(cookie);
+      assert.ok(!after.text.includes(markedCorrect));
+      assert.deepEqual(
+        after.attempts.find((attempt) => attempt.itemId === keyed),
+        marked,
+      );
+    }
+
+    const right = await recorded(
+      await answer(owner, hebrewKeyed, "מה צבע האוטובוס"),
+    );
+    assert.equal(right.result, "correct");
+    assert.deepEqual(
+      await recorded(await mark(owner, { itemId: hebrewKeyed })),
+      right,
+    );
+    assert.equal((await rows()).length, 4);
+
+    // A new answer after the mark is graded as typed.
+    await recorded(await answer(owner, keyed, "Zuzu are o pălărie roșie."));
+    const byItem = new Map(
+      (await latest(owner)).attempts.map((attempt) => [
+        attempt.itemId,
+        attempt,
+      ]),
+    );
+    assert.equal(byItem.get(keyed)?.result, "wrong");
   } finally {
     await close();
   }

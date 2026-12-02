@@ -39,7 +39,11 @@ import {
   type TopicAssignment,
   type TopicImportPlan,
 } from "../src/topics.ts";
-import { classifyHomeworkItem } from "../src/homework-input.ts";
+import {
+  classifyHomeworkItem,
+  decodeStoredAnswer,
+  markedCorrect,
+} from "../src/homework-input.ts";
 import {
   comparePlanKeys,
   gradeHomeworkAnswer,
@@ -983,6 +987,71 @@ export class Store {
       );
     return rows.map((row) => shownAttempt(row, row));
   }
+  /**
+   * Counts Snir's latest answer to a keyed item as correct: appends it again,
+   * marked, as a correct row. An answer already correct or marked writes
+   * nothing. The teacher's call reads and writes nothing.
+   */
+  async markHomeworkCorrect(
+    actor: Actor,
+    itemId: string,
+    now = Date.now(),
+  ): Promise<HomeworkAttemptWrite> {
+    if (actor.role !== "student") return { status: "teacher-skipped" };
+    return this.db.transaction(async () => {
+      const [item] = z
+        .array(attemptedItemRowSchema)
+        .parse(
+          (
+            await this.db.query(
+              "SELECT h.body,h.style,h.group_label,k.answers FROM lesson_homework h LEFT JOIN lesson_homework_keys k ON k.item_id=h.id WHERE h.id=$1",
+              [itemId],
+            )
+          ).rows,
+        );
+      if (!item) throw new ApiError(404, "Unknown homework item.");
+      const [latest] = z
+        .array(storedAttemptRowSchema)
+        .parse(
+          (
+            await this.db.query(
+              "SELECT item_id,answer,ts,seq FROM lesson_homework_attempts WHERE user_email=$1 AND item_id=$2 ORDER BY ts DESC,seq DESC LIMIT 1",
+              [actor.email, itemId],
+            )
+          ).rows,
+        );
+      if (!latest) throw new ApiError(409, "Check an answer first.");
+      if (item.answers === null)
+        throw new ApiError(409, "This item has no book answer.");
+      const shown = shownAttempt(item, latest);
+      if (shown.result === "correct" || shown.result === "marked")
+        return { status: "recorded", attempt: shown };
+      const answer = markedCorrect + shown.answer;
+      const ts = Math.max(now, latest.ts);
+      const [{ seq }] = z
+        .array(z.object({ seq: z.coerce.number() }))
+        .length(1)
+        .parse(
+          (
+            await this.db.query(
+              "INSERT INTO lesson_homework_attempts(id,user_email,item_id,answer,result,ts) VALUES ($1,$2,$3,$4,$5,$6) RETURNING seq",
+              [
+                randomUUID(),
+                actor.email,
+                itemId,
+                answer,
+                storedResults.marked,
+                ts,
+              ],
+            )
+          ).rows,
+        );
+      return {
+        status: "recorded",
+        attempt: shownAttempt(item, { item_id: itemId, answer, ts, seq }),
+      };
+    });
+  }
   /** Appends a student's attempt. A retry with the same id writes nothing. */
   async recordStudyAttempt(
     actor: Actor,
@@ -1457,15 +1526,21 @@ type StoredAttemptRow = z.infer<typeof storedAttemptRowSchema>;
 /** The result column keeps only correct, incorrect and unchecked. */
 const storedResults = {
   correct: "correct",
+  marked: "correct",
   almost: "incorrect",
   wrong: "incorrect",
   unchecked: "unchecked",
 } as const satisfies Record<HomeworkResult, string>;
-/** A stored answer as everyone above the store sees it, graded against its item's book answers. */
+/**
+ * A stored answer as everyone above the store sees it: without its marker,
+ * and graded against its item's book answers. A marked answer the grade does
+ * not take is `marked`.
+ */
 function shownAttempt(
   item: AttemptedItemRow,
-  { item_id, answer, ts, seq }: StoredAttemptRow,
+  { item_id, answer: stored, ts, seq }: StoredAttemptRow,
 ): HomeworkAttempt {
+  const { answer, marked } = decodeStoredAnswer(stored);
   const attempt = { itemId: item_id, answer, ts, seq };
   if (item.answers === null) return { ...attempt, result: "unchecked" };
   const accepted = storedAnswersSchema.parse(item.answers);
@@ -1474,9 +1549,10 @@ function shownAttempt(
     style: item.style,
     groupLabel: item.group_label,
   });
+  const grade = gradeHomeworkAnswer(shape, answer, accepted);
   return {
     ...attempt,
-    result: gradeHomeworkAnswer(shape, answer, accepted),
+    result: marked && grade !== "correct" ? "marked" : grade,
     accepted,
   };
 }

@@ -570,7 +570,8 @@ function StudentCard({
   const values =
     shape.kind === "fill" ? decodeFillAnswer(answer, shape.blankCount) : null;
   const shownCorrect =
-    latest?.result === "correct" && change.kind === "unchanged";
+    (latest?.result === "correct" || latest?.result === "marked") &&
+    change.kind === "unchanged";
   const setAnswer = (next: string) => edit(item.id, next);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -800,6 +801,7 @@ function PlanSave({
 
 const resultLabels: Record<HomeworkResult, { label: string; tone: string }> = {
   correct: { label: "Correct", tone: "status-green" },
+  marked: { label: "Marked correct", tone: "status-green" },
   almost: { label: "Almost", tone: "status-yellow" },
   wrong: { label: "Not correct", tone: "" },
   unchecked: { label: "Unchecked", tone: "" },
@@ -812,7 +814,7 @@ const sentence = (text: string) => (/[.!?…]$/u.test(text) ? text : `${text}.`)
 function announce(attempt: HomeworkAttempt): string {
   if (attempt.result === "unchecked") return "Saved, no book answer.";
   const said = `${resultLabels[attempt.result].label}.`;
-  return attempt.result === "correct"
+  return attempt.result === "correct" || attempt.result === "marked"
     ? said
     : `${said} The book has: ${sentence(attempt.accepted.join("; "))}`;
 }

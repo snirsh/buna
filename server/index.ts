@@ -52,6 +52,7 @@ import {
   homeworkAttemptsSchema,
   homeworkAttemptWriteSchema,
   homeworkCatalogSchema,
+  homeworkMarkInputSchema,
 } from "../src/lesson-homework.ts";
 export type Config = CalendarConfig & {
   allowedOrigins: string[];
@@ -663,6 +664,19 @@ export async function createApplication(config: Config) {
             200,
             homeworkAttemptBatchWriteSchema.parse(
               await store.recordHomeworkAttempts(actor, input.attempts),
+            ),
+          );
+        }
+        if (
+          url.pathname === "/api/lesson-homework/attempts/mark-correct" &&
+          method === "POST"
+        ) {
+          const input = homeworkMarkInputSchema.parse(await body(request));
+          return json(
+            response,
+            200,
+            homeworkAttemptWriteSchema.parse(
+              await store.markHomeworkCorrect(actor, input.itemId),
             ),
           );
         }

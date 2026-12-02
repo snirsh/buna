@@ -9,6 +9,7 @@ import { hebrewText } from "./hebrew.ts";
 import {
   answerCandidates,
   fillSeparator,
+  markedCorrect,
   type HomeworkInputShape,
 } from "./homework-input.ts";
 
@@ -247,12 +248,14 @@ export function homeworkItemLang(body: string): "he" | "ro" {
 }
 
 /**
- * What a saved answer shows: its grade against the item's book answers, or
- * `unchecked` when the item has none. The database stores only correct,
- * incorrect or unchecked, so the store grades again on every read.
+ * What a saved answer shows: its grade against the item's book answers,
+ * `marked` when Snir counted an answer the check did not take, or `unchecked`
+ * when the item has none. The database stores only correct, incorrect or
+ * unchecked, so the store grades again on every read.
  */
 export const homeworkResults = [
   "correct",
+  "marked",
   "almost",
   "wrong",
   "unchecked",
@@ -321,6 +324,10 @@ export const homeworkAnswerSchema = z
   .refine(
     (answer) => normalizeAnswer(answer.replaceAll(fillSeparator, " ")) !== "",
     "Type an answer.",
+  )
+  .refine(
+    (answer) => !answer.includes(markedCorrect),
+    "An answer cannot hold a record separator.",
   );
 
 /** The body of POST /api/lesson-homework/attempts. */
@@ -328,6 +335,11 @@ export const homeworkAttemptInputSchema = z
   .object({ itemId: homeworkItemIdSchema, answer: homeworkAnswerSchema })
   .strict();
 export type HomeworkAttemptInput = z.infer<typeof homeworkAttemptInputSchema>;
+
+/** The body of POST /api/lesson-homework/attempts/mark-correct. */
+export const homeworkMarkInputSchema = z
+  .object({ itemId: homeworkItemIdSchema })
+  .strict();
 
 const attemptFields = {
   itemId: homeworkItemIdSchema,
