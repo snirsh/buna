@@ -587,6 +587,7 @@ test("the enrichment import previews, backs up and inserts, skips repeats, and r
     });
     assert.deepEqual(report.ids, { insert: ids, skipped: [], conflicts: [] });
     assert.ok(report.backup?.startsWith(backups), report.backup);
+    assert.deepEqual(report.skippedTables, [], "the backup left nothing out");
     assert.equal(await backupCount(), 1);
     const after = await stored();
     assert.deepEqual(
@@ -607,7 +608,9 @@ test("the enrichment import previews, backs up and inserts, skips repeats, and r
       await store.close();
     }
 
-    const again = JSON.parse((await run(["--apply", file])).stdout);
+    const again = JSON.parse(
+      (await run(["--apply", "--accept-partial-backup", file])).stdout,
+    );
     assert.deepEqual(again.entries, {
       inFile: 4,
       inserted: 0,
@@ -616,6 +619,7 @@ test("the enrichment import previews, backs up and inserts, skips repeats, and r
     });
     assert.deepEqual(again.ids, { insert: [], skipped: ids, conflicts: [] });
     assert.equal(again.backup, null);
+    assert.deepEqual(again.skippedTables, []);
     assert.equal(await backupCount(), 1);
 
     const conflict = await write(
