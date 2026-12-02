@@ -804,15 +804,28 @@ async function homeworkCards(width, height) {
     await page.waitForTimeout(500);
     assert.equal(await accents(page, card.sentence).isVisible(), true);
     assert.equal(await panelTop(page, card.sentence), top, "no shift on Tab");
-    for (const stop of ["Related words", "More examples", "Mark correct"]) {
+    for (const stop of ["Related words", "More examples", "ț"]) {
       await page.keyboard.press("Shift+Tab");
       assert.equal((await focused(page)).text, stop);
     }
-    await accents(page, card.sentence).waitFor();
     await keyboardDisclosures(
       page,
       `${cardOf(card.sentence)} .hw-accents button >> nth=-1`,
     );
+
+    // Back into the panel from the next card: no accent keys until the form.
+    await page.keyboard.press("Tab");
+    await accents(page, card.sentence).waitFor({ state: "hidden" });
+    const bare = await panelTop(page, card.sentence);
+    for (const stop of ["Usage & grammar", "Related words", "More examples"]) {
+      await page.keyboard.press("Shift+Tab");
+      assert.equal((await focused(page)).text, stop);
+      assert.equal(await accents(page, card.sentence).isVisible(), false);
+      assert.equal(await panelTop(page, card.sentence), bare);
+    }
+    await page.keyboard.press("Shift+Tab");
+    assert.equal((await focused(page)).text, "Mark correct");
+    await accents(page, card.sentence).waitFor();
 
     // A press on a summary lands, whatever the accent keys do.
     await pressSummary(page, card.phrase, "field", 0);
