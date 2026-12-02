@@ -1,5 +1,6 @@
 import {
   Fragment,
+  useCallback,
   useEffect,
   useId,
   useRef,
@@ -11,6 +12,8 @@ import {
 import { ArrowDown, ChevronDown } from "lucide-react";
 import { ApiError, request } from "./api";
 import { hebrewText } from "./hebrew";
+import type { Draft } from "./homework-answer";
+import { HomeworkExercises } from "./HomeworkExercises";
 import {
   homeworkAttemptsSchema,
   homeworkAttemptWriteSchema,
@@ -52,8 +55,13 @@ export type LessonPlans = {
   /** Snir's latest answer per item. */
   answers: Answers;
   answersFailed: boolean;
-  /** Keeps an answer the server just saved. */
-  saved: (attempt: HomeworkAttempt) => void;
+  /** Keeps answers the server just saved or sent. Stable. */
+  saved: (attempts: readonly HomeworkAttempt[]) => void;
+  /** Each exercise plan's unsaved drafts, kept while its block is closed. */
+  drafts: Map<
+    CatalogPlan["planKey"],
+    Partial<Record<CatalogItem["id"], Draft>>
+  >;
 };
 
 /** `answers` with each attempt that is newer than the one it holds. */
@@ -74,6 +82,10 @@ export function useLessonPlans(role: LessonPlans["role"]): LessonPlans {
   const [answers, setAnswers] = useState<Answers>(() => new Map());
   const [answersFailed, setAnswersFailed] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
+  const drafts = useRef<LessonPlans["drafts"]>(new Map());
+  const saved = useCallback((attempts: readonly HomeworkAttempt[]) => {
+    setAnswers((current) => withNewer(current, attempts));
+  }, []);
   useEffect(() => {
     const controller = new AbortController();
     request(
@@ -115,9 +127,8 @@ export function useLessonPlans(role: LessonPlans["role"]): LessonPlans {
     role,
     answers,
     answersFailed,
-    saved(attempt) {
-      setAnswers((current) => withNewer(current, [attempt]));
-    },
+    saved,
+    drafts: drafts.current,
     retry() {
       setLoad({ kind: "loading" });
       setAttempt((value) => value + 1);
@@ -148,10 +159,25 @@ export function LessonPlanHomework({
       {matched.length > 0 ? (
         matched.map((plan) => (
           <div className="lesson-plan" key={plan.planKey}>
-            <p className="quiet lesson-plan-source">
-              <PlanTitle title={plan.title} /> · Read-only
-            </p>
-            <PlanItems items={plan.items} labelLevel="h5" plans={plans} />
+            {plan.format === "v2" ? (
+              <>
+                <p className="quiet lesson-plan-source">
+                  <PlanTitle title={plan.title} />
+                </p>
+                <HomeworkExercises
+                  plan={plan}
+                  plans={plans}
+                  headingLevel="h5"
+                />
+              </>
+            ) : (
+              <>
+                <p className="quiet lesson-plan-source">
+                  <PlanTitle title={plan.title} /> · Read-only
+                </p>
+                <PlanItems items={plan.items} labelLevel="h5" plans={plans} />
+              </>
+            )}
           </div>
         ))
       ) : load.kind === "ready" ? (
@@ -240,7 +266,19 @@ export function LessonPlanIndex({ plans }: { plans: LessonPlans }) {
               </h3>
               {open && (
                 <div className="assignment-body">
-                  <PlanItems items={plan.items} labelLevel="h4" plans={plans} />
+                  {plan.format === "v2" ? (
+                    <HomeworkExercises
+                      plan={plan}
+                      plans={plans}
+                      headingLevel="h4"
+                    />
+                  ) : (
+                    <PlanItems
+                      items={plan.items}
+                      labelLevel="h4"
+                      plans={plans}
+                    />
+                  )}
                 </div>
               )}
             </div>
@@ -487,7 +525,7 @@ function AnswerForm({
   item: CatalogItem;
   textId: string;
   latest: HomeworkAttempt | undefined;
-  onSaved: (attempt: HomeworkAttempt) => void;
+  onSaved: LessonPlans["saved"];
 }) {
   const labelId = useId();
   const [draft, setDraft] = useState("");
@@ -511,7 +549,7 @@ function AnswerForm({
       );
       if (write.status !== "recorded")
         return fail("Only Snir’s answers are saved.");
-      onSaved(write.attempt);
+      onSaved([write.attempt]);
       setDraft((current) => (current === sent ? "" : current));
       setSubmit({ kind: "idle" });
       setAnnouncement(announce(write.attempt));
