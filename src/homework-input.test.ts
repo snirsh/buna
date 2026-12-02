@@ -296,6 +296,141 @@ test("a group label with a rewrite instruction or a hint makes a plain sentence 
   );
 });
 
+test("a numbered exercise label whose topic is a hint makes a plain sentence a change", () => {
+  const ro = "Pisica are o pălărie.";
+  const he = "זוזו קונה כובע כחול.";
+  const en = "Zuzu has a blue hat.";
+  assert.equal(given(he, "numbered", "תרגיל 4 – שלילה"), he);
+  assert.equal(given("כובע", "numbered", "תרגיל 2 - צורות עבר"), "כובע");
+  assert.equal(given(he, "numbered", "תרגיל 7: ברבים"), he);
+  assert.equal(given(ro, "numbered", "Exercițiul 4 – Negația"), ro);
+  assert.equal(given(ro, "numbered", "Exercițiu 3: La trecut"), ro);
+  assert.equal(given(ro, "numbered", "Exercițiul 5b – Pluralul"), ro);
+  assert.equal(given(en, "numbered", "Exercise 4 – Past forms"), en);
+  assert.equal(given(en, "numbered", "Exercise B: plural"), en);
+  assert.equal(given(en, "numbered", "Negative"), en);
+});
+
+test("a numbered exercise label with one tense to another makes a plain sentence a change", () => {
+  assert.equal(
+    given("זוזו נוסע באוטובוס.", "numbered", "תרגיל 6 – הווה → עבר"),
+    "זוזו נוסע באוטובוס.",
+  );
+  assert.equal(
+    given(
+      "Zuzu merge la piață.",
+      "numbered",
+      "Exercițiul 2 – prezent → viitor",
+    ),
+    "Zuzu merge la piață.",
+  );
+  assert.equal(
+    given(
+      "Zuzu takes the bus (tomorrow).",
+      "numbered",
+      "Exercise 9: present -> future",
+    ),
+    "Zuzu takes the bus (tomorrow).",
+  );
+  assert.equal(
+    given(
+      "Zuzu merge la piață (ieri).",
+      "numbered",
+      "Exercițiul 8 – Prezent → trecut",
+    ),
+    "Zuzu merge la piață (ieri).",
+  );
+  assert.equal(
+    given(
+      "Zuzu merge la piață (la trecut).",
+      "numbered",
+      "Exercițiul 8 – Prezent → trecut",
+    ),
+    "Zuzu merge la piață.",
+  );
+  assert.equal(
+    kind("Zuzu merge la piață.", "numbered", "Exercițiul 2 – pisică → pisici"),
+    "free",
+  );
+});
+
+test("a numbered exercise label asking to add or arrange makes the body a change", () => {
+  assert.equal(
+    given("כובע כחול", "numbered", "תרגיל 3 – הוסיפו ה' הידיעה"),
+    "כובע כחול",
+  );
+  assert.equal(
+    given("pisică", "numbered", "Exercițiul 3 – Adăugați articolul hotărât"),
+    "pisică",
+  );
+  assert.equal(
+    given("cat", "numbered", "Exercise 3 – Add the definite article"),
+    "cat",
+  );
+  assert.equal(
+    given("כובע / זוזו / קונה / כחול", "numbered", "תרגיל 5 – סדרו את המילים"),
+    "כובע / זוזו / קונה / כחול",
+  );
+  assert.equal(
+    given(
+      "pălărie / Zuzu / o / are",
+      "numbered",
+      "Exercițiul 5: Ordonați cuvintele",
+    ),
+    "pălărie / Zuzu / o / are",
+  );
+  assert.equal(
+    given("hat / Zuzu / a / has", "numbered", "Exercise 5 – Put in order"),
+    "hat / Zuzu / a / has",
+  );
+  assert.equal(
+    given("hat / Zuzu / a / has", "numbered", "Exercise 5 – Arrange the words"),
+    "hat / Zuzu / a / has",
+  );
+  assert.equal(kind("cat", "numbered", "Exercise 3 – Add"), "free");
+});
+
+test("a numbered exercise label for writing, translating, reading or finding stays free", () => {
+  const body = "Zuzu are o pălărie albastră.";
+  for (const label of [
+    "Exercițiul 1 – Scriere",
+    "Exercițiul 1 – Traducere la trecut",
+    "Exercițiul 1 – Înțelegerea textului",
+    "Exercițiul 1 – Întrebări și răspunsuri",
+    "Exercițiul 1 – Vocabular",
+    "Exercițiul 1 – Găsiți pluralul",
+    "תרגיל 1 – כתיבה",
+    "תרגיל 1 – תרגום",
+    "תרגיל 1 – הבנת הנקרא",
+    "תרגיל 1 – שאלות פתוחות",
+    "תרגיל 1 – שאלות ותשובות",
+    "תרגיל 1 – אוצר מילים",
+    "תרגיל 1 – התאמה",
+    "תרגיל 1 – מצאו את העבר",
+    "תרגיל 1 – מה בעבר?",
+    "Exercise 1 – Writing",
+    "Exercise 1 – Translate to the past",
+    "Exercise 1 – Reading comprehension",
+    "Exercise 1 – Open questions",
+    "Exercise 1 – Questions and answers",
+    "Exercise 1 – Word list",
+    "Exercise 1 – Match the plural",
+    "Exercise 1 – Find the plural",
+    "Exercise 1 – What is plural?",
+    "Exercise 4",
+    "תרגיל 4 –",
+  ])
+    assert.equal(kind(body, "numbered", label), "free", label);
+});
+
+test("a numbered exercise label never changes a body with a colon or a line break, or a table row", () => {
+  const label = "Exercițiul 4 – Negația";
+  assert.equal(kind("Zuzu spune: bună.", "numbered", label), "free");
+  assert.equal(kind("Pisica are\no pălărie.", "numbered", label), "free");
+  assert.equal(kind("pisică · pălărie", "table", label), "free");
+  assert.equal(classify("Zuzu ___ o pălărie.", "numbered", label).kind, "fill");
+});
+
 test("verbs that often mean something else need a hint word", () => {
   assert.equal(kind("Pune pălăria pe masă și spune: «Bună!»"), "free");
   assert.equal(kind("Make sentences with these words: hat, bus"), "free");
