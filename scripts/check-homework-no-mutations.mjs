@@ -21,9 +21,11 @@ const mutation = new RegExp(
   String.raw`\b(?:${deletion}\s+FROM\s+(?:ONLY\s+)?(?:\w+\.)?${identifier}|${update}\s+(?:ONLY\s+)?(?:\w+\.)?${identifier}(?:\s+(?:AS\s+)?\w+)?\s+SET\b)`,
   "iu",
 );
+const uncommented = (source) =>
+  source.replace(/\/\*[\s\S]*?\*\//gu, " ").replace(/--.*$/gmu, " ");
 const violations = [];
 for (const file of files) {
-  const source = await readFile(file, "utf8");
+  const source = uncommented(await readFile(file, "utf8"));
   if (mutation.test(source)) violations.push(file);
 }
 assert.deepEqual(violations, [], "no homework table mutation SQL is allowed");

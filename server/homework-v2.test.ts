@@ -102,6 +102,51 @@ test("the mutation checker rejects quoted and qualified mutation targets", async
   }
 });
 
+test("the mutation checker rejects SQL comments between mutation tokens", async () => {
+  const directory = await mkdtemp(
+    join(tmpdir(), "buna-homework-mutation-comment-"),
+  );
+  const script = fileURLToPath(
+    new URL("../scripts/check-homework-no-mutations.mjs", import.meta.url),
+  );
+  try {
+    await import("node:fs/promises").then(({ mkdir, writeFile }) =>
+      Promise.all([
+        mkdir(join(directory, "server")),
+        mkdir(join(directory, "scripts")),
+      ]).then(() =>
+        Promise.all([
+          writeFile(
+            join(directory, "server", "delete-comment.ts"),
+            [
+              "DELETE",
+              "/* cleanup */",
+              "FROM",
+              "lesson_homework",
+              "WHERE",
+              "id=$1",
+            ].join(" "),
+          ),
+          writeFile(
+            join(directory, "scripts", "update-comment.ts"),
+            [
+              "UPDATE",
+              "/* cleanup */",
+              "lesson_homework_attempts",
+              "SET",
+              "answer=$1",
+            ].join(" "),
+          ),
+        ]),
+      ),
+    );
+    await assert.rejects(
+      promisify(execFile)(process.execPath, [script], { cwd: directory }),
+    );
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
 test("the v2 fixture covers every item type and both read-only kinds, on real item ids", () => {
   assert.deepEqual(mismatchedItemIds(content.items), []);
   assert.ok(exercises, "the fixture's exercises parse as v2");
