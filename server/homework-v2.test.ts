@@ -227,6 +227,34 @@ test("the catalog serves a plan's latest revision as v2 when its exercises parse
   }
 });
 
+test("the catalog serves one revision's title and exercises when a newer revision lands mid-read", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "buna-homework-v2-midread-"));
+  try {
+    await withStore(join(directory, "database"), async (store) => {
+      await store.addLessonHomework(content);
+      const read = store.lessonHomework.bind(store);
+      store.lessonHomework = async () => {
+        const plans = await read();
+        await addRevision(store, "09", 2, JSON.stringify(exercises));
+        return plans;
+      };
+      const mid = (await store.lessonHomeworkCatalog()).plans.find(
+        (plan) => plan.planKey === "09",
+      );
+      assert.equal(mid?.title, content.plans[0]?.title);
+      assert.equal(mid?.format, "v1");
+      store.lessonHomework = read;
+      const after = (await store.lessonHomeworkCatalog()).plans.find(
+        (plan) => plan.planKey === "09",
+      );
+      assert.equal(after?.title, "Plan 09 revision 2");
+      assert.equal(after?.format, "v2");
+    });
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 const v2Items = exercises?.groups.flatMap((group) => group.items) ?? [];
 /** The `at`th fixture item of `type`. */
 const itemOf = (type: string, at = 0) => {
