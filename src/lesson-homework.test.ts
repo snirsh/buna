@@ -491,6 +491,23 @@ test("a fill answer matches its blank values joined, or the filled sentence", ()
   );
 });
 
+test("a fill answer with an empty blank is never correct", () => {
+  const two = classifyHomeworkItem({
+    body: "Zuzu ___ la ___.",
+    style: "numbered",
+  });
+  for (const values of [
+    ["", "piață"],
+    ["merge", ""],
+  ])
+    for (const accepted of ["piață", "merge", "Zuzu merge la piață."])
+      assert.equal(
+        checkHomeworkAnswer(two, encodeFillAnswer(values), [accepted]),
+        false,
+        `${values.join("|")} vs ${accepted}`,
+      );
+});
+
 test("a change or free answer is checked as the whole text", () => {
   const change = classifyHomeworkItem({
     body: "Transformă la plural: Pisica are o pălărie.",
