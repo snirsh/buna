@@ -450,6 +450,20 @@ test("a hint of up to three words, with no word that asks for an answer, still m
     assert.equal(given(body, "numbered", label), body, label);
 });
 
+test("סדר alone is the noun order; as a verb it takes an object", () => {
+  const body = "Zuzu merge acasă.";
+  assert.equal(kind(body, "numbered", "סדר היום"), "free");
+  assert.equal(kind(body, "numbered", "תרגיל 2 – סדר היום"), "free");
+  assert.equal(given(body, "numbered", "סדר את המשפט"), body);
+  assert.equal(given(body, "numbered", "סדרי את המילים"), body);
+  assert.equal(given(body, "numbered", "סדרו לפי הסדר"), body);
+  assert.equal(
+    given("סדר את המילים: כובע / זוזו / קונה"),
+    "כובע / זוזו / קונה",
+  );
+  assert.equal(kind("סדר היום: Zuzu merge acasă."), "free");
+});
+
 test("a numbered exercise label never changes a body with a colon or a line break, or a table row", () => {
   const label = "Exercițiul 4 – Negația";
   assert.equal(kind("Zuzu spune: bună.", "numbered", label), "free");
