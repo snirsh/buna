@@ -11,6 +11,10 @@ colors:
   ground: "#f5f6f7"
   green: "#28624c"
   green-soft: "#e6f0e9"
+  warning: "#74571a"
+  warning-soft: "#fbf2d2"
+  danger: "#a82f2f"
+  danger-soft: "#fbeaea"
   focus: "#32677f"
   field-border: "#b8c2c8"
   primary-hover: "#3b464e"
@@ -117,6 +121,18 @@ components:
     typography: "{typography.status}"
     rounded: "{rounded.status}"
     padding: "4px 8px"
+  status-yellow:
+    backgroundColor: "{colors.warning-soft}"
+    textColor: "{colors.warning}"
+    typography: "{typography.status}"
+    rounded: "{rounded.status}"
+    padding: "4px 8px"
+  status-red:
+    backgroundColor: "{colors.danger-soft}"
+    textColor: "{colors.danger}"
+    typography: "{typography.status}"
+    rounded: "{rounded.status}"
+    padding: "4px 8px"
   next-lesson:
     backgroundColor: "{colors.surface}"
     textColor: "{colors.ink}"
@@ -161,7 +177,7 @@ The palette combines saturated yellow with cool neutrals and small semantic acce
 
 ### Secondary
 
-`green` marks confirmed bookings, teacher checks, and positive scheduling information. `green-soft` supplies the green status background. `focus` identifies keyboard focus and the text caret. The source also has pale yellow, blue, and neutral status variants for other workflow states.
+`green` marks confirmed bookings, teacher checks, and positive scheduling information. `green-soft` supplies the green status background. `focus` identifies keyboard focus and the text caret. The source also has pale yellow, blue, and neutral status variants for other workflow states. `warning` with `warning-soft` (the amber of an Almost answer on the pale yellow status, 6.0:1) and `danger` (the form-error red, 6.8:1 on white) with `danger-soft` (its chip fill, 5.8:1) are named so a checked homework answer reads correct, almost or not correct in green, amber or red without a new hue.
 
 ### Neutral
 
@@ -321,6 +337,10 @@ The hint sits under a muted "Meaning" label in 15px ink, `lang="en"` and `dir="l
 A word has several sentences. Each finished card moves the word on to its next sentence, so the retry pass after a miss and the word's next round show a different sentence when there is one. The device remembers how many cards of each word it has finished, beside the remembered mode.
 
 Feedback shows the verdict and submitted answers as in Type, then the filled sentence with the answer in a `mark` (pale yellow tint, yellow underline, ink on `#fbf2d2` is 12.8:1), the English translation in the muted example style, Listen and Slower for the whole sentence, and, only when the blank is a different form from the entry, the dictionary entry, so mănânc ties back to "a mânca – mănânc". The hint is not repeated there, because it stays on the card above. In the round strip, the direction link gives way to a muted "Answer in Romanian" note that keeps the link's 141px box on wide screens, so the switch does not move when the mode changes; at 540px and below it starts its own row like the link. Sentence states without a card (loading, a failed load, a section with no sentences, nothing due, the summary) each carry a "Practise in Type mode" way back, because the mode switch only shows with a card.
+
+### Homework exercises
+
+A lesson plan with exercises shows each group as a quiet 15px heading with its instruction; Examples, a reference table and a reading text sit in native disclosures, and the table scrolls sideways in its own focusable region, the only thing that does at 390px. Each item is a flat white card (1px `line` border, 8px corners, a muted tabular number) with its prompt (a Hebrew prompt reads right to left but sits at the card's start edge, beside its number, like every other heading), an optional muted cue (dropped when it only repeats a transform's label), and the answer in the item's own shape: a field with a small RO or HE tag inside its end edge, blanks inline in the sentence, 44px choice chips and letter pills (native radios; the chosen one is ink, 600, on `#eef1f3`), word and line banks that place on a tap, or a Done row. A Romanian card shows the five 44px accent keys at its foot while it has focus, so they never move a control above them. The status row says the state in words: "Not saved" with a muted dot, Saving…, a failure in `danger`, a muted Saved tick, or a chip: `status-green` for Correct and Marked correct, `status-yellow` for Almost with the book answers under it, `status-red` for Not correct with Show answer, neutral for Self-check. The card border takes the verdict's colour (green, the `#d4b634` almost border, `danger`), and a checked blank takes green or `danger` with its verdict named for screen readers. Check or Save shows only while there is something to send; a group of two or more items gets a sticky white footer with its unsaved count and Save group, and Save all heads the plan with a `warning` dot. A Check, Save, Mark correct, Undo or Save group that goes away with its save hands focus to the card's next action (else its verdict) or the group's title; Save all is `aria-disabled` when there is nothing to send, so it keeps focus. The teacher sees the same cards in a disabled fieldset, text in ink on the ground tone, with Show answer as the only action.
 
 ## Do's and Don'ts
 

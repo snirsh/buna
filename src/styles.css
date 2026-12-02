@@ -4922,6 +4922,619 @@ kbd {
   }
 }
 
+/* Homework exercises: a plan's groups, each with its read-only text and a
+   card per item that Snir answers in the item's own shape. Flat bordered
+   cards whose border takes the verdict's colour; the chip says it in words.
+   Every control is at least 44px. Only the reference table scrolls sideways. */
+.status-red {
+  color: #a82f2f;
+  background: #fbeaea;
+}
+.hw-plan {
+  display: grid;
+  gap: 28px;
+  min-width: 0;
+  max-width: 44rem;
+  font-size: 15px;
+  line-height: 1.5;
+}
+.hw-plan-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+.hw-plan-bar > p {
+  margin: 0;
+}
+.hw-save-all {
+  margin-inline-start: auto;
+  min-height: 44px;
+  gap: 8px;
+}
+.hw-save-all[aria-disabled="true"] {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+.hw-save-all[aria-disabled="true"]:hover {
+  border-color: #cdd4d8;
+  background: white;
+}
+.hw-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.hw-dot-warning {
+  background: #74571a;
+}
+.hw-group {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.hw-group > * {
+  margin: 0;
+}
+.hw-group-title {
+  width: fit-content;
+  max-width: 100%;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: 0;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.hw-instruction {
+  font-size: 14px;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.hw-details > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: fit-content;
+  min-width: 44px;
+  min-height: 44px;
+  padding-inline-end: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.hw-details > summary::-webkit-details-marker {
+  display: none;
+}
+.hw-details > summary > svg {
+  color: var(--muted);
+}
+.hw-details[open] > summary > svg {
+  transform: rotate(180deg);
+}
+.hw-lines {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.hw-lines > li {
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.hw-details > .hw-lines,
+.hw-options {
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: #f5f6f7;
+}
+.hw-notes {
+  color: var(--muted);
+  font-size: 14px;
+}
+.hw-table {
+  max-width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.hw-table table {
+  min-width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+.hw-table :is(th, td) {
+  padding: 8px 12px;
+  text-align: start;
+  white-space: nowrap;
+  border-bottom: 1px solid var(--line);
+}
+.hw-table th {
+  font-weight: 600;
+  background: #f5f6f7;
+}
+.hw-table tr:last-child > td {
+  border-bottom: 0;
+}
+.hw-cards {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.hw-card {
+  display: grid;
+  grid-template-columns: 2.5ch minmax(0, 1fr);
+  column-gap: 6px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: white;
+}
+.hw-card:is([data-status="correct"], [data-status="marked"]) {
+  border-color: #28624c;
+}
+.hw-card[data-status="almost"] {
+  border-color: #d4b634;
+}
+.hw-card[data-status="wrong"] {
+  border-color: #a82f2f;
+}
+.hw-number {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.hw-card-body,
+.hw-fields {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.hw-fields {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.hw-prompt {
+  justify-self: start;
+  margin: 0;
+  text-align: start;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.hw-meta {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.hw-cue {
+  color: var(--muted);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.hw-lang {
+  margin-inline-start: auto;
+  padding: 1px 6px;
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+.hw-label {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 500;
+}
+.hw-input {
+  min-height: 44px;
+  padding: 9px 12px;
+}
+.hw-field {
+  position: relative;
+  display: block;
+  min-width: 0;
+}
+.hw-field > .hw-input {
+  display: block;
+  padding-inline-end: 44px;
+}
+.hw-field > .hw-lang {
+  position: absolute;
+  top: 12px;
+  inset-inline-end: 9px;
+  pointer-events: none;
+}
+.hw-textarea {
+  field-sizing: content;
+  min-height: 44px;
+  max-height: 60vh;
+  line-height: 1.5;
+  resize: none;
+}
+.hw-textarea-long {
+  min-height: 88px;
+}
+.hw-sentence {
+  line-height: 2.2;
+}
+.hw-blank-wrap {
+  display: inline;
+}
+.hw-blank {
+  display: inline-block;
+  max-width: 100%;
+  margin: 2px 0;
+  padding: 6px 8px;
+  vertical-align: middle;
+  text-align: center;
+}
+.hw-slot {
+  display: inline-block;
+  min-width: 5ch;
+  padding: 0 4px;
+  border-bottom: 2px solid var(--muted);
+  line-height: 1.5;
+  text-align: center;
+}
+:is(.hw-blank, .hw-slot)[data-mark="correct"] {
+  border-color: #28624c;
+}
+:is(.hw-blank, .hw-slot)[data-mark="wrong"] {
+  border-color: #a82f2f;
+}
+.hw-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.hw-chips-label {
+  min-width: 2ch;
+  color: var(--muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.hw-chip {
+  position: relative;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: 0;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid #cdd4d8;
+  border-radius: 6px;
+  background: white;
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background 150ms ease-out,
+    border-color 150ms ease-out;
+}
+.hw-chip > input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  cursor: inherit;
+}
+.hw-chip:hover {
+  border-color: #8e9da6;
+}
+.hw-chip:has(> input:checked) {
+  border-color: var(--ink);
+  background: #eef1f3;
+  font-weight: 600;
+}
+.hw-chip:has(> input:focus-visible) {
+  outline: 3px solid #32677f;
+  outline-offset: 4px;
+}
+.hw-transform {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.hw-source {
+  padding: 9px 12px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #f5f6f7;
+  overflow-wrap: anywhere;
+}
+.hw-transform-arrow {
+  color: var(--muted);
+}
+.hw-target {
+  flex: 1 1 12rem;
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.hw-given {
+  margin: 0;
+  padding: 9px 12px;
+  border: 1px solid #a82f2f;
+  border-radius: 6px;
+  background: #fbeaea;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.hw-order {
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+  min-width: 0;
+}
+.hw-placed,
+.hw-dialogue {
+  justify-self: stretch;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.hw-placed {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.hw-placed:empty {
+  display: none;
+}
+.hw-hint {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  justify-self: stretch;
+  margin: 0;
+  padding: 0 12px;
+  border: 1px dashed #b8c2c8;
+  border-radius: 6px;
+}
+.hw-bank {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.hw-token {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid #cdd4d8;
+  border-radius: 6px;
+  background: white;
+  color: var(--ink);
+  font-size: 15px;
+  transition:
+    background 150ms ease-out,
+    border-color 150ms ease-out;
+}
+.hw-token:hover:not(:disabled) {
+  border-color: #8e9da6;
+  background: #eef1f3;
+}
+.hw-placed .hw-token {
+  border-color: #b8c2c8;
+  background: #f5f6f7;
+}
+.hw-token-gap {
+  display: inline-flex;
+  align-items: center;
+  border-style: dashed;
+  background: transparent;
+  color: transparent;
+  user-select: none;
+}
+.hw-dialogue {
+  display: grid;
+  gap: 6px;
+}
+.hw-dialogue > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+  padding: 2px 2px 2px 12px;
+  border: 1px solid #b8c2c8;
+  border-radius: 6px;
+  background: #f5f6f7;
+}
+.hw-line-text {
+  flex: 1 1 10rem;
+  min-width: 0;
+  padding: 8px 0;
+  overflow-wrap: anywhere;
+}
+.hw-line-tools {
+  display: flex;
+  margin-inline-start: auto;
+}
+.hw-line-tools > .icon-button {
+  width: 44px;
+  height: 44px;
+}
+.hw-bank-lines {
+  display: grid;
+  justify-self: stretch;
+}
+.hw-line-button {
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 1px solid #cdd4d8;
+  border-radius: 6px;
+  background: white;
+  color: var(--ink);
+  font-size: 15px;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.hw-line-button:hover {
+  border-color: #8e9da6;
+  background: #eef1f3;
+}
+.hw-reset {
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 4px;
+  font-size: 13px;
+}
+.hw-done {
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  width: fit-content;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid #cdd4d8;
+  border-radius: 6px;
+  font-size: 15px;
+  cursor: pointer;
+}
+.hw-done > input {
+  width: 20px;
+  height: 20px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  accent-color: #28624c;
+}
+.hw-done:has(> input:checked) {
+  border-color: #28624c;
+  background: #e6f0e9;
+}
+.hw-accents {
+  margin: 0;
+  /* Hiding waits until a press that took focus to another card has landed,
+     because that card moves up when this row goes. Showing is at once. */
+  transition: display 0s 400ms allow-discrete;
+}
+.hw-card:focus-within .hw-accents {
+  transition-delay: 0s;
+}
+.hw-card:not(:focus-within) .hw-accents {
+  display: none;
+}
+.hw-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  min-height: 44px;
+}
+.hw-verdict {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  font-size: 13px;
+}
+.hw-verdict .status {
+  font-size: 11px;
+}
+.hw-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px 12px;
+  margin-inline-start: auto;
+}
+.hw-actions > .button {
+  min-height: 44px;
+}
+.hw-actions > .text-link {
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 4px;
+  font-size: 13px;
+}
+.hw-unsaved,
+.hw-saved {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.hw-saved > svg {
+  color: var(--green);
+}
+.hw-error {
+  color: #a82f2f;
+  font-weight: 600;
+}
+.hw-book,
+.hw-earlier {
+  margin: 0;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.hw-group-footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+  background: white;
+}
+.hw-group-footer > .button {
+  min-height: 44px;
+}
+/* The teacher's cards: Snir's answers stay in ink, not the faded disabled look. */
+.hw-fields:disabled :is(input:not([type="radio"]), textarea) {
+  opacity: 1;
+  color: var(--ink);
+  -webkit-text-fill-color: var(--ink);
+  background: #f5f6f7;
+}
+.hw-fields:disabled :is(button, .hw-chip, .hw-done) {
+  opacity: 1;
+  cursor: default;
+}
+.hw-fields:disabled :is(.hw-reset, .hw-hint) {
+  display: none;
+}
+@media (min-width: 541px) {
+  .hw-card {
+    padding: 14px 16px;
+  }
+}
+@media (max-width: 540px) {
+  .hw-input {
+    font-size: 16px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hw-chip,
+  .hw-token {
+    transition: none;
+  }
+}
+
 /* Word enrichment, after an answer and under a topic's word. It stays at body
    size and below, under the verdict, so the word keeps the strongest type.
    Notes take the connection's ground-toned box; the rest waits behind native
