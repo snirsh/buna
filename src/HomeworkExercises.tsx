@@ -710,6 +710,9 @@ const ExerciseCard = memo(function ExerciseCard({
   const card = useRef<HTMLDivElement>(null);
   const lastField = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
   const [revealedFor, setRevealedFor] = useState<HomeworkAttempt | null>(null);
+  // Set by focus in the form, cleared by focus that enters the card at its
+  // panel. Moving on from the form to the panel leaves the accent keys in place.
+  const [answering, setAnswering] = useState(false);
   const draft = useMemo(
     () =>
       changed ??
@@ -809,6 +812,10 @@ const ExerciseCard = memo(function ExerciseCard({
       data-status={status.kind}
       data-type={item.type}
       data-item={item.id}
+      onFocus={({ currentTarget, target, relatedTarget }) => {
+        if (target.closest("form")) setAnswering(true);
+        else if (!currentTarget.contains(relatedTarget)) setAnswering(false);
+      }}
     >
       <span className="hw-number" aria-hidden="true">
         {number}.
@@ -892,7 +899,9 @@ const ExerciseCard = memo(function ExerciseCard({
             <bdi {...textLang(latest.answer)}>{latest.answer}</bdi>
           </p>
         )}
-        {typed === "ro" && !readOnly && <AccentKeys onInsert={insert} />}
+        {typed === "ro" && !readOnly && answering && (
+          <AccentKeys onInsert={insert} />
+        )}
       </form>
       {result !== "hidden" && (
         <EnrichmentPanel
@@ -1000,8 +1009,8 @@ const accentLetters = ["ă", "â", "î", "ș", "ț"];
 /**
  * Romanian letters for the field last tapped or typed in, else the card's
  * first, so Tab can pass a later blank on the way here. Last in the card's
- * form and shown while the card has focus outside its enrichment, so showing
- * or hiding them never moves a control of this card under the pointer.
+ * form and shown while the card has focus that came in through the form, so
+ * showing or hiding them never moves a control of this card under the pointer.
  */
 function AccentKeys({ onInsert }: { onInsert: (letter: string) => void }) {
   return (
