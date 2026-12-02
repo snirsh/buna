@@ -133,22 +133,45 @@ test("an answer under 3 characters is never almost", () => {
   assert.equal(grade(short, "abd", "abc"), "almost");
 });
 
-test("the same words in another order are almost on free-text items, never correct", () => {
+test("the same words in another order are correct on free-text items", () => {
   for (const type of [
     "translate",
     "short_answer",
     "transform",
-    "error_correct",
     "read_answer",
     "open",
     "free_write",
     "task",
-  ] as const)
+  ] as const) {
     assert.equal(
       grade(shape(type), "caldă este pâinea", "Pâinea este caldă."),
-      "almost",
+      "correct",
       type,
     );
+    assert.equal(
+      grade(shape(type), "caldă este pâinea pâinea", "Pâinea este caldă."),
+      "wrong",
+      type,
+    );
+  }
+});
+
+test("the same words in another order are only almost on an error item, whose error can be the order", () => {
+  const error: GradeShape = {
+    type: "error_correct",
+    given: "Pâinea caldă este.",
+  };
+  assert.equal(
+    grade(error, "caldă este pâinea", "Pâinea este caldă."),
+    "almost",
+  );
+  assert.equal(
+    grade(error, "Pâinea caldă este", "Pâinea este caldă."),
+    "wrong",
+  );
+});
+
+test("swapped blanks are wrong", () => {
   assert.equal(
     grade(twoBlanks, fill("bea", "mănâncă"), "mănâncă bea"),
     "wrong",
