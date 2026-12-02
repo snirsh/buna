@@ -160,10 +160,7 @@ function planActions(
   updateKept: (id: Item["id"], draft?: Draft, expected?: Draft) => void,
 ) {
   const fail = (item: Item, message: string, submitted?: Draft) => {
-    if (
-      submitted &&
-      JSON.stringify(currentDraft(item.id)) !== JSON.stringify(submitted)
-    ) {
+    if (JSON.stringify(currentDraft(item.id)) !== JSON.stringify(submitted)) {
       dispatch({ type: "write", ids: [item.id], write: idle });
       return;
     }
@@ -241,6 +238,7 @@ function planActions(
       ),
     /** Saves answers in batches of up to 200, then says once how it went. */
     async saveMany(entries: readonly Entry[]) {
+      sayPlan("");
       dispatch({
         type: "write",
         ids: entries.map(({ item }) => item.id),
@@ -760,6 +758,7 @@ const ExerciseCard = memo(function ExerciseCard({
     const start = field.selectionStart ?? field.value.length;
     const end = field.selectionEnd ?? start;
     const value = field.value.slice(0, start) + letter + field.value.slice(end);
+    if (field.maxLength > 0 && value.length > field.maxLength) return;
     const blank = field.dataset.blank;
     if (blank === undefined) edit({ kind: "text", text: value });
     else if (draft.kind === "blanks")
