@@ -444,6 +444,16 @@ test("a batch saves a whole homework in one call, checks blanks and rewrites, an
       ]),
     );
     assert.deepEqual(results(rewritten.attempts), [[change.id, "wrong"]]);
+    const emptied = homeworkAttemptWriteSchema.parse(
+      await (
+        await call("/api/lesson-homework/attempts", owner, {
+          itemId: spaced.id,
+          answer: encodeFillAnswer(["merge", "piață", ""]),
+        })
+      ).json(),
+    );
+    assert.ok(emptied.status === "recorded");
+    assert.equal(emptied.attempt.result, "wrong");
     const plain = homeworkAttemptWriteSchema.parse(
       await (
         await call("/api/lesson-homework/attempts", owner, {

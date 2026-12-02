@@ -629,6 +629,27 @@ test("a fill answer is checked as joined values and as the filled sentence", () 
   assert.deepEqual(answerCandidates({ kind: "free" }, "Zuzu."), ["Zuzu."]);
 });
 
+test("a fill answer with an empty value has no reading, whatever its count of values", () => {
+  const two = fill("Zuzu ___ acasă ___.");
+  assert.deepEqual(
+    answerCandidates(two, encodeFillAnswer(["merge", "", ""])),
+    [],
+  );
+  assert.deepEqual(
+    answerCandidates(two, encodeFillAnswer(["merge", "azi", " "])),
+    [],
+  );
+  assert.deepEqual(
+    answerCandidates(fill("Zuzu ___ acasă."), `merge${fillSeparator}`),
+    [],
+  );
+  assert.deepEqual(
+    answerCandidates(two, encodeFillAnswer(["merge", "azi", "seara"])),
+    ["merge azi seara"],
+  );
+  assert.deepEqual(answerCandidates(two, "merge azi"), ["merge azi"]);
+});
+
 test("a person starts from nothing, the given sentence, or empty blanks", () => {
   assert.equal(initialAnswer({ kind: "free" }), "");
   assert.equal(
