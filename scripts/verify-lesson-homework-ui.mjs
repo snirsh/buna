@@ -7,7 +7,7 @@ import { chromium } from "playwright";
 import { axeGate } from "./axe-gate.mjs";
 import fixture from "../server/lesson-homework.fixture.json" with { type: "json" };
 
-// Lesson-plan homework on the Lessons and Homework views, read-only, on two
+// Lesson-plan homework on the Lessons and Homework views, on two
 // disposable previews, one with no catalog and one with the invented fixture
 // plans. Each has a lesson that plan 07 matches by title, one that no plan
 // matches, and three that share one generic title, as synced lessons do: the
@@ -221,7 +221,10 @@ async function assertMatched(s) {
   );
   await assertItems(s.section, matchedPlan.planKey, 5);
   await assertNoSyllabus(s);
-  assert.equal(await s.section.getByRole("status").count(), 0);
+  assert.equal(
+    await s.section.getByRole("status").filter({ hasText: /\S/u }).count(),
+    0,
+  );
   await s.lessons
     .getByRole("button", { name: "Lesson homework", exact: true })
     .waitFor();

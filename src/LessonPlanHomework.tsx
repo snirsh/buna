@@ -2,6 +2,7 @@ import {
   Fragment,
   useEffect,
   useId,
+  useReducer,
   useRef,
   useState,
   type FormEvent,
@@ -12,13 +13,28 @@ import { ArrowDown, ChevronDown } from "lucide-react";
 import { ApiError, request } from "./api";
 import { hebrewText } from "./hebrew";
 import {
+  classifyHomeworkItem,
+  decodeFillAnswer,
+  displayAnswer,
+  fillSeparator,
+  initialAnswer,
+  type HomeworkInputShape,
+} from "./homework-input";
+import {
+  cardAnswer,
+  cardChange,
+  emptySheet,
+  sheetReducer,
+  unsavedEntries,
+  type CardChange,
+  type HomeworkSheet,
+} from "./homework-sheet";
+import {
+  homeworkAttemptBatchWriteSchema,
   homeworkAttemptsSchema,
-  homeworkAttemptWriteSchema,
   homeworkCatalogSchema,
   homeworkItemLang,
-  normalizeAnswer,
   plansForLesson,
-  savedAfter,
   type CatalogItem,
   type CatalogPlan,
   type HomeworkAttempt,
@@ -30,16 +46,26 @@ import {
 /**
  * Homework from the teacher's lesson-plan notebook: under an opened lesson
  * that a plan matches, and in an index on the Lessons and Homework views. The
- * plan text is read-only; Snir answers each item, and the teacher sees those
- * answers. Each view's mount makes one catalog and one answers request.
+ * plan text is read-only. Each item is a card Snir answers in the shape it
+ * asks for, and the teacher reads those answers. Each view's mount makes one
+ * catalog and one answers request; saving sends one request for any number
+ * of cards.
  */
+
+type ItemId = CatalogItem["id"];
+/** A catalog item and how Snir answers it, read once per catalog load. */
+type PlanItem = CatalogItem & { shape: HomeworkInputShape };
+type Plan = Omit<CatalogPlan, "items"> & { items: PlanItem[] };
 
 type CatalogLoad =
   | { kind: "loading" }
   | { kind: "error"; signedOut: boolean }
-  | { kind: "ready"; plans: CatalogPlan[] };
+  | { kind: "ready"; plans: Plan[] };
 
-type Answers = ReadonlyMap<CatalogItem["id"], HomeworkAttempt>;
+type SaveOutcome =
+  | { kind: "nothing" }
+  | { kind: "saved"; attempts: HomeworkAttempt[] }
+  | { kind: "failed"; message: string };
 
 export type LessonPlans = {
   load: CatalogLoad;
@@ -49,29 +75,28 @@ export type LessonPlans = {
   heading: RefObject<HTMLHeadingElement | null>;
   /** Snir answers; the teacher reads Snir's answers. */
   role: "student" | "teacher";
-  /** Snir's latest answer per item. */
-  answers: Answers;
+  sheet: HomeworkSheet;
   answersFailed: boolean;
-  /** Keeps an answer the server just saved. */
-  saved: (attempt: HomeworkAttempt) => void;
+  edit: (itemId: ItemId, answer: string) => void;
+  /** Shows why a card's answer was not sent, until its next edit. */
+  refuse: (itemId: ItemId, message: string) => void;
+  /** Sends every unsaved answer among `items` in one request. */
+  save: (items: readonly PlanItem[]) => Promise<SaveOutcome>;
 };
 
-/** `answers` with each attempt that is newer than the one it holds. */
-function withNewer(
-  answers: Answers,
-  attempts: readonly HomeworkAttempt[],
-): Answers {
-  const next = new Map(answers);
-  for (const attempt of attempts)
-    if (savedAfter(attempt, next.get(attempt.itemId)))
-      next.set(attempt.itemId, attempt);
-  return next;
-}
+const withShapes = (plans: CatalogPlan[]): Plan[] =>
+  plans.map((plan) => ({
+    ...plan,
+    items: plan.items.map((item) => ({
+      ...item,
+      shape: classifyHomeworkItem(item),
+    })),
+  }));
 
 export function useLessonPlans(role: LessonPlans["role"]): LessonPlans {
   const [attempt, setAttempt] = useState(0);
   const [load, setLoad] = useState<CatalogLoad>({ kind: "loading" });
-  const [answers, setAnswers] = useState<Answers>(() => new Map());
+  const [sheet, dispatch] = useReducer(sheetReducer, emptySheet);
   const [answersFailed, setAnswersFailed] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
@@ -84,7 +109,8 @@ export function useLessonPlans(role: LessonPlans["role"]): LessonPlans {
       controller.signal,
     )
       .then(({ plans }) => {
-        if (!controller.signal.aborted) setLoad({ kind: "ready", plans });
+        if (!controller.signal.aborted)
+          setLoad({ kind: "ready", plans: withShapes(plans) });
       })
       .catch((failure: unknown) => {
         if (controller.signal.aborted) return;
@@ -102,7 +128,7 @@ export function useLessonPlans(role: LessonPlans["role"]): LessonPlans {
     )
       .then(({ attempts }) => {
         if (controller.signal.aborted) return;
-        setAnswers((current) => withNewer(current, attempts));
+        dispatch({ type: "loaded", attempts });
         setAnswersFailed(false);
       })
       .catch(() => {
@@ -110,13 +136,57 @@ export function useLessonPlans(role: LessonPlans["role"]): LessonPlans {
       });
     return () => controller.abort();
   }, [attempt]);
+  const unsaved =
+    load.kind === "ready" &&
+    load.plans.some((plan) => unsavedEntries(sheet, plan.items).length > 0);
+  useEffect(() => {
+    if (!unsaved) return;
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [unsaved]);
   return {
     load,
     role,
-    answers,
+    sheet,
     answersFailed,
-    saved(attempt) {
-      setAnswers((current) => withNewer(current, [attempt]));
+    edit(itemId, answer) {
+      dispatch({ type: "edited", itemId, answer });
+    },
+    refuse(itemId, message) {
+      dispatch({ type: "failed", itemIds: [itemId], message });
+    },
+    async save(items) {
+      const entries = unsavedEntries(sheet, items);
+      if (entries.length === 0) return { kind: "nothing" };
+      dispatch({ type: "saving", entries });
+      const failed = (message: string): SaveOutcome => {
+        dispatch({
+          type: "failed",
+          itemIds: entries.map((entry) => entry.itemId),
+          message,
+        });
+        return { kind: "failed", message };
+      };
+      try {
+        const write = await request(
+          "/api/lesson-homework/attempts/batch",
+          homeworkAttemptBatchWriteSchema,
+          { attempts: entries },
+        );
+        if (write.status !== "recorded")
+          return failed("Only Snir’s answers are saved.");
+        dispatch({ type: "saved", attempts: write.attempts });
+        return { kind: "saved", attempts: write.attempts };
+      } catch (failure) {
+        return failed(
+          failure instanceof ApiError && failure.status === 401
+            ? "Sign in again to save your answers."
+            : entries.length === 1
+              ? "Your answer was not saved, but your text is kept. Try again."
+              : "Your answers were not saved, but your text is kept. Try again.",
+        );
+      }
     },
     retry() {
       setLoad({ kind: "loading" });
@@ -310,11 +380,11 @@ function CatalogState({
 
 type NonEmpty<T> = [T, ...T[]];
 /** Consecutive items of one style, drawn as one list. */
-type ItemRun = { style: HomeworkItemStyle; items: NonEmpty<CatalogItem> };
+type ItemRun = { style: HomeworkItemStyle; items: NonEmpty<PlanItem> };
 /** Consecutive items under one notebook subhead (or none). */
 type ItemGroup = { label: string | null; runs: NonEmpty<ItemRun> };
 
-function groupItems(items: readonly CatalogItem[]): ItemGroup[] {
+function groupItems(items: readonly PlanItem[]): ItemGroup[] {
   const groups: ItemGroup[] = [];
   for (const item of items) {
     const group = groups.at(-1);
@@ -333,15 +403,16 @@ function groupItems(items: readonly CatalogItem[]): ItemGroup[] {
 }
 
 /**
- * A plan's items in notebook order. Lists keep the page's direction, so every
- * number and bullet sits on the same side; each text block takes its own.
+ * A plan's items in notebook order, one card each, then Snir's Save homework.
+ * Lists keep the page's direction, so every number and bullet sits on the
+ * same side; each text block takes its own.
  */
 function PlanItems({
   items,
   labelLevel: Label,
   plans,
 }: {
-  items: readonly CatalogItem[];
+  items: readonly PlanItem[];
   labelLevel: "h4" | "h5";
   plans: LessonPlans;
 }) {
@@ -366,19 +437,28 @@ function PlanItems({
           ))}
         </div>
       ))}
+      {plans.role === "student" && <PlanSave items={items} plans={plans} />}
     </div>
   );
 }
 
 function Run({ run, plans }: { run: ItemRun; plans: LessonPlans }) {
+  const card = (item: PlanItem, marker: ReactNode) =>
+    plans.role === "student" ? (
+      <StudentCard item={item} marker={marker} plans={plans} />
+    ) : (
+      <TeacherCard item={item} marker={marker} answers={plans.sheet.answers} />
+    );
   switch (run.style) {
     case "numbered":
       return (
         <ol className="lesson-plan-list">
           {run.items.map((item, index) => (
             <li key={item.id}>
-              <span className="lesson-plan-marker">{index + 1}.</span>
-              <Item item={item} plans={plans} />
+              {card(
+                item,
+                <span className="lesson-plan-marker">{index + 1}.</span>,
+              )}
             </li>
           ))}
         </ol>
@@ -388,30 +468,30 @@ function Run({ run, plans }: { run: ItemRun; plans: LessonPlans }) {
         <ul className="lesson-plan-list">
           {run.items.map((item) => (
             <li key={item.id}>
-              <span
-                className="lesson-plan-marker lesson-plan-bullet"
-                aria-hidden="true"
-              />
-              <Item item={item} plans={plans} />
+              {card(
+                item,
+                <span
+                  className="lesson-plan-marker lesson-plan-bullet"
+                  aria-hidden="true"
+                />,
+              )}
             </li>
           ))}
         </ul>
       );
     case "plain":
       return (
-        <div className="lesson-plan-plain">
+        <div className="lesson-plan-list">
           {run.items.map((item) => (
-            <Item item={item} plans={plans} key={item.id} />
+            <Fragment key={item.id}>{card(item, null)}</Fragment>
           ))}
         </div>
       );
     case "table":
       return (
-        <ul className="lesson-plan-rows">
+        <ul className="lesson-plan-list">
           {run.items.map((item) => (
-            <li key={item.id}>
-              <Item item={item} plans={plans} />
-            </li>
+            <li key={item.id}>{card(item, null)}</li>
           ))}
         </ul>
       );
@@ -422,40 +502,292 @@ function Run({ run, plans }: { run: ItemRun; plans: LessonPlans }) {
   }
 }
 
-/** An item's text, then Snir's answer: a form for Snir, a line for the teacher. */
-function Item({ item, plans }: { item: CatalogItem; plans: LessonPlans }) {
+type CardProps = { item: PlanItem; marker: ReactNode };
+
+function ItemText({ item, id }: { item: PlanItem; id: string }) {
+  return (
+    <span
+      className="lesson-plan-text"
+      id={id}
+      dir="auto"
+      lang={homeworkItemLang(item.body)}
+    >
+      {item.body}
+    </span>
+  );
+}
+
+/** The item's text and Snir's latest answer, read-only. */
+function TeacherCard({
+  item,
+  marker,
+  answers,
+}: CardProps & { answers: HomeworkSheet["answers"] }) {
   const textId = useId();
-  const latest = plans.answers.get(item.id);
+  const latest = answers.get(item.id);
   return (
     <div className="lesson-plan-item">
-      <span
-        className="lesson-plan-text"
-        id={textId}
-        dir="auto"
-        lang={homeworkItemLang(item.body)}
-      >
-        {item.body}
-      </span>
-      {plans.role === "student" ? (
-        <AnswerForm
-          item={item}
-          textId={textId}
-          latest={latest}
-          onSaved={plans.saved}
-        />
-      ) : (
-        latest && (
+      {marker}
+      <div className="lesson-plan-item-body">
+        <ItemText item={item} id={textId} />
+        {latest && (
           <div className="lesson-plan-answer">
-            <AnswerResult attempt={latest} owner="Snir’s answer:" />
+            <AnswerResult
+              attempt={latest}
+              shape={item.shape}
+              owner="Snir’s answer:"
+            />
           </div>
-        )
-      )}
+        )}
+      </div>
     </div>
   );
 }
 
-type Submit =
-  { kind: "idle" } | { kind: "saving" } | { kind: "failed"; message: string };
+/** A field's language: its own text's, or the item's while it has no letters. */
+const fieldLang = (value: string, body: string) =>
+  homeworkItemLang(/\p{L}/u.test(value) ? value : body);
+
+/**
+ * The item as Snir answers it: blanks inside its text, a given sentence to
+ * change, or free text. A fill answer saved as plain text before the blanks
+ * existed stays in a text field, so nothing is lost.
+ */
+function StudentCard({
+  item,
+  marker,
+  plans,
+}: CardProps & { plans: LessonPlans }) {
+  const textId = useId();
+  const [announcement, setAnnouncement] = useState("");
+  const { sheet, edit } = plans;
+  const { shape } = item;
+  const answer = cardAnswer(sheet, item);
+  const change = cardChange(sheet, item);
+  const save = sheet.saves.get(item.id);
+  const latest = sheet.answers.get(item.id);
+  const values =
+    shape.kind === "fill" ? decodeFillAnswer(answer, shape.blankCount) : null;
+  const setAnswer = (next: string) => edit(item.id, next);
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (change.kind === "saving") return;
+    if (change.kind !== "unsaved") {
+      const message = refusal(shape, change);
+      plans.refuse(item.id, message);
+      setAnnouncement(message);
+      return;
+    }
+    const outcome = await plans.save([item]);
+    const saved =
+      outcome.kind === "saved"
+        ? outcome.attempts.find((attempt) => attempt.itemId === item.id)
+        : undefined;
+    setAnnouncement(
+      saved
+        ? announce(shape, saved)
+        : outcome.kind === "failed"
+          ? outcome.message
+          : "",
+    );
+  }
+  return (
+    <form className="lesson-plan-item" onSubmit={submit} noValidate>
+      {marker}
+      <div className="lesson-plan-item-body">
+        {shape.kind === "fill" && values ? (
+          <p
+            className="lesson-plan-text lesson-plan-fill"
+            id={textId}
+            dir="auto"
+            lang={homeworkItemLang(item.body)}
+          >
+            {shape.parts.map((part, at) =>
+              "text" in part ? (
+                <Fragment key={at}>{part.text}</Fragment>
+              ) : (
+                <input
+                  key={at}
+                  className="lesson-plan-blank"
+                  aria-label={`Blank ${part.blank + 1} of ${shape.blankCount}`}
+                  aria-describedby={textId}
+                  dir="auto"
+                  lang={fieldLang(values[part.blank] ?? "", item.body)}
+                  value={values[part.blank] ?? ""}
+                  onChange={(event) =>
+                    setAnswer(
+                      values
+                        .map((value, blank) =>
+                          blank === part.blank
+                            ? event.target.value.replaceAll(fillSeparator, " ")
+                            : value,
+                        )
+                        .join(fillSeparator),
+                    )
+                  }
+                  maxLength={100}
+                  autoComplete="off"
+                  autoCapitalize="off"
+                  spellCheck={false}
+                />
+              ),
+            )}
+          </p>
+        ) : (
+          <>
+            <ItemText item={item} id={textId} />
+            <label className="lesson-plan-field">
+              {shape.kind === "change"
+                ? "Your changed sentence"
+                : "Your answer"}
+              <textarea
+                className={shape.kind === "free" ? "lesson-plan-free" : ""}
+                aria-describedby={textId}
+                dir="auto"
+                lang={fieldLang(answer, item.body)}
+                value={answer}
+                onChange={(event) => setAnswer(event.target.value)}
+                rows={shape.kind === "free" ? 2 : 1}
+                maxLength={500}
+                autoComplete="off"
+                spellCheck={false}
+              />
+            </label>
+          </>
+        )}
+        <div className="lesson-plan-actions">
+          <button
+            className="button button-secondary"
+            type="submit"
+            aria-describedby={textId}
+            aria-disabled={change.kind === "saving"}
+          >
+            {item.hasKey ? "Check" : "Save"}
+          </button>
+          {shape.kind === "change" && (
+            <button
+              className="text-link lesson-plan-action"
+              type="button"
+              onClick={() => setAnswer(shape.given)}
+            >
+              Reset to the original
+            </button>
+          )}
+          {shape.kind === "fill" && !values && (
+            <button
+              className="text-link lesson-plan-action"
+              type="button"
+              onClick={() => setAnswer(initialAnswer(shape))}
+            >
+              Fill in the blanks instead
+            </button>
+          )}
+          {save?.kind === "failed" ? (
+            <span className="form-error lesson-plan-note">{save.message}</span>
+          ) : change.kind === "saving" ? (
+            <span className="quiet lesson-plan-note">Saving…</span>
+          ) : (
+            change.kind === "unsaved" && (
+              <span className="quiet lesson-plan-note">Not saved yet</span>
+            )
+          )}
+        </div>
+        {latest && (
+          <div className="lesson-plan-answer">
+            <AnswerResult attempt={latest} shape={shape} owner="Your answer:" />
+          </div>
+        )}
+        <span className="sr-only" aria-live="polite">
+          {announcement}
+        </span>
+      </div>
+    </form>
+  );
+}
+
+/** Why a card's Save sent nothing. */
+function refusal(
+  shape: HomeworkInputShape,
+  change: Exclude<CardChange, { kind: "saving" | "unsaved" }>,
+): string {
+  if (change.kind === "unchanged" && change.saved)
+    return "This answer is already saved.";
+  if (change.kind === "refused" && change.tooLong)
+    return "This answer is too long to save.";
+  switch (shape.kind) {
+    case "fill":
+      return "Fill in a blank first.";
+    case "change":
+      return change.kind === "unchanged"
+        ? "Change the sentence first."
+        : "Type an answer first.";
+    case "free":
+      return "Type an answer first.";
+  }
+}
+
+const answerCount = (count: number) =>
+  count === 1 ? "1 answer" : `${count} answers`;
+
+/** "Saved 4 answers: 1 correct, 1 not correct, 2 unchecked." */
+function savedSummary(attempts: readonly HomeworkAttempt[]): string {
+  const counts: Record<HomeworkResult, number> = {
+    correct: 0,
+    incorrect: 0,
+    unchecked: 0,
+  };
+  for (const attempt of attempts) counts[attempt.result] += 1;
+  const results = (["correct", "incorrect", "unchecked"] as const)
+    .filter((result) => counts[result] > 0)
+    .map(
+      (result) =>
+        `${counts[result]} ${resultLabels[result].label.toLowerCase()}`,
+    );
+  return `Saved ${answerCount(attempts.length)}: ${results.join(", ")}.`;
+}
+
+/** Saves every changed card of a plan at once. Focus stays on the button. */
+function PlanSave({
+  items,
+  plans,
+}: {
+  items: readonly PlanItem[];
+  plans: LessonPlans;
+}) {
+  const [outcome, setOutcome] = useState<SaveOutcome | null>(null);
+  const { sheet } = plans;
+  const saving = items.filter(
+    (item) => sheet.saves.get(item.id)?.kind === "saving",
+  ).length;
+  const unsaved = unsavedEntries(sheet, items).length;
+  const failed = saving === 0 && outcome?.kind === "failed" && unsaved > 0;
+  const status =
+    saving > 0
+      ? `Saving ${answerCount(saving)}…`
+      : failed
+        ? outcome.message
+        : unsaved > 0
+          ? `${answerCount(unsaved)} not saved yet.`
+          : outcome?.kind === "saved"
+            ? savedSummary(outcome.attempts)
+            : outcome?.kind === "nothing"
+              ? "Nothing new to save."
+              : "";
+  return (
+    <div className="lesson-plan-save">
+      <button
+        className="button button-primary"
+        type="button"
+        onClick={async () => setOutcome(await plans.save(items))}
+      >
+        Save homework
+      </button>
+      <p className={failed ? "form-error" : "quiet"} role="status">
+        {status}
+      </p>
+    </div>
+  );
+}
 
 const resultLabels: Record<HomeworkResult, { label: string; tone: string }> = {
   correct: { label: "Correct", tone: "status-green" },
@@ -463,119 +795,40 @@ const resultLabels: Record<HomeworkResult, { label: string; tone: string }> = {
   unchecked: { label: "Unchecked", tone: "" },
 };
 
-/** What a screen reader hears after Snir saves an answer. */
-function announce(attempt: HomeworkAttempt): string {
+/** `text` ending in one full stop, or in its own end punctuation. */
+const sentence = (text: string) => (/[.!?…]$/u.test(text) ? text : `${text}.`);
+
+/** What a screen reader hears after Snir saves one card. */
+function announce(shape: HomeworkInputShape, attempt: HomeworkAttempt): string {
   const { label } = resultLabels[attempt.result];
+  const answer = sentence(displayAnswer(shape, attempt.answer));
   return attempt.result === "unchecked"
-    ? `Saved: ${attempt.answer}. ${label}, no book answer.`
-    : `${label}: ${attempt.answer}. ${bookLabel(attempt.accepted)} ${attempt.accepted.join("; ")}.`;
+    ? `Saved: ${answer} ${label}, no book answer.`
+    : `${label}: ${answer} ${bookLabel(attempt.accepted)} ${sentence(attempt.accepted.join("; "))}`;
 }
 
 const bookLabel = (accepted: readonly string[]) =>
   accepted.length === 1 ? "Book answer:" : "Book answers:";
 
-function AnswerForm({
-  item,
-  textId,
-  latest,
-  onSaved,
-}: {
-  item: CatalogItem;
-  textId: string;
-  latest: HomeworkAttempt | undefined;
-  onSaved: (attempt: HomeworkAttempt) => void;
-}) {
-  const labelId = useId();
-  const [draft, setDraft] = useState("");
-  const [submit, setSubmit] = useState<Submit>({ kind: "idle" });
-  const [announcement, setAnnouncement] = useState("");
-  const fail = (message: string) => {
-    setSubmit({ kind: "failed", message });
-    setAnnouncement(message);
-  };
-  async function send(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (submit.kind === "saving") return;
-    const sent = draft;
-    if (normalizeAnswer(sent) === "") return fail("Type an answer first.");
-    setSubmit({ kind: "saving" });
-    try {
-      const write = await request(
-        "/api/lesson-homework/attempts",
-        homeworkAttemptWriteSchema,
-        { itemId: item.id, answer: sent },
-      );
-      if (write.status !== "recorded")
-        return fail("Only Snir’s answers are saved.");
-      onSaved(write.attempt);
-      setDraft((current) => (current === sent ? "" : current));
-      setSubmit({ kind: "idle" });
-      setAnnouncement(announce(write.attempt));
-    } catch (failure) {
-      fail(
-        failure instanceof ApiError && failure.status === 401
-          ? "Sign in again to save your answer."
-          : "Your answer was not saved. Try again.",
-      );
-    }
-  }
-  return (
-    <div className="lesson-plan-answer">
-      <form className="lesson-plan-answer-form" onSubmit={send}>
-        <span className="sr-only" id={labelId}>
-          Your answer to
-        </span>
-        <input
-          aria-labelledby={`${labelId} ${textId}`}
-          dir="auto"
-          lang={homeworkItemLang(draft)}
-          value={draft}
-          onChange={(event) => {
-            setDraft(event.target.value);
-            if (submit.kind === "failed") setSubmit({ kind: "idle" });
-          }}
-          placeholder={latest ? "Try again" : "Your answer"}
-          maxLength={500}
-          autoComplete="off"
-          spellCheck={false}
-        />
-        <button
-          className="button button-secondary"
-          type="submit"
-          aria-describedby={textId}
-          disabled={submit.kind === "saving"}
-        >
-          {item.hasKey ? "Check" : "Save"}
-        </button>
-      </form>
-      {submit.kind === "failed" ? (
-        <p className="lesson-plan-result">{submit.message}</p>
-      ) : (
-        latest && <AnswerResult attempt={latest} owner="Your answer:" />
-      )}
-      <span className="sr-only" aria-live="polite">
-        {announcement}
-      </span>
-    </div>
-  );
-}
-
 /** A saved answer, its result, and for a checked answer the book's answers. */
 function AnswerResult({
   attempt,
+  shape,
   owner,
 }: {
   attempt: HomeworkAttempt;
+  shape: HomeworkInputShape;
   owner: string;
 }) {
   const { label, tone } = resultLabels[attempt.result];
+  const answer = displayAnswer(shape, attempt.answer);
   return (
     <>
       <p className="lesson-plan-result">
         <span className={`status ${tone}`}>{label}</span>
         <span className="quiet">{owner}</span>
-        <bdi dir="auto" lang={homeworkItemLang(attempt.answer)}>
-          {attempt.answer}
+        <bdi dir="auto" lang={homeworkItemLang(answer)}>
+          {answer}
         </bdi>
         {attempt.result === "unchecked" && (
           <span className="quiet">· No book answer</span>

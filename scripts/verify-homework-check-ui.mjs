@@ -10,12 +10,12 @@ import example from "./lesson-homework-keys.example.json" with { type: "json" };
 
 // Answering lesson-plan homework, on a disposable preview with the invented
 // fixture plans and the invented example keys. As the student, on a phone and
-// on video: a wrong answer to a keyed item is not correct and shows the book
+// on video: a wrong answer to a keyed card is not correct and shows the book
 // answers, the same answer with other case, accents and end punctuation is
-// correct (sent with Enter), and an answer to an item with no key is saved
-// unchecked. A fresh load and a reload show the latest answers again, under
-// the index and inside the matched lesson. The teacher sees no fields and
-// reads Snir's answers. No catalog response ever holds a book answer, and no
+// correct (sent from the keyboard), and an answer to a card with no key is
+// saved unchecked. A fresh load and a reload show the latest answers again,
+// in their fields and with their results, under the index and inside the
+// matched lesson. The teacher sees no fields and reads Snir's answers. No catalog response ever holds a book answer, and no
 // answers response holds a key for an item Snir has not answered. Needs a
 // build (`npm run verify:homework-check` builds). Screenshots and the video go
 // to HOMEWORK_CHECK_OUTPUT, by default the artifacts folder next to the
@@ -175,17 +175,14 @@ function screen(page) {
   return { lessons, index, section, toggle, entry };
 }
 
-/** One item's text, answer field, button and saved answer, inside `scope`. */
+/** One card's text, answer field, button and saved answer, inside `scope`. */
 function item(scope, id) {
   const root = scope
     .locator(".lesson-plan-item")
     .filter({ has: scope.page().getByText(body(id), { exact: true }) });
   return {
     root,
-    field: root.getByRole("textbox", {
-      name: `Your answer to ${body(id)}`,
-      exact: true,
-    }),
+    field: root.getByRole("textbox", { name: "Your answer", exact: true }),
     check: root.getByRole("button", { name: "Check", exact: true }),
     save: root.getByRole("button", { name: "Save", exact: true }),
     status: (label) =>
@@ -221,7 +218,7 @@ async function capture(page, name) {
     const small = await page.evaluate(() =>
       [
         ...document.querySelectorAll(
-          ".lesson-plan-answer-form > :is(input, button)",
+          ".lesson-plan-item :is(input, textarea, button), .lesson-plan-save > button",
         ),
       ]
         .filter(
@@ -268,13 +265,23 @@ async function answer() {
     assert.ok(book.includes(answer), `the reveal shows ${answer}`);
   assert.match(await first.root.textContent(), /Book answers:/u);
   assert.match(await first.live.textContent(), /^Not correct: /u);
-  assert.equal(await first.field.inputValue(), "", "the field clears");
+  assert.equal(
+    await first.field.inputValue(),
+    wrong,
+    "the field keeps the saved answer",
+  );
   await pause();
   await pause();
 
-  await first.field.focus();
+  await first.field.fill("");
   await first.field.pressSequentially(right, { delay: 25 });
   await pause();
+  await page.keyboard.press("Tab");
+  assert.equal(
+    await first.check.evaluate((button) => button === document.activeElement),
+    true,
+    "Tab moves from the field to its card's Check",
+  );
   await page.keyboard.press("Enter");
   await first.status("Correct").waitFor();
   assert.equal(await first.status("Not correct").count(), 0);
@@ -297,7 +304,9 @@ async function answer() {
   const third = item(s.entry, untried);
   await third.field.fill(" ... ");
   await third.check.click();
-  await third.root.locator("p", { hasText: "Type an answer first." }).waitFor();
+  await third.root
+    .locator(".lesson-plan-note", { hasText: "Type an answer first." })
+    .waitFor();
   assert.equal(await third.live.textContent(), "Type an answer first.");
   await third.field.fill("");
   assert.equal(await third.status("Correct").count(), 0);
@@ -331,14 +340,14 @@ async function persists() {
     assert.ok((await first.root.textContent()).includes(right));
     for (const answer of accepted(keyed))
       assert.ok((await first.root.textContent()).includes(answer));
-    assert.equal(await first.field.inputValue(), "");
-    assert.equal(await first.field.getAttribute("placeholder"), "Try again");
+    assert.equal(await first.field.inputValue(), right);
     const second = item(s.entry, unkeyed);
     await second.status("Unchecked").waitFor();
     assert.ok((await second.root.textContent()).includes(free));
+    assert.equal(await second.field.inputValue(), free);
     const third = item(s.entry, untried);
     assert.equal(await third.root.locator(".status").count(), 0);
-    assert.equal(await third.field.getAttribute("placeholder"), "Your answer");
+    assert.equal(await third.field.inputValue(), "");
   }
   await capture(page, "student-index");
 
@@ -357,39 +366,38 @@ async function persists() {
   await s.lessons.getByRole("button", { name: matchedLesson }).click();
   await item(s.section, keyed).status("Not correct").waitFor();
   await item(s.section, keyed).field.fill(right);
-  await item(s.section, keyed).field.press("Enter");
+  await item(s.section, keyed).check.click();
   await item(s.section, keyed).status("Correct").waitFor();
 
   // Text typed while a save is pending stays; a failed save keeps the draft.
   const pending = item(s.section, keyed);
-  const attempts = "**/api/lesson-homework/attempts";
+  const attempts = "**/api/lesson-homework/attempts/batch";
   let release = () => {};
   const held = new Promise((resolve) => (release = resolve));
   await page.route(attempts, async (route) => {
-    if (route.request().method() === "POST") await held;
+    await held;
     await route.fallback();
   });
-  await pending.field.fill(right);
+  await pending.field.fill("Zuzu are o pălărie albastră.");
   await pending.check.click();
   await pending.field.fill("Zuzu are o pălărie");
-  assert.equal(await pending.check.isDisabled(), true);
+  assert.equal(await pending.check.getAttribute("aria-disabled"), "true");
   release();
   await page.waitForFunction(
-    (button) => !button.disabled,
+    (button) => button.getAttribute("aria-disabled") !== "true",
     await pending.check.elementHandle(),
   );
   await pending.status("Correct").waitFor();
   assert.equal(await pending.field.inputValue(), "Zuzu are o pălărie");
+  await pending.root.getByText("Not saved yet", { exact: true }).waitFor();
   await page.unroute(attempts);
   await page.route(attempts, (route) =>
-    route.request().method() === "POST"
-      ? route.fulfill({ status: 500, json: { error: "Down." } })
-      : route.fallback(),
+    route.fulfill({ status: 500, json: { error: "Down." } }),
   );
   await pending.check.click();
   await pending.root
-    .locator(".lesson-plan-result")
-    .getByText("Your answer was not saved. Try again.")
+    .locator(".lesson-plan-note")
+    .getByText("Your answer was not saved, but your text is kept. Try again.")
     .waitFor();
   assert.equal(await pending.field.inputValue(), "Zuzu are o pălărie");
   await page.unroute(attempts);
@@ -414,7 +422,9 @@ async function teacher() {
   assert.equal(await item(s.entry, untried).root.locator(".status").count(), 0);
   assert.equal(await s.index.getByRole("textbox").count(), 0);
   assert.equal(
-    await s.index.getByRole("button", { name: /^(?:Check|Save)$/u }).count(),
+    await s.index
+      .getByRole("button", { name: /^(?:Check|Save|Save homework)$/u })
+      .count(),
     0,
   );
   await capture(page, "teacher-index");

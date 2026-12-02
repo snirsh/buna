@@ -139,7 +139,10 @@ export type CardChange =
 export function cardChange(sheet: HomeworkSheet, item: SheetItem): CardChange {
   if (sheet.saves.get(item.id)?.kind === "saving") return { kind: "saving" };
   const saved = sheet.answers.get(item.id)?.answer;
-  const answer = stored(item.shape, cardAnswer(sheet, item));
+  const draft = sheet.drafts.get(item.id);
+  if (draft === undefined)
+    return { kind: "unchanged", saved: saved !== undefined };
+  const answer = stored(item.shape, draft);
   if (answer === stored(item.shape, saved ?? initialAnswer(item.shape)))
     return { kind: "unchanged", saved: saved !== undefined };
   const parsed = homeworkAnswerSchema.safeParse(answer);

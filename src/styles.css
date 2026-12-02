@@ -4696,7 +4696,7 @@ kbd {
   }
 }
 
-/* Read-only homework from the teacher's lesson plan: a block in an opened
+/* Homework from the teacher's lesson plan: a block in an opened
    lesson and an index under the lesson list. Lists keep the page's direction
    so numbers and bullets stay on one side; each text block takes its own and
    stays anchored at the start edge, as section names do. */
@@ -4754,25 +4754,36 @@ kbd {
   text-align: start;
   overflow-wrap: anywhere;
 }
-.lesson-plan-list,
-.lesson-plan-rows {
+/* One card per item: the item's text, Snir's answer field and Save, then
+   the saved result. A list's number or bullet sits inside its card, beside
+   the text column. */
+.lesson-plan-list {
+  display: grid;
+  gap: 12px;
   padding: 0;
   list-style: none;
 }
-.lesson-plan-list {
-  display: grid;
-  gap: 8px;
+.lesson-plan-group > .lesson-plan-list + .lesson-plan-list {
+  margin-top: 12px;
 }
-.lesson-plan-list > li {
-  display: grid;
-  grid-template-columns: 2.5ch minmax(0, 1fr);
-  column-gap: 6px;
+.lesson-plan-item {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  padding: 16px 18px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
 }
 .lesson-plan-marker {
+  flex: none;
+  width: 2.5ch;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
 .lesson-plan-bullet {
+  align-self: flex-start;
   display: flex;
   align-items: center;
   height: 1.5em;
@@ -4784,54 +4795,76 @@ kbd {
   border-radius: 50%;
   background: currentColor;
 }
+.lesson-plan-item-body {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+}
 .lesson-plan-text {
-  justify-self: start;
   max-width: 100%;
   margin: 0;
   text-align: start;
   white-space: pre-line;
   overflow-wrap: anywhere;
 }
-.lesson-plan-plain {
-  display: grid;
-  justify-items: start;
-  gap: 8px;
+/* Blanks sit in the sentence, each as wide as its text. */
+.lesson-plan-fill {
+  line-height: 2.2;
 }
-.lesson-plan-rows {
-  border-top: 1px solid var(--line);
+.lesson-plan-blank {
+  display: inline-block;
+  width: 9ch;
+  max-width: 100%;
+  min-height: 44px;
+  margin: 2px 4px;
+  padding: 8px 10px;
+  line-height: 1.5;
+  vertical-align: baseline;
 }
-/* An item's text with Snir's answer under it: one compact row of field and
-   button that never pushes the page wider than the text column. */
-.lesson-plan-item {
-  display: grid;
-  justify-items: start;
-  gap: 8px;
-  min-width: 0;
+.lesson-plan-blank:focus-visible {
+  outline-offset: 1px;
 }
-.lesson-plan-list > li:has(.lesson-plan-answer) + li,
-.lesson-plan-plain > .lesson-plan-item:has(.lesson-plan-answer) + * {
-  margin-top: 8px;
+@supports (field-sizing: content) {
+  .lesson-plan-blank {
+    field-sizing: content;
+    width: auto;
+    min-width: 7ch;
+  }
 }
+.lesson-plan-field,
 .lesson-plan-answer {
   justify-self: stretch;
+  min-width: 0;
+}
+.lesson-plan-field > textarea {
+  min-height: 44px;
+  field-sizing: content;
+}
+.lesson-plan-field > .lesson-plan-free {
+  min-height: 74px;
+}
+.lesson-plan-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+}
+.lesson-plan-actions > .button {
+  min-height: 44px;
+}
+.lesson-plan-actions > .button[aria-disabled="true"] {
+  opacity: 0.48;
+  cursor: progress;
+}
+.lesson-plan-note {
+  margin: 0;
+  font-size: 13px;
+}
+.lesson-plan-answer {
   display: grid;
   gap: 6px;
-  min-width: 0;
-}
-.lesson-plan-answer-form {
-  display: flex;
-  gap: 8px;
-  max-width: 30rem;
-}
-.lesson-plan-answer-form > input {
-  flex: 1;
-  min-width: 0;
-  min-height: 44px;
-  padding: 9px 12px;
-}
-.lesson-plan-answer-form > .button {
-  flex: none;
-  min-height: 44px;
 }
 .lesson-plan-result {
   font-size: 14px;
@@ -4841,10 +4874,18 @@ kbd {
 .lesson-plan-result > * + * {
   margin-inline-start: 6px;
 }
-.lesson-plan-rows > li {
-  display: grid;
-  padding: 8px 0;
-  border-bottom: 1px solid var(--line);
+.lesson-plan-save {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin-top: 24px;
+}
+.lesson-plan-save > .button {
+  min-height: 44px;
+}
+.lesson-plan-save > p {
+  margin: 0;
 }
 .lesson-plans {
   margin-top: 44px;
@@ -4918,5 +4959,8 @@ kbd {
   }
   .lesson-plan-meta {
     font-size: 10px;
+  }
+  .lesson-plan-item {
+    padding: 14px;
   }
 }
