@@ -17,6 +17,7 @@ import {
   displayAnswer,
   fillSeparator,
   initialAnswer,
+  markedCorrect,
   type HomeworkInputShape,
 } from "./homework-input";
 import {
@@ -575,6 +576,10 @@ function TeacherCard({
 const fieldLang = (value: string, body: string) =>
   homeworkItemLang(/\p{L}/u.test(value) ? value : body);
 
+/** Typed or pasted text with the separator and the marker, which no key types, as spaces. */
+const typed = (value: string) =>
+  value.replaceAll(fillSeparator, " ").replaceAll(markedCorrect, " ");
+
 /**
  * The item as Snir answers it: blanks inside its text, a given sentence to
  * change, or free text. A fill answer saved as plain text before the blanks
@@ -665,7 +670,7 @@ function StudentCard({
                       values
                         .map((value, blank) =>
                           blank === part.blank
-                            ? event.target.value.replaceAll(fillSeparator, " ")
+                            ? typed(event.target.value)
                             : value,
                         )
                         .join(fillSeparator),
@@ -691,8 +696,8 @@ function StudentCard({
                 aria-describedby={textId}
                 dir="auto"
                 lang={fieldLang(answer, item.body)}
-                value={answer}
-                onChange={(event) => setAnswer(event.target.value)}
+                value={displayAnswer(shape, answer)}
+                onChange={(event) => setAnswer(typed(event.target.value))}
                 rows={shape.kind === "free" ? 2 : 1}
                 maxLength={500}
                 autoComplete="off"
