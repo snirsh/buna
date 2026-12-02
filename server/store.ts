@@ -56,6 +56,7 @@ import {
   type HomeworkKey,
   type HomeworkPlan,
 } from "../src/lesson-homework.ts";
+import { parseHomeworkV2, type HomeworkPlanV2 } from "../src/homework-v2.ts";
 import {
   compareHomeworkContent,
   compareHomeworkKeys,
@@ -610,9 +611,38 @@ export class Store {
     };
   }
   /**
+   * The exercises of each plan's latest revision, by plan key, for the plans
+   * in `planKeys`. A plan whose latest revision holds none, or text that is
+   * not a v2 plan for that key, is left out and reads as v1.
+   */
+  private async latestExercises(
+    planKeys: readonly string[],
+  ): Promise<Map<string, HomeworkPlanV2>> {
+    const rows = z
+      .array(z.object({ plan_key: z.string(), exercises: z.string().nullable() }))
+      .parse(
+        (
+          await this.db.query(
+            "SELECT DISTINCT ON (plan_key) plan_key,exercises FROM lesson_homework_plans WHERE plan_key=ANY($1) ORDER BY plan_key,revision DESC",
+            [planKeys],
+          )
+        ).rows,
+      );
+    const latest = new Map<string, HomeworkPlanV2>();
+    for (const row of rows) {
+      const exercises =
+        row.exercises === null ? null : parseHomeworkV2(row.exercises);
+      if (exercises?.planKey === row.plan_key)
+        latest.set(row.plan_key, exercises);
+    }
+    return latest;
+  }
+  /**
    * Each plan's latest revision with its items. A plan with no items is left
    * out. A plan's `lessonDates` also hold the dates mapped to it, except the
-   * syllabus's; a date mapped to a plan that is not here adds nothing.
+   * syllabus's; a date mapped to a plan that is not here adds nothing. A plan
+   * whose latest revision holds exercises is `v2`, each item's `hasKey` set
+   * from the keys here, whatever the stored exercises say.
    */
   async lessonHomeworkCatalog(): Promise<HomeworkCatalog> {
     const { plans, items } = await this.lessonHomework();
@@ -633,10 +663,12 @@ export class Store {
     const mapped = new Map<string, string[]>();
     for (const { lessonDate, planKey } of await this.lessonPlanDates())
       mapped.set(planKey, [...(mapped.get(planKey) ?? []), lessonDate]);
+    const exercises = await this.latestExercises([...latest.keys()]);
     return {
       plans: [...latest.values()]
         .sort((a, b) => comparePlanKeys(a.planKey, b.planKey))
         .map((plan) => ({
+          ...withExercises(exercises.get(plan.planKey), keyed),
           planKey: plan.planKey,
           title: plan.title,
           matchers: isSyllabusPlan(plan)
@@ -1417,6 +1449,27 @@ function homeworkItemFromRow(row: unknown): HomeworkItem {
     groupLabel: record.group_label,
     source: record.source,
   });
+}
+/** A catalog plan's format, and its exercises with `hasKey` read from `keyed`. */
+function withExercises(
+  exercises: HomeworkPlanV2 | undefined,
+  keyed: ReadonlySet<string>,
+) {
+  return exercises
+    ? {
+        format: "v2" as const,
+        exercises: {
+          ...exercises,
+          groups: exercises.groups.map((group) => ({
+            ...group,
+            items: group.items.map((item) => ({
+              ...item,
+              hasKey: keyed.has(item.id),
+            })),
+          })),
+        },
+      }
+    : { format: "v1" as const };
 }
 /** A key's answers column: a JSON array of strings. */
 const storedAnswersSchema = z

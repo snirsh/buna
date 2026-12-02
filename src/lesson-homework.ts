@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { hebrewText } from "./hebrew.ts";
 import { homeworkItemIdSchema, planKeySchema } from "./homework-ids.ts";
+import { homeworkPlanV2Schema } from "./homework-v2.ts";
 
 export { homeworkItemIdPattern, planKeySchema } from "./homework-ids.ts";
 
@@ -120,7 +121,9 @@ export type HomeworkContent = z.infer<typeof homeworkContentSchema>;
 
 /**
  * What GET /api/lesson-homework returns: each plan's latest revision. An item
- * says whether it has a book answer, never what the answer is.
+ * says whether it has a book answer, never what the answer is. A plan whose
+ * latest revision holds exercises is `v2` and carries them too; its `items`
+ * are the same lesson_homework rows either way.
  */
 export const catalogItemSchema = homeworkItemSchema
   .pick({
@@ -132,9 +135,16 @@ export const catalogItemSchema = homeworkItemSchema
   })
   .extend({ hasKey: z.boolean() });
 export type CatalogItem = z.infer<typeof catalogItemSchema>;
-export const catalogPlanSchema = homeworkPlanSchema
+const catalogPlanFields = homeworkPlanSchema
   .pick({ planKey: true, title: true, matchers: true, source: true })
   .extend({ items: z.array(catalogItemSchema) });
+export const catalogPlanSchema = z.discriminatedUnion("format", [
+  catalogPlanFields.extend({ format: z.literal("v1") }),
+  catalogPlanFields.extend({
+    format: z.literal("v2"),
+    exercises: homeworkPlanV2Schema,
+  }),
+]);
 export type CatalogPlan = z.infer<typeof catalogPlanSchema>;
 export const homeworkCatalogSchema = z.object({
   plans: z.array(catalogPlanSchema),
