@@ -74,6 +74,14 @@ export async function restoreSnapshot(store: Store, snapshot: Snapshot) {
         );
       }
     }
+    if ((snapshot.tables.lesson_homework_attempts?.length ?? 0) > 0) {
+      await store.db.query(
+        `SELECT setval(
+          pg_get_serial_sequence('lesson_homework_attempts', 'seq'),
+          GREATEST((SELECT COALESCE(MAX(seq), 0) FROM lesson_homework_attempts), 1)
+        )`,
+      );
+    }
     await store.setSecret("postgres-backup-imported", new Date().toISOString());
   });
   if (snapshot.skippedTables.length > 0)
