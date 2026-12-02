@@ -140,7 +140,56 @@ A refusal names each refused row by its line number, its date cell, and its plan
 
 A lesson shows a plan when its date is mapped to the plan in `lesson_plan_dates`, its title contains one of the plan's `titleContains` phrases as whole words (any case), its title matches the plan's `titleRegex`, or it falls on one of the plan's own `lessonDates`. Synced lessons rely on the date table. Title matchers are for invented or renamed lesson titles. The syllabus covers the whole course, so no lesson shows it, whatever its matchers say. Every plan with homework, the syllabus included, is also listed under the lessons. Each plan has a revision, and the catalog shows the highest one. To change a plan's title or matchers, import the plan again with the next revision. The comments in `scripts/import-lesson-homework.ts` and `scripts/import-lesson-plan-dates.ts` list every field. `server/lesson-homework.fixture.json` is invented. Its blue hats and its cat called Zuzu are not lesson material.
 
-Both imports connect with `BUNA_KEEPER_DATABASE_URL`, falling back to `DATABASE_URL`, or `DATABASE_PATH` locally.
+### Answers and book answer keys
+
+Snir can answer each lesson plan item where it is listed, under an opened lesson or in the index. When an item has a book answer key, **Check** saves the answer and shows whether it is correct, then shows the book's answers. When an item has no key, **Save** stores the answer as unchecked. Each try adds a new row to `lesson_homework_attempts`, and the latest try per item is shown again after a reload. The app never updates or deletes an answer.
+
+An answer matches a book answer when the two are equal after the app folds compatibility forms (NFKC), ignores case, Romanian diacritics (cedilla ş ţ and comma-below ș ț alike), Hebrew niqqud and cantillation, extra spaces, and punctuation or quotes at the end. Punctuation inside an answer still counts. The server checks the answer. A blank or punctuation-only answer is refused with 400.
+
+The teacher sees the same plans with Snir's latest answers, read-only. The teacher has no answer fields. A teacher's `POST /api/lesson-homework/attempts` writes nothing and returns `{ "status": "teacher-skipped" }`, as study events do. `GET /api/lesson-homework` only marks whether each item has a key (`hasKey`). `GET /api/lesson-homework/attempts` returns book answers only for items Snir has already answered.
+
+The keys are not in Git. Keep them at `data/lesson-homework/keys.json`, or pass `--file <path>` or set `LESSON_HOMEWORK_KEYS_PATH`. `scripts/lesson-homework-keys.example.json` is an invented example:
+
+```json
+{
+  "keys": [
+    {
+      "itemId": "hw:07:98b7f0a0a1",
+      "answers": [
+        "Zuzu are o pălărie albastră.",
+        "Pălăria lui Zuzu este albastră."
+      ]
+    }
+  ]
+}
+```
+
+Import the homework first, so every item id exists. Then run the dry run, read its counts, and apply. `--apply` takes a backup before it inserts:
+
+```sh
+npm run import:lesson-homework-keys
+npm run import:lesson-homework-keys -- --apply
+```
+
+The key import only inserts, and it never updates or deletes a row. A stored key with the same answers in the same order counts as unchanged. The whole run is refused, in the dry run and with `--apply`, when a stored key has different answers, when an id is not a lesson homework item, when an id appears twice, or when a key has no answers or a blank one. Refusals name ids. Output holds counts. Neither ever shows answer text.
+
+The key import needs this grant for the keeper role. It is not applied yet:
+
+```sql
+GRANT SELECT, INSERT ON TABLE lesson_homework_keys TO buna_keeper_scripts;
+```
+
+`lesson_homework_attempts` gets no keeper grant. Only the app writes it.
+
+So a backup taken as the keeper role, including the one `--apply` takes, leaves Snir's answers out. It lists `lesson_homework_attempts` under `skippedTables` in the file and names it on stderr. Any other table the role cannot read stops the backup, and it writes no file. A backup taken with the app's `DATABASE_URL` holds the answers.
+
+`npm run import:backup` refuses a file with `skippedTables` before it connects, names those tables, and imports nothing. To restore it anyway, without the answers, pass the flag. The import then warns on stderr that those tables are empty:
+
+```sh
+npm run import:backup -- --allow-partial <backup.json>
+```
+
+All three imports connect with `BUNA_KEEPER_DATABASE_URL`, falling back to `DATABASE_URL`, or `DATABASE_PATH` locally.
 
 ## Verify
 

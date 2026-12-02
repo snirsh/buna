@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type {
   HomeworkContent,
   HomeworkItem,
+  HomeworkKey,
   HomeworkPlan,
 } from "../src/lesson-homework.ts";
 
@@ -123,4 +124,44 @@ export function compareHomeworkContent(
     },
     conflicts: conflicts.sort(),
   };
+}
+
+export type HomeworkKeysReport = {
+  inFile: number;
+  insert: number;
+  unchanged: number;
+  /** Item ids stored with different answers. Any entry refuses the run. */
+  conflicts: string[];
+  /** Item ids that are not in lesson_homework. Any entry refuses the run. */
+  unknownItems: string[];
+};
+
+/**
+ * How an insert-only import of `keys` would change the stored keys. A key's
+ * identity is its answers array exactly, order included, so reordering a
+ * stored key's answers is a conflict. Pure.
+ */
+export function compareHomeworkKeys(
+  stored: ReadonlyMap<string, readonly string[]>,
+  catalogIds: ReadonlySet<string>,
+  keys: readonly HomeworkKey[],
+): HomeworkKeysReport {
+  const report: HomeworkKeysReport = {
+    inFile: keys.length,
+    insert: 0,
+    unchanged: 0,
+    conflicts: [],
+    unknownItems: [],
+  };
+  for (const { itemId, answers } of keys) {
+    const old = stored.get(itemId);
+    if (!catalogIds.has(itemId)) report.unknownItems.push(itemId);
+    else if (!old) report.insert += 1;
+    else if (JSON.stringify(old) === JSON.stringify(answers))
+      report.unchanged += 1;
+    else report.conflicts.push(itemId);
+  }
+  report.conflicts.sort();
+  report.unknownItems.sort();
+  return report;
 }

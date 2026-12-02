@@ -4784,8 +4784,7 @@ kbd {
   border-radius: 50%;
   background: currentColor;
 }
-.lesson-plan-text,
-.lesson-plan-plain > p {
+.lesson-plan-text {
   justify-self: start;
   max-width: 100%;
   margin: 0;
@@ -4800,6 +4799,47 @@ kbd {
 }
 .lesson-plan-rows {
   border-top: 1px solid var(--line);
+}
+/* An item's text with Snir's answer under it: one compact row of field and
+   button that never pushes the page wider than the text column. */
+.lesson-plan-item {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  min-width: 0;
+}
+.lesson-plan-list > li:has(.lesson-plan-answer) + li,
+.lesson-plan-plain > .lesson-plan-item:has(.lesson-plan-answer) + * {
+  margin-top: 8px;
+}
+.lesson-plan-answer {
+  justify-self: stretch;
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.lesson-plan-answer-form {
+  display: flex;
+  gap: 8px;
+  max-width: 30rem;
+}
+.lesson-plan-answer-form > input {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding: 9px 12px;
+}
+.lesson-plan-answer-form > .button {
+  flex: none;
+  min-height: 44px;
+}
+.lesson-plan-result {
+  font-size: 14px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.lesson-plan-result > * + * {
+  margin-inline-start: 6px;
 }
 .lesson-plan-rows > li {
   display: grid;

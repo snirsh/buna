@@ -71,10 +71,11 @@ export type HomeworkPlan = z.infer<typeof homeworkPlanSchema>;
 
 export const homeworkItemIdPattern =
   /^hw:(?:\d{2}[a-z]?|[a-z][a-z0-9-]{0,39}):[0-9a-f]{10}(?:-[2-9]|-[1-9]\d+)?$/;
+const homeworkItemIdSchema = z.string().regex(homeworkItemIdPattern);
 
 export const homeworkItemSchema = z
   .object({
-    id: z.string().regex(homeworkItemIdPattern),
+    id: homeworkItemIdSchema,
     planKey: planKeySchema,
     position: z.number().int().min(0),
     body: z.string().trim().min(1).max(2000),
@@ -126,14 +127,19 @@ export const homeworkContentSchema = z
   });
 export type HomeworkContent = z.infer<typeof homeworkContentSchema>;
 
-/** What GET /api/lesson-homework returns: each plan's latest revision. */
-export const catalogItemSchema = homeworkItemSchema.pick({
-  id: true,
-  position: true,
-  body: true,
-  style: true,
-  groupLabel: true,
-});
+/**
+ * What GET /api/lesson-homework returns: each plan's latest revision. An item
+ * says whether it has a book answer, never what the answer is.
+ */
+export const catalogItemSchema = homeworkItemSchema
+  .pick({
+    id: true,
+    position: true,
+    body: true,
+    style: true,
+    groupLabel: true,
+  })
+  .extend({ hasKey: z.boolean() });
 export type CatalogItem = z.infer<typeof catalogItemSchema>;
 export const catalogPlanSchema = homeworkPlanSchema
   .pick({ planKey: true, title: true, matchers: true, source: true })
@@ -228,3 +234,127 @@ export function homeworkItemLang(body: string): "he" | "ro" {
   const letter = /\p{L}/u.exec(body)?.[0];
   return letter && hebrewText.test(letter) ? "he" : "ro";
 }
+
+export const homeworkResults = ["correct", "incorrect", "unchecked"] as const;
+export type HomeworkResult = (typeof homeworkResults)[number];
+
+const trailingPunctuation = /[\s.,!?;:…'"”“„«»’‘׳״׃]+$/u;
+
+/**
+ * The form two answers are compared in: compatibility forms folded, lower
+ * case, no diacritics, niqqud or cantillation (so ş, ș and s are one letter),
+ * a maqaf read as a space, one space between words, and no punctuation or
+ * quotes at the end. Punctuation inside stays: "da, sigur" is not "da sigur".
+ *
+ * Lower case is case-folded too, without a locale: final ς is σ and ß is ss,
+ * the Unicode full folds that lowercasing misses for letters a student types.
+ */
+export function normalizeAnswer(value: string): string {
+  return value
+    .normalize("NFKC")
+    .toLowerCase()
+    .replaceAll("ς", "σ")
+    .replaceAll("ß", "ss")
+    .replaceAll("־", " ")
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .normalize("NFC")
+    .replace(/\s+/gu, " ")
+    .trim()
+    .replace(trailingPunctuation, "");
+}
+
+/** True when the answer, normalized, equals any normalized accepted answer. */
+export function checkAnswer(
+  answer: string,
+  accepted: readonly string[],
+): boolean {
+  const given = normalizeAnswer(answer);
+  return accepted.some((option) => normalizeAnswer(option) === given);
+}
+
+/** An answer as typed, trimmed. Punctuation alone is not an answer. */
+export const homeworkAnswerSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(500)
+  .refine((answer) => normalizeAnswer(answer) !== "", "Type an answer.");
+
+/** The body of POST /api/lesson-homework/attempts. */
+export const homeworkAttemptInputSchema = z
+  .object({ itemId: homeworkItemIdSchema, answer: homeworkAnswerSchema })
+  .strict();
+export type HomeworkAttemptInput = z.infer<typeof homeworkAttemptInputSchema>;
+
+const attemptFields = {
+  itemId: homeworkItemIdSchema,
+  answer: z.string(),
+  ts: z.number(),
+  seq: z.number().int(),
+};
+/**
+ * One saved answer. A checked answer carries the book answers it was checked
+ * against; an unchecked one never does.
+ */
+export const homeworkAttemptSchema = z.discriminatedUnion("result", [
+  z.object({
+    ...attemptFields,
+    result: z.enum(homeworkResults).exclude(["unchecked"]),
+    accepted: z.array(z.string()).min(1),
+  }),
+  z.object({ ...attemptFields, result: z.literal("unchecked") }),
+]);
+export type HomeworkAttempt = z.infer<typeof homeworkAttemptSchema>;
+
+/**
+ * True when `attempt` was saved after `other`: a later `ts`, or the same
+ * millisecond and a later server `seq`, the order the server shows.
+ */
+export function savedAfter(
+  attempt: HomeworkAttempt,
+  other: HomeworkAttempt | undefined,
+): boolean {
+  return (
+    !other ||
+    attempt.ts > other.ts ||
+    (attempt.ts === other.ts && attempt.seq > other.seq)
+  );
+}
+
+/** What a POST does. The teacher's writes nothing and checks nothing. */
+export const homeworkAttemptWriteSchema = z.discriminatedUnion("status", [
+  z.object({ status: z.literal("recorded"), attempt: homeworkAttemptSchema }),
+  z.object({ status: z.literal("teacher-skipped") }),
+]);
+export type HomeworkAttemptWrite = z.infer<typeof homeworkAttemptWriteSchema>;
+
+/** GET /api/lesson-homework/attempts: the latest answer per item. */
+export const homeworkAttemptsSchema = z.object({
+  attempts: z.array(homeworkAttemptSchema),
+});
+
+export const homeworkKeySchema = z
+  .object({
+    itemId: homeworkItemIdSchema,
+    answers: z.array(homeworkAnswerSchema).min(1).max(50),
+  })
+  .strict();
+export type HomeworkKey = z.infer<typeof homeworkKeySchema>;
+
+/** The key import file: `{ "keys": [{ "itemId": "hw:…", "answers": ["…"] }] }`. */
+export const homeworkKeysFileSchema = z
+  .object({ keys: z.array(homeworkKeySchema) })
+  .strict()
+  .superRefine((file, context) => {
+    const seen = new Set<string>();
+    for (const [index, { itemId }] of file.keys.entries()) {
+      if (seen.has(itemId))
+        context.addIssue({
+          code: "custom",
+          message: "This item id appears twice.",
+          path: ["keys", index, "itemId"],
+        });
+      seen.add(itemId);
+    }
+  });

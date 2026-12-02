@@ -6,7 +6,10 @@ import { join, resolve } from "node:path";
 import { randomBytes, randomUUID } from "node:crypto";
 import { createApplication } from "../server/index.ts";
 import { addDays, stateSchema } from "../src/model.ts";
-import { homeworkContentSchema } from "../src/lesson-homework.ts";
+import {
+  homeworkContentSchema,
+  homeworkKeysFileSchema,
+} from "../src/lesson-homework.ts";
 import { parseLessonPlanDatesCsv } from "../server/lesson-plan-dates.ts";
 import { previewAliases, previewWords } from "./preview-words.ts";
 import { jerusalemDate, jerusalemTime } from "../server/calendar.ts";
@@ -68,7 +71,8 @@ await app.store.addExamItems(
 // It also imports the invented date template and adds three lessons that share
 // one generic title, as synced lessons do: the template maps the first date to
 // plan 07 and the second to plan 08, which the fixture lacks. The third date
-// is not mapped.
+// is not mapped. With `fixture` it also imports the invented book answers in
+// scripts/lesson-homework-keys.example.json.
 const lessonHomework = process.env.PREVIEW_LESSON_HOMEWORK;
 if (lessonHomework && lessonHomework !== "empty")
   await app.store.addLessonHomework(
@@ -82,6 +86,17 @@ if (lessonHomework && lessonHomework !== "empty")
         ),
       ),
     ),
+  );
+if (lessonHomework === "fixture")
+  await app.store.addLessonHomeworkKeys(
+    homeworkKeysFileSchema.parse(
+      JSON.parse(
+        await readFile(
+          new URL("lesson-homework-keys.example.json", import.meta.url),
+          "utf8",
+        ),
+      ),
+    ).keys,
   );
 const weeklyDates = ["2030-01-06", "2030-01-13", "2030-01-20"];
 if (lessonHomework) {
