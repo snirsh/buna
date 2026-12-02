@@ -23,8 +23,12 @@ import example from "./lesson-homework-keys.example.json" with { type: "json" };
 // almost and a wrong answer show the book answer, Mark as correct turns the
 // wrong one into Marked correct, and a reload shows all four, filled in; the
 // teacher reads Marked correct with nothing to press. No field anywhere has a
-// "Try again" placeholder. Every catalog and answers response is read: none
-// holds a book answer for an item Snir has not answered. Needs
+// "Try again" placeholder. No text, field or live line ever shows a raw U+001E
+// or U+001F: a free answer holding one is refused, fill answers with a value
+// too many, saved through the API and one marked correct, read " / " in their
+// text fields, and either one pasted into a field becomes a space. Every
+// catalog and answers response is read: none holds a book answer for an item
+// Snir has not answered. Needs
 // a build (`npm run verify:homework-cards` builds). Screenshots and the video
 // go to HOMEWORK_CARDS_OUTPUT, by default artifacts/after next to the
 // repository, never into it. It runs Playwright's Chromium, or the browser at
@@ -137,10 +141,14 @@ function watch(page, as) {
     if (![catalogPath, answersPath, batchPath, markPath].includes(pathname))
       return;
     const sent =
-      pathname === batchPath
-        ? request.postDataJSON().attempts.map((entry) => entry.itemId)
-        : [];
-    if (as === "student" && pathname === batchPath && response.status() === 200)
+      request.method() !== "POST"
+        ? []
+        : pathname === batchPath
+          ? request.postDataJSON().attempts.map((entry) => entry.itemId)
+          : pathname === answersPath
+            ? [request.postDataJSON().itemId]
+            : [];
+    if (as === "student" && response.status() === 200)
       for (const id of sent) attempted.add(id);
     const allowed = new Set(attempted);
     const entry = { as, pathname, status: response.status(), allowed };
@@ -299,8 +307,37 @@ const settle = (page) =>
       ),
   );
 
-/** Each width: no sideways scroll, 44px card controls, a screenshot, an axe scan. */
+/**
+ * The page's text, every field's value and every live and status line hold no
+ * U+001E (the marked-correct prefix) or U+001F (the blank separator).
+ */
+async function assertNoSeparators(page, where) {
+  const leaks = await page.evaluate(() => {
+    const card = (element) =>
+      element.closest(".lesson-plan-item")?.querySelector(".lesson-plan-text")
+        ?.textContent;
+    return [
+      ...document.body.innerText.split("\n").map((line) => ["text", line]),
+      ...[...document.querySelectorAll("input, textarea")].map((field) => [
+        `${field.getAttribute("aria-label") ?? field.closest("label")?.firstChild?.textContent} in ${card(field)}`,
+        field.value,
+      ]),
+      ...[...document.querySelectorAll("[aria-live], [role=status]")].map(
+        (line) => [
+          `${line.getAttribute("role") ?? "aria-live"} in ${card(line)}`,
+          line.textContent,
+        ],
+      ),
+    ]
+      .filter(([, text]) => text.includes("\u001e") || text.includes("\u001f"))
+      .map(([place, text]) => `${place}: ${JSON.stringify(text)}`);
+  });
+  assert.deepEqual(leaks, [], `${where}: U+001E or U+001F shown raw`);
+}
+
+/** Each width: no raw separators, no sideways scroll, 44px card controls, a screenshot, an axe scan. */
 async function capture(page, name, restore = desk) {
+  await assertNoSeparators(page, name);
   await page.evaluate(() => document.fonts.ready);
   for (const [device, width, height] of devices) {
     await page.setViewportSize({ width, height });
@@ -471,6 +508,7 @@ async function walkthrough() {
   assert.match(await storyCard.root.textContent(), /No book answer/u);
   assert.equal(await s.entry.locator(".lesson-plan-note").count(), 0);
   assert.equal(await guarded(page), false, "a clean page leaves freely");
+  await assertNoSeparators(page, "student-saved");
   await pause();
 
   await save.button.click();
@@ -503,6 +541,7 @@ async function walkthrough() {
   assert.equal(await translate.answer.inputValue(), "");
   assert.equal(await negative.changed.inputValue(), "Zuzu stă lângă ușă.");
   assert.equal(await save.status.textContent(), "");
+  await assertNoSeparators(page, "student-after-reload");
   await s.toggle.scrollIntoViewIfNeeded();
   await pause();
   const path = join(
@@ -888,6 +927,7 @@ async function lenient() {
   for (const answer of keyOf(items.translate))
     assert.ok((await translate.root.textContent()).includes(answer));
   assert.equal(await guarded(page), false);
+  await assertNoSeparators(page, "student-marked");
 
   await page.reload();
   await s.toggle.click();
@@ -941,6 +981,117 @@ async function lenient() {
   await teacherView.context.close();
 }
 
+/**
+ * Separators never show raw. Through the API as Snir: a free answer holding
+ * U+001F is refused and saves nothing, while two two-blank answers with three
+ * values each save, the one with a book answer then marked correct, so each
+ * lands in a text field. After a reload each field reads " / " in their place
+ * and counts as no edit. U+001E and U+001F pasted into a blank or a text field
+ * become spaces, and save that way. The teacher reads them all.
+ */
+async function separators() {
+  const { context, page, traffic, ...s } = await open("student", {
+    viewport: desk,
+  });
+  const marked = page.waitForResponse(
+    (response) => new URL(response.url()).pathname === markPath,
+  );
+  const writes = await page.evaluate(
+    async (posts) => {
+      const results = [];
+      for (const [path, body] of posts) {
+        const response = await fetch(path, {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        });
+        results.push([
+          response.status,
+          (await response.json()).attempt?.result ?? null,
+        ]);
+      }
+      return results;
+    },
+    [
+      [
+        answersPath,
+        { itemId: items.translate, answer: "Autobuzul este\u001fverde." },
+      ],
+      [
+        answersPath,
+        { itemId: items.twoBlanks, answer: blanks("ia", "doarme", "acum") },
+      ],
+      [
+        answersPath,
+        { itemId: items.driver, answer: blanks("galbenă", "mare", "nouă") },
+      ],
+      [markPath, { itemId: items.twoBlanks }],
+    ],
+  );
+  assert.deepEqual(writes, [
+    [400, null],
+    [200, "wrong"],
+    [200, "unchecked"],
+    [200, "marked"],
+  ]);
+  await marked;
+  await Promise.all(responses);
+  await page.reload();
+  await s.toggle.click();
+  const translate = card(s.entry, "translate");
+  const twoBlanks = card(s.entry, "twoBlanks");
+  const driver = card(s.entry, "driver");
+  const save = planSave(s.entry);
+  await twoBlanks.status("Marked correct").waitFor();
+  await driver.status("Unchecked").waitFor();
+  await assertNoSeparators(page, "student-seeded");
+  await translate.status("Marked correct").waitFor();
+  assert.equal(
+    await translate.answer.inputValue(),
+    "Autobuzul este verde.",
+    "the refused answer saved nothing",
+  );
+  assert.equal(await twoBlanks.answer.inputValue(), "ia / doarme / acum");
+  assert.equal(await driver.answer.inputValue(), "galbenă / mare / nouă");
+  assert.equal(await guarded(page), false, "a shown separator is no edit");
+  await save.button.click();
+  await statusIs(save.status, "Nothing new to save.");
+
+  const oneBlank = card(s.entry, "oneBlank");
+  const storyCard = card(s.entry, "story");
+  await oneBlank.blank(1, 1).fill("coboară\u001eacum");
+  await storyCard.answer.fill("Zuzu merge.\u001fAcasă.\u001eGata.");
+  await assertNoSeparators(page, "student-pasted");
+  assert.equal(await oneBlank.blank(1, 1).inputValue(), "coboară acum");
+  assert.equal(await storyCard.answer.inputValue(), "Zuzu merge. Acasă. Gata.");
+  await save.button.click();
+  await statusIs(save.status, "Saved 2 answers: 1 not correct, 1 unchecked.");
+  assert.deepEqual(traffic.batches.at(-1), {
+    attempts: [
+      { itemId: items.oneBlank, answer: "coboară acum" },
+      { itemId: items.story, answer: "Zuzu merge. Acasă. Gata." },
+    ],
+  });
+  await capture(page, "student-separators");
+  await context.close();
+
+  const teacherView = await open("teacher", { viewport: desk });
+  await teacherView.toggle.click();
+  const markedCard = card(teacherView.entry, "twoBlanks");
+  await markedCard.status("Marked correct").waitFor();
+  assert.match(
+    await markedCard.root.textContent(),
+    /Snir’s answer:\s*ia \/ doarme \/ acum/u,
+  );
+  assert.match(
+    await card(teacherView.entry, "driver").root.textContent(),
+    /Snir’s answer:\s*galbenă \/ mare \/ nouă/u,
+  );
+  await capture(teacherView.page, "teacher-separators");
+  await teacherView.context.close();
+}
+
 let server = null;
 try {
   server = await boot();
@@ -948,6 +1099,7 @@ try {
   await edges();
   await teacher();
   await lenient();
+  await separators();
   await assertResponsesQuiet();
   await stop(server);
   server = null;
