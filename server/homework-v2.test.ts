@@ -914,7 +914,7 @@ test("the exercises import script previews, backs up and inserts, and refuses by
     assert.equal(applied.exitCode, 0, applied.stderr);
     assert.deepEqual(JSON.parse(applied.stdout), {
       mode: "apply",
-      plans: { inFile: 1, wouldInsert: 1, unchanged: 0, conflicts: 0 },
+      plans: { inFile: 1, inserted: 1, unchanged: 0, conflicts: 0 },
       items: { total: 4, unknownIds: 0, keyed: 2 },
       updates: 0,
       deletes: 0,
@@ -939,7 +939,7 @@ test("the exercises import script previews, backs up and inserts, and refuses by
     const again = await run(["--apply", file]);
     assert.deepEqual(JSON.parse(again.stdout).plans, {
       inFile: 1,
-      wouldInsert: 0,
+      inserted: 0,
       unchanged: 1,
       conflicts: 0,
     });
