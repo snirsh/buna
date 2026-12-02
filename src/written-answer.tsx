@@ -9,6 +9,7 @@ import {
   type Miss,
   type PracticeResult,
 } from "./practice";
+import type { ReviewResult } from "./enrichment";
 import type { Rating } from "./model";
 import type { PracticeMode } from "./practice-input";
 import { usePracticeKeys } from "./practice-gestures";
@@ -62,9 +63,21 @@ function nextStep(
     : "This word comes back once more before you finish.";
 }
 
+/** How the answer went, which picks the feedback colour and the review notes. */
+export function reviewResult(done: Done): ReviewResult {
+  if (isCorrect(done)) return "correct";
+  return done.result?.verdict === "close" ? "near_miss" : "wrong";
+}
+
+const tones = {
+  correct: "practice-correct",
+  near_miss: "practice-almost",
+  wrong: "practice-retry",
+} as const satisfies Record<ReviewResult, string>;
+
 /** The feedback block's class: green, amber or red. */
 export function feedbackClass(done: Done) {
-  return `answer-reveal practice-feedback ${isCorrect(done) ? "practice-correct" : done.result?.verdict === "close" ? "practice-almost" : "practice-retry"}`;
+  return `answer-reveal practice-feedback ${tones[reviewResult(done)]}`;
 }
 
 /**

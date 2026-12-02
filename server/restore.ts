@@ -34,6 +34,7 @@ const snapshotSchema = z.object({
     lesson_plan_dates: z.array(row).default([]),
     lesson_homework_keys: z.array(row).default([]),
     lesson_homework_attempts: z.array(row).default([]),
+    word_enrichment: z.array(row).default([]),
   }),
 });
 export type Snapshot = z.infer<typeof snapshotSchema>;
