@@ -278,7 +278,7 @@ export function displayAnswer(
  * The texts a check compares against the book answers. A fill answer reads as
  * its values joined by " ", ", " or " / ", and as the filled sentence; one
  * that does not decode reads with each separator as a space. A fill answer
- * with an empty blank has no reading, so it is never correct.
+ * with an empty value, decoded or not, has no reading, so it is never correct.
  */
 export function answerCandidates(
   shape: HomeworkInputShape,
@@ -286,7 +286,13 @@ export function answerCandidates(
 ): string[] {
   if (shape.kind !== "fill") return [answer];
   const values = decodeFillAnswer(answer, shape.blankCount);
-  if (!values) return [answer.replaceAll(fillSeparator, " ")];
+  if (!values) {
+    const separated = answer.split(fillSeparator);
+    return separated.length > 1 &&
+      separated.some((value) => value.trim() === "")
+      ? []
+      : [separated.join(" ")];
+  }
   if (values.includes("")) return [];
   return [
     ...new Set([
