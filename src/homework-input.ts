@@ -93,10 +93,11 @@ function asksForAnswer(text: string): boolean {
 
 /**
  * A group label that asks to change each item, read after any "Exercise 4 –":
- * a rewrite instruction that does not order the dialogue, a bare hint
+ * one hint to another ("prezent → trecut"), or, unless it orders the dialogue
+ * ("Arrange the dialogue (past)"), a rewrite instruction, a bare hint
  * ("שלילה", "Past forms") or a topic with a trailing "(hint)", when no word
  * outside the parentheses asks for an answer ("ביטויי זמן (עבר)" asks for
- * one), or one hint to another ("prezent → trecut").
+ * one).
  */
 function isChangeLabel(label: string): boolean {
   const topic = fold(label)
@@ -105,9 +106,10 @@ function isChangeLabel(label: string): boolean {
   const [from, to, ...more] = topic.split(arrowCue);
   const unhinted = withoutTrailingHint(topic);
   return (
-    (isRewriteInstruction(topic) && !dialogueOrder.test(topic)) ||
-    (unhinted !== null && !asksForAnswer(unhinted)) ||
-    (isHint(topic) && !asksForAnswer(topic)) ||
+    (!dialogueOrder.test(topic) &&
+      (isRewriteInstruction(topic) ||
+        (unhinted !== null && !asksForAnswer(unhinted)) ||
+        (isHint(topic) && !asksForAnswer(topic)))) ||
     (to !== undefined && more.length === 0 && isHint(from) && isHint(to))
   );
 }
