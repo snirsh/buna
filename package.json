@@ -40,6 +40,7 @@
     "verify:segmented": "node scripts/verify-segmented-ui.mjs",
     "verify:lesson-homework": "npm run build && node scripts/verify-lesson-homework-ui.mjs",
     "verify:homework-check": "npm run build && node scripts/verify-homework-check-ui.mjs",
+    "verify:homework-cards": "npm run build && node scripts/verify-homework-cards-ui.mjs",
     "verify:topics": "node scripts/verify-topics-ui.mjs"
   },
   "dependencies": {

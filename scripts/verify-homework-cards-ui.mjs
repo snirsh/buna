@@ -1,0 +1,731 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { mkdir, readdir, rename, rm } from "node:fs/promises";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { chromium } from "playwright";
+import { axeGate } from "./axe-gate.mjs";
+import fixture from "../server/lesson-homework.fixture.json" with { type: "json" };
+import example from "./lesson-homework-keys.example.json" with { type: "json" };
+
+// The homework cards, on a disposable preview with the invented fixture plans
+// and keys, on invented plan 05. As the student, on a phone and on video: fill
+// a one-blank and a two-blank card, change a given sentence and write free
+// text, then Save homework sends one request with only those four answers
+// and shows each result. Saving again sends nothing, and a reload shows every
+// answer in its card. A card's own Save sends that card alone, from the
+// keyboard too. A failed save keeps the text and a retry saves it; text typed
+// while a save is out stays unsaved. The same cards save inside the lesson
+// that plan 05 matches. The teacher reads Snir's answers on cards with no
+// fields, and her own save writes nothing. Every catalog and answers response
+// is read: none holds a book answer for an item Snir has not answered. Needs
+// a build (`npm run verify:homework-cards` builds). Screenshots and the video
+// go to HOMEWORK_CARDS_OUTPUT, by default artifacts/after next to the
+// repository, never into it. It runs Playwright's Chromium, or the browser at
+// CHROME_EXECUTABLE.
+const origin = "http://localhost:3188";
+const output =
+  process.env.HOMEWORK_CARDS_OUTPUT ??
+  fileURLToPath(new URL("../../artifacts/after/", import.meta.url));
+await mkdir(output, { recursive: true });
+for (const file of await readdir(output))
+  if (/^page@.+\.webm$/u.test(file)) await rm(join(output, file));
+const preview = fileURLToPath(new URL("preview-teacher.mjs", import.meta.url));
+const browser = await chromium.launch({
+  headless: true,
+  executablePath: process.env.CHROME_EXECUTABLE || undefined,
+});
+const devices = [
+  ["desktop", 1280, 900],
+  ["mobile", 390, 844],
+];
+const phone = { width: 390, height: 844 };
+const desk = { width: 1280, height: 900 };
+const axe = axeGate();
+const captured = [];
+const blocked = [];
+
+const plan = fixture.plans.find((entry) => entry.planKey === "05");
+const idOf = (body) => fixture.items.find((item) => item.body === body).id;
+const keyOf = (id) => example.keys.find((key) => key.itemId === id)?.answers;
+/** The spec's separator between blank values, U+001F. */
+const blanks = (...values) => values.join("\u001f");
+const items = {
+  oneBlank: idOf("Zuzu ___ din autobuz."),
+  twoBlanks: idOf("Zuzu ___ un bilet și ___ la fereastră."),
+  driver: idOf("Șoferul are o pălărie ___ și o geantă ___."),
+  plural: idOf("Rewrite in the plural: Pisica urcă în autobuz."),
+  negative: idOf("שנו לשלילה: Zuzu stă lângă ușă."),
+  translate: idOf("Tradu în română: האוטובוס כחול."),
+  story: idOf("Scrie două propoziții despre drumul lui Zuzu cu autobuzul."),
+};
+const body = (which) =>
+  fixture.items.find((item) => item.id === items[which]).body;
+/** Text only each card holds, in its body or its saved result. */
+const cardText = {
+  oneBlank: "din autobuz.",
+  twoBlanks: "la fereastră.",
+  driver: "Șoferul are",
+  plural: "Rewrite in the plural",
+  negative: "שנו לשלילה",
+  translate: "Tradu în română",
+  story: "Scrie două propoziții",
+};
+const lessonTitle = "Lesson 5 · fixture practice";
+const story = "Zuzu stă la geam. Autobuzul merge încet.";
+const allAccepted = example.keys.flatMap((key) => key.answers);
+/** Items Snir's saves have recorded so far; the teacher's writes add none. */
+const attempted = new Set();
+const responses = [];
+
+async function boot() {
+  const server = spawn(process.execPath, [preview], {
+    env: { ...process.env, PREVIEW_LESSON_HOMEWORK: "fixture" },
+    stdio: ["ignore", "pipe", "inherit"],
+  });
+  await new Promise((resolve, reject) => {
+    let seen = "";
+    server.stdout.on("data", (chunk) => {
+      seen += chunk;
+      if (seen.includes("Teacher preview:")) resolve();
+    });
+    server.once("exit", (code) =>
+      reject(new Error(`The preview server exited with ${code}.`)),
+    );
+  });
+  return server;
+}
+
+async function stop(server) {
+  if (!server || server.exitCode !== null) return;
+  const exited = new Promise((resolve) => server.once("exit", resolve));
+  server.kill("SIGTERM");
+  await exited;
+}
+
+const catalogPath = "/api/lesson-homework";
+const answersPath = "/api/lesson-homework/attempts";
+const batchPath = "/api/lesson-homework/attempts/batch";
+
+/**
+ * Keeps every homework response with the items allowed to carry book answers
+ * when it arrived, and every batch request, in order.
+ */
+function watch(page, as) {
+  const batches = [];
+  const gets = { catalog: 0, answers: 0 };
+  page.on("request", (request) => {
+    const { pathname } = new URL(request.url());
+    if (pathname === batchPath && request.method() === "POST")
+      batches.push(request.postDataJSON());
+    if (request.method() !== "GET") return;
+    if (pathname === catalogPath) gets.catalog += 1;
+    if (pathname === answersPath) gets.answers += 1;
+  });
+  page.on("response", (response) => {
+    const request = response.request();
+    const { pathname } = new URL(response.url());
+    if (![catalogPath, answersPath, batchPath].includes(pathname)) return;
+    const sent =
+      pathname === batchPath
+        ? request.postDataJSON().attempts.map((entry) => entry.itemId)
+        : [];
+    if (as === "student" && pathname === batchPath && response.status() === 200)
+      for (const id of sent) attempted.add(id);
+    const allowed = new Set(attempted);
+    responses.push(
+      response.text().then((text) => ({
+        as,
+        pathname,
+        status: response.status(),
+        text,
+        allowed,
+      })),
+    );
+  });
+  return { batches, gets };
+}
+
+/**
+ * No catalog response holds a book answer; an answers or batch response holds
+ * book answers only for items Snir had answered, and exactly their keys.
+ */
+async function assertResponsesQuiet() {
+  const seen = await Promise.all(responses);
+  const catalogs = seen.filter((entry) => entry.pathname === catalogPath);
+  assert.ok(catalogs.length > 0, "the catalog loaded");
+  for (const { text } of catalogs) {
+    assert.doesNotMatch(text, /"(?:answers|accepted)"/u);
+    for (const answer of allAccepted)
+      assert.ok(!text.includes(answer), `the catalog holds ${answer}`);
+  }
+  const answers = seen.filter(
+    (entry) => entry.pathname !== catalogPath && entry.status === 200,
+  );
+  assert.ok(answers.length > 0, "answers responses arrived");
+  for (const { pathname, text, allowed, as } of answers) {
+    const body = JSON.parse(text);
+    for (const attempt of body.attempts ?? []) {
+      if (!("accepted" in attempt)) continue;
+      assert.ok(
+        allowed.has(attempt.itemId),
+        `${as} ${pathname} holds the key of ${attempt.itemId}`,
+      );
+      assert.deepEqual(attempt.accepted, keyOf(attempt.itemId));
+    }
+    for (const key of example.keys.filter((key) => !allowed.has(key.itemId)))
+      for (const answer of key.answers)
+        assert.ok(!text.includes(answer), `${as} ${pathname} holds ${answer}`);
+  }
+  console.log(
+    `Read ${catalogs.length} catalog and ${answers.length} answers responses; ${attempted.size} items answered.`,
+  );
+}
+
+async function open(as, { video = false, viewport = phone } = {}) {
+  const context = await browser.newContext({
+    viewport,
+    ...(video ? { recordVideo: { dir: output, size: viewport } } : {}),
+  });
+  await context.route("**/*", (route) => {
+    const url = route.request().url();
+    if (new URL(url).origin === origin) return route.continue();
+    blocked.push(url);
+    return route.abort();
+  });
+  const page = await context.newPage();
+  page.setDefaultTimeout(10000);
+  const traffic = watch(page, as);
+  await page.goto(
+    origin + (as === "student" ? "/preview/student" : "/preview/start"),
+  );
+  await page.getByRole("button", { name: "Sign out", exact: true }).waitFor();
+  return { context, page, traffic, ...screen(page) };
+}
+
+const literal = (text) => text.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+
+function screen(page) {
+  const lessons = page.getByRole("region", {
+    name: "Your lessons",
+    exact: true,
+  });
+  const index = page.getByRole("region", {
+    name: /^Lesson plans with homework/,
+  });
+  const section = page.getByRole("region", {
+    name: "Homework from the lesson plan",
+    exact: true,
+  });
+  const name = new RegExp(`^${literal(plan.title)}`);
+  const toggle = index.getByRole("button", { name });
+  const entry = index
+    .locator(".lesson-plan-entry")
+    .filter({ has: page.getByRole("button", { name }) });
+  return { lessons, index, section, toggle, entry };
+}
+
+/** One card's controls and saved result, inside `scope`. */
+function card(scope, which) {
+  const root = scope
+    .locator(".lesson-plan-item")
+    .filter({ hasText: cardText[which] });
+  return {
+    root,
+    blank: (at, of) =>
+      root.getByRole("textbox", { name: `Blank ${at} of ${of}`, exact: true }),
+    answer: root.getByRole("textbox", { name: "Your answer", exact: true }),
+    changed: root.getByRole("textbox", {
+      name: "Your changed sentence",
+      exact: true,
+    }),
+    check: root.getByRole("button", { name: "Check", exact: true }),
+    save: root.getByRole("button", { name: "Save", exact: true }),
+    reset: root.getByRole("button", {
+      name: "Reset to the original",
+      exact: true,
+    }),
+    status: (label) =>
+      root.locator(".status").filter({ hasText: new RegExp(`^${label}$`) }),
+    note: root.locator(".lesson-plan-note"),
+    live: root.locator("[aria-live=polite]"),
+  };
+}
+
+/** A plan's Save homework button and its status line, inside `scope`. */
+function planSave(scope) {
+  const row = scope.locator(".lesson-plan-save");
+  return {
+    button: row.getByRole("button", { name: "Save homework", exact: true }),
+    status: row.getByRole("status"),
+  };
+}
+
+async function statusIs(locator, text) {
+  await locator.filter({ hasText: text }).waitFor();
+  assert.equal((await locator.textContent())?.trim(), text);
+}
+
+/** Whether leaving the page now would ask first. */
+const guarded = (page) =>
+  page.evaluate(() => {
+    const event = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(event);
+    return event.defaultPrevented;
+  });
+
+const focused = (locator) =>
+  locator.evaluate((element) => element === document.activeElement);
+
+const settle = (page) =>
+  page.evaluate(
+    () =>
+      new Promise((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(resolve)),
+      ),
+  );
+
+/** Each width: no sideways scroll, 44px card controls, a screenshot, an axe scan. */
+async function capture(page, name, restore = desk) {
+  await page.evaluate(() => document.fonts.ready);
+  for (const [device, width, height] of devices) {
+    await page.setViewportSize({ width, height });
+    await page.mouse.move(0, 0);
+    await settle(page);
+    assert.equal(
+      await page.evaluate(
+        () =>
+          document.documentElement.scrollWidth <=
+          document.documentElement.clientWidth,
+      ),
+      true,
+      `${name} overflows at ${width}px`,
+    );
+    const small = await page.evaluate(() =>
+      [
+        ...document.querySelectorAll(
+          ".lesson-plan-item :is(input, textarea, button), .lesson-plan-save > button",
+        ),
+      ]
+        .filter(
+          (element) =>
+            element.checkVisibility() &&
+            element.getBoundingClientRect().height < 44,
+        )
+        .map((element) => element.outerHTML.slice(0, 80)),
+    );
+    assert.deepEqual(small, [], `${name} ${device}: card controls under 44px`);
+    const path = join(output, `homework-cards-${name}-${device}.png`);
+    await page.screenshot({ path, fullPage: true, animations: "disabled" });
+    captured.push(path);
+    await axe.scan(page, name, device);
+  }
+  await page.setViewportSize(restore);
+  await settle(page);
+}
+
+/** Every field is tagged with a direction and a language. */
+async function assertTagged(scope) {
+  const fields = scope.locator(".lesson-plan-item :is(input, textarea)");
+  const count = await fields.count();
+  assert.ok(count > 0);
+  for (let at = 0; at < count; at += 1) {
+    assert.equal(await fields.nth(at).getAttribute("dir"), "auto");
+    assert.match(
+      (await fields.nth(at).getAttribute("lang")) ?? "",
+      /^(?:ro|he)$/u,
+    );
+  }
+}
+
+/**
+ * Plan 05 on a phone, on video: four cards answered and saved in one request,
+ * nothing sent the second time, everything back after a reload, then one
+ * card at a time from the keyboard.
+ */
+async function walkthrough() {
+  const { context, page, traffic, ...s } = await open("student", {
+    video: true,
+  });
+  const pause = () => page.waitForTimeout(600);
+  await s.toggle.scrollIntoViewIfNeeded();
+  await pause();
+  await s.toggle.click();
+  const oneBlank = card(s.entry, "oneBlank");
+  const twoBlanks = card(s.entry, "twoBlanks");
+  const plural = card(s.entry, "plural");
+  const negative = card(s.entry, "negative");
+  const translate = card(s.entry, "translate");
+  const storyCard = card(s.entry, "story");
+  const save = planSave(s.entry);
+  await oneBlank.blank(1, 1).waitFor();
+  assert.equal(await s.entry.locator(".lesson-plan-item").count(), 7);
+  assert.equal(
+    await s.entry.getByRole("heading", { level: 4 }).count(),
+    3,
+    "group labels stay headings, not cards",
+  );
+  await assertTagged(s.entry);
+  assert.equal(await negative.changed.inputValue(), "Zuzu stă lângă ușă.");
+  assert.equal(await negative.changed.getAttribute("lang"), "ro");
+  assert.equal(
+    await negative.root
+      .getByText(body("negative"), { exact: true })
+      .getAttribute("lang"),
+    "he",
+  );
+  const described = await oneBlank.blank(1, 1).getAttribute("aria-describedby");
+  assert.match(
+    await page.locator(`[id="${described}"]`).textContent(),
+    /^Zuzu .*din autobuz\.$/u,
+    "a blank is described by its sentence",
+  );
+  assert.equal(await save.status.textContent(), "");
+
+  await oneBlank.blank(1, 1).scrollIntoViewIfNeeded();
+  await oneBlank.blank(1, 1).pressSequentially("coboară", { delay: 40 });
+  await twoBlanks.blank(1, 2).pressSequentially("ia", { delay: 40 });
+  await twoBlanks.blank(2, 2).pressSequentially("doarme", { delay: 40 });
+  await pause();
+  await plural.changed.scrollIntoViewIfNeeded();
+  await plural.changed.fill("");
+  await plural.changed.pressSequentially("Pisicile urcă în autobuz.", {
+    delay: 30,
+  });
+  await pause();
+  await storyCard.answer.scrollIntoViewIfNeeded();
+  await storyCard.answer.pressSequentially(story, { delay: 20 });
+  await pause();
+  for (const changed of [oneBlank, twoBlanks, plural, storyCard])
+    assert.equal(await changed.note.textContent(), "Not saved yet");
+  assert.equal(await translate.note.count(), 0);
+  await statusIs(save.status, "4 answers not saved yet.");
+  assert.equal(await guarded(page), true, "leaving asks while text is unsaved");
+  assert.deepEqual(traffic.batches, [], "typing sends nothing");
+  await axe.scan(page, "student-unsaved", "mobile");
+
+  await save.button.scrollIntoViewIfNeeded();
+  await save.button.click();
+  await statusIs(
+    save.status,
+    "Saved 4 answers: 2 correct, 1 not correct, 1 unchecked.",
+  );
+  assert.equal(await focused(save.button), true, "focus stays on the button");
+  assert.deepEqual(traffic.batches, [
+    {
+      attempts: [
+        { itemId: items.oneBlank, answer: "coboară" },
+        { itemId: items.twoBlanks, answer: blanks("ia", "doarme") },
+        { itemId: items.plural, answer: "Pisicile urcă în autobuz." },
+        { itemId: items.story, answer: story },
+      ],
+    },
+  ]);
+  await oneBlank.status("Correct").waitFor();
+  await twoBlanks.status("Not correct").waitFor();
+  for (const answer of keyOf(items.twoBlanks))
+    assert.ok((await twoBlanks.root.textContent()).includes(answer));
+  assert.match(
+    await twoBlanks.root.textContent(),
+    /Your answer:\s*Zuzu ia un bilet și doarme la fereastră\./u,
+  );
+  await plural.status("Correct").waitFor();
+  await storyCard.status("Unchecked").waitFor();
+  assert.match(await storyCard.root.textContent(), /No book answer/u);
+  assert.equal(await s.entry.locator(".lesson-plan-note").count(), 0);
+  assert.equal(await guarded(page), false, "a clean page leaves freely");
+  await pause();
+
+  await save.button.click();
+  await statusIs(save.status, "Nothing new to save.");
+  assert.equal(traffic.batches.length, 1, "nothing new sends nothing");
+  await translate.check.click();
+  await translate.note.filter({ hasText: "Type an answer first." }).waitFor();
+  assert.equal(await translate.live.textContent(), "Type an answer first.");
+  await plural.check.click();
+  await plural.note
+    .filter({ hasText: "This answer is already saved." })
+    .waitFor();
+  assert.equal(traffic.batches.length, 1, "a refused card sends nothing");
+  await pause();
+
+  traffic.gets.catalog = 0;
+  traffic.gets.answers = 0;
+  await page.reload();
+  await s.toggle.click();
+  await oneBlank.status("Correct").waitFor();
+  assert.deepEqual(traffic.gets, { catalog: 1, answers: 1 });
+  assert.equal(await oneBlank.blank(1, 1).inputValue(), "coboară");
+  assert.equal(await twoBlanks.blank(1, 2).inputValue(), "ia");
+  assert.equal(await twoBlanks.blank(2, 2).inputValue(), "doarme");
+  await twoBlanks.status("Not correct").waitFor();
+  assert.equal(await plural.changed.inputValue(), "Pisicile urcă în autobuz.");
+  await plural.status("Correct").waitFor();
+  assert.equal(await storyCard.answer.inputValue(), story);
+  await storyCard.status("Unchecked").waitFor();
+  assert.equal(await translate.answer.inputValue(), "");
+  assert.equal(await negative.changed.inputValue(), "Zuzu stă lângă ușă.");
+  assert.equal(await save.status.textContent(), "");
+  await s.toggle.scrollIntoViewIfNeeded();
+  await pause();
+  const path = join(
+    output,
+    "homework-cards-student-plan05-after-reload-390.png",
+  );
+  await page.evaluate(() => document.fonts.ready);
+  await s.entry.screenshot({ path, animations: "disabled" });
+  captured.push(path);
+  await axe.scan(page, "student-after-reload", "mobile");
+
+  // Reset gives the original sentence back as an edit.
+  await plural.reset.click();
+  assert.equal(await plural.changed.inputValue(), "Pisica urcă în autobuz.");
+  assert.equal(await plural.note.textContent(), "Not saved yet");
+  await plural.changed.fill("Pisicile urcă în autobuz.");
+  assert.equal(await plural.note.count(), 0);
+
+  // From the keyboard: Tab between blanks, Enter saves that card alone.
+  const driver = card(s.entry, "driver");
+  await driver.blank(1, 2).scrollIntoViewIfNeeded();
+  await driver.blank(1, 2).focus();
+  await page.keyboard.type("galbenă", { delay: 40 });
+  await page.keyboard.press("Tab");
+  assert.equal(await focused(driver.blank(2, 2)), true, "Tab reaches blank 2");
+  await page.keyboard.type("mare", { delay: 40 });
+  await pause();
+  await page.keyboard.press("Enter");
+  await driver.status("Unchecked").waitFor();
+  assert.deepEqual(traffic.batches.at(-1), {
+    attempts: [{ itemId: items.driver, answer: blanks("galbenă", "mare") }],
+  });
+  assert.equal(
+    await driver.live.textContent(),
+    "Saved: Șoferul are o pălărie galbenă și o geantă mare. Unchecked, no book answer.",
+  );
+  assert.equal(await focused(driver.blank(2, 2)), true, "focus stays put");
+  await page.keyboard.press("Tab");
+  assert.equal(await focused(driver.save), true, "Tab reaches the card's Save");
+  await pause();
+
+  // Enter in a text field is a new line; the card's Save sends it.
+  const sent = traffic.batches.length;
+  await negative.changed.scrollIntoViewIfNeeded();
+  await negative.changed.fill("Zuzu nu stă lângă ușă.");
+  await negative.changed.press("End");
+  await negative.changed.press("Enter");
+  assert.equal(await negative.changed.inputValue(), "Zuzu nu stă lângă ușă.\n");
+  assert.equal(
+    traffic.batches.length,
+    sent,
+    "Enter in a text field sends nothing",
+  );
+  await negative.save.click();
+  await negative.status("Unchecked").waitFor();
+  assert.deepEqual(traffic.batches.at(-1), {
+    attempts: [{ itemId: items.negative, answer: "Zuzu nu stă lângă ușă." }],
+  });
+  assert.equal(await negative.changed.inputValue(), "Zuzu nu stă lângă ușă.");
+  await pause();
+  await pause();
+  assert.equal(await guarded(page), false);
+
+  const video = page.video();
+  await context.close();
+  const target = join(output, "homework-cards-walkthrough.webm");
+  await rename(await video.path(), target);
+  captured.push(target);
+}
+
+/** Failures keep the text; a save in flight keeps what is typed meanwhile. */
+async function edges() {
+  const { context, page, traffic, ...s } = await open("student", {
+    viewport: desk,
+  });
+  await s.toggle.click();
+  const storyCard = card(s.entry, "story");
+  const twoBlanks = card(s.entry, "twoBlanks");
+  const save = planSave(s.entry);
+  await storyCard.status("Unchecked").waitFor();
+
+  const later = "Zuzu stă la geam. Autobuzul merge repede.";
+  await page.route(`**${batchPath}`, (route) =>
+    route.fulfill({ status: 500, json: { error: "Down." } }),
+  );
+  await storyCard.answer.fill(later);
+  await save.button.click();
+  const kept = "Your answer was not saved, but your text is kept. Try again.";
+  await statusIs(save.status, kept);
+  await storyCard.note.filter({ hasText: kept }).waitFor();
+  assert.equal(await storyCard.answer.inputValue(), later);
+  assert.equal(await guarded(page), true);
+  await storyCard.root.scrollIntoViewIfNeeded();
+  await capture(page, "student-failed");
+  await page.unroute(`**${batchPath}`);
+  await save.button.click();
+  await statusIs(save.status, "Saved 1 answer: 1 unchecked.");
+  assert.equal(await storyCard.note.count(), 0);
+  assert.match(await storyCard.root.textContent(), /merge repede/u);
+
+  await page.route(`**${batchPath}`, (route) =>
+    route.fulfill({ status: 401, json: { error: "Sign in to continue." } }),
+  );
+  await storyCard.answer.fill(story);
+  await save.button.click();
+  await statusIs(save.status, "Sign in again to save your answers.");
+  assert.equal(await storyCard.answer.inputValue(), story);
+  await page.unroute(`**${batchPath}`);
+  await save.button.click();
+  await statusIs(save.status, "Saved 1 answer: 1 unchecked.");
+
+  // Typed while the save is out: kept, and still unsaved afterwards.
+  let release = () => {};
+  const held = new Promise((resolve) => (release = resolve));
+  await page.route(`**${batchPath}`, async (route) => {
+    await held;
+    await route.fallback();
+  });
+  await twoBlanks.blank(1, 2).fill("cumpără");
+  await twoBlanks.blank(2, 2).fill("stă");
+  await twoBlanks.check.click();
+  await twoBlanks.note.filter({ hasText: "Saving…" }).waitFor();
+  assert.equal(await twoBlanks.check.getAttribute("aria-disabled"), "true");
+  await statusIs(save.status, "Saving 1 answer…");
+  await twoBlanks.root.scrollIntoViewIfNeeded();
+  await capture(page, "student-saving");
+  await twoBlanks.blank(2, 2).fill("stă jos");
+  await twoBlanks.check.click({ force: true });
+  release();
+  await twoBlanks.status("Correct").waitFor();
+  await page.unroute(`**${batchPath}`);
+  assert.deepEqual(traffic.batches.at(-1), {
+    attempts: [{ itemId: items.twoBlanks, answer: blanks("cumpără", "stă") }],
+  });
+  assert.equal(
+    traffic.batches.filter((batch) =>
+      batch.attempts.some((entry) => entry.itemId === items.twoBlanks),
+    ).length,
+    1,
+    "a second press while saving sends nothing",
+  );
+  assert.equal(await twoBlanks.blank(2, 2).inputValue(), "stă jos");
+  assert.equal(await twoBlanks.note.textContent(), "Not saved yet");
+  await statusIs(save.status, "1 answer not saved yet.");
+  await save.button.click();
+  await statusIs(save.status, "Saved 1 answer: 1 not correct.");
+  await twoBlanks.status("Not correct").waitFor();
+  assert.equal(await guarded(page), false);
+
+  await s.toggle.scrollIntoViewIfNeeded();
+  await capture(page, "student-index");
+
+  // Inside the lesson that plan 05 matches: the same cards and Save homework.
+  await s.lessons.getByRole("button", { name: lessonTitle }).click();
+  await s.section.waitFor();
+  const inLesson = card(s.section, "translate");
+  assert.equal(
+    await card(s.section, "oneBlank").blank(1, 1).inputValue(),
+    "coboară",
+  );
+  await inLesson.answer.fill("autobuzul este ALBASTRU");
+  const sent = traffic.batches.length;
+  await planSave(s.section).button.click();
+  await statusIs(planSave(s.section).status, "Saved 1 answer: 1 correct.");
+  assert.equal(traffic.batches.length, sent + 1);
+  assert.deepEqual(traffic.batches.at(-1), {
+    attempts: [{ itemId: items.translate, answer: "autobuzul este ALBASTRU" }],
+  });
+  await inLesson.status("Correct").waitFor();
+  for (const answer of keyOf(items.translate))
+    assert.ok((await inLesson.root.textContent()).includes(answer));
+  await inLesson.root.scrollIntoViewIfNeeded();
+  await capture(page, "student-lesson");
+  await context.close();
+}
+
+/** The teacher reads Snir's answers on cards with no fields and writes nothing. */
+async function teacher() {
+  const { context, page, traffic, ...s } = await open("teacher", {
+    viewport: desk,
+  });
+  await s.toggle.click();
+  const oneBlank = card(s.entry, "oneBlank");
+  await oneBlank.status("Correct").waitFor();
+  assert.match(
+    await oneBlank.root.textContent(),
+    /Snir’s answer:\s*Zuzu coboară din autobuz\./u,
+  );
+  await card(s.entry, "twoBlanks").status("Not correct").waitFor();
+  assert.match(
+    await card(s.entry, "twoBlanks").root.textContent(),
+    /Zuzu cumpără un bilet și stă jos la fereastră\./u,
+  );
+  await card(s.entry, "plural").status("Correct").waitFor();
+  await card(s.entry, "story").status("Unchecked").waitFor();
+  const writes =
+    /^(?:Check|Save|Save homework|Reset to the original|Fill in the blanks instead)$/u;
+  assert.equal(
+    await s.index
+      .locator(".lesson-plan-item input, .lesson-plan-item textarea")
+      .count(),
+    0,
+  );
+  assert.equal(await s.index.getByRole("textbox").count(), 0);
+  assert.equal(await s.index.getByRole("button", { name: writes }).count(), 0);
+  assert.equal(await s.index.locator("form").count(), 0);
+  await capture(page, "teacher-index");
+
+  const before = await page.evaluate(
+    async (path) => (await fetch(path)).json(),
+    answersPath,
+  );
+  const write = await page.evaluate(
+    async ({ path, itemId }) => {
+      const response = await fetch(path, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          attempts: [{ itemId, answer: "Zuzu zboară." }],
+        }),
+      });
+      return { status: response.status, body: await response.json() };
+    },
+    { path: batchPath, itemId: items.translate },
+  );
+  assert.deepEqual(write, { status: 200, body: { status: "teacher-skipped" } });
+  const after = await page.evaluate(
+    async (path) => (await fetch(path)).json(),
+    answersPath,
+  );
+  assert.deepEqual(after, before, "the teacher's save changes no answer");
+  assert.equal(traffic.batches.length, 1);
+
+  await s.lessons.getByRole("button", { name: lessonTitle }).click();
+  await card(s.section, "translate").status("Correct").waitFor();
+  assert.equal(await s.section.getByRole("textbox").count(), 0);
+  assert.equal(
+    await s.section.getByRole("button", { name: writes }).count(),
+    0,
+  );
+  await card(s.section, "translate").root.scrollIntoViewIfNeeded();
+  await capture(page, "teacher-lesson");
+  await context.close();
+}
+
+let server = null;
+try {
+  server = await boot();
+  await walkthrough();
+  await edges();
+  await teacher();
+  await assertResponsesQuiet();
+  await stop(server);
+  server = null;
+  axe.report();
+  console.log(
+    `Homework cards verified. ${blocked.length} request(s) leaving the origin were aborted. Captures:\n${captured.join("\n")}`,
+  );
+} finally {
+  axe.print();
+  await browser.close();
+  await stop(server);
+}
