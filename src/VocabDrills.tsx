@@ -1,6 +1,12 @@
 import { useEffect, useRef, useState, type FormEvent, type RefObject } from "react";
 import { Check, Shuffle } from "lucide-react";
 import { ApiError, request, successSchema } from "./api";
+import {
+  wordEntryId,
+  type EnrichmentEntries,
+  type ReviewResult,
+} from "./enrichment";
+import { EnrichmentPanel, useEnrichment } from "./EnrichmentPanel";
 import { todayInIsrael, type Rating, type Word } from "./model";
 import { RomanianSpeech } from "./RomanianSpeech";
 import {
@@ -30,6 +36,15 @@ const tones: Record<Rating, string> = {
   difficult: "practice-almost",
   forgot: "practice-retry",
 };
+const results: Record<Rating, ReviewResult> = {
+  easy: "correct",
+  difficult: "near_miss",
+  forgot: "wrong",
+};
+
+/** A choice card's answer: the Romanian of the word its prompt means. */
+const answerOf = (card: ChoiceCard) =>
+  card.options.find((option) => option.id === card.wordId)?.text ?? "";
 
 /** Hebrew can mix directions, so it takes `dir="auto"`. English and Romanian don't. */
 const meaningText = (lang: MeaningLang) =>
@@ -70,6 +85,13 @@ export function VocabDrills({
   const [graded, setGraded] = useState<Graded[]>([]);
   const title = useRef<HTMLHeadingElement>(null);
   const result = useRef<HTMLHeadingElement>(null);
+  // Match cards have four words and no single one to explain, so only choice
+  // cards ask.
+  const enrichment = useEnrichment({
+    keys: round.cards.flatMap((card) =>
+      card.kind === "choice" ? [wordEntryId(answerOf(card))] : [],
+    ),
+  });
 
   useEffect(() => {
     const controller = new AbortController();
@@ -240,6 +262,7 @@ export function VocabDrills({
               heading={result}
               last={index + 1 >= round.cards.length}
               onNext={next}
+              enrichment={enrichment}
             />
           ) : (
             <form className="written-answer" onSubmit={check}>
@@ -299,39 +322,48 @@ function ChoiceFeedback({
   heading,
   last,
   onNext,
+  enrichment,
 }: {
   card: ChoiceCard;
   choice: string;
   heading: RefObject<HTMLHeadingElement | null>;
   last: boolean;
   onNext: () => void;
+  enrichment: EnrichmentEntries;
 }) {
   const rating = choiceRating(card, choice);
   const text = (id: string) => card.options.find((option) => option.id === id)?.text ?? "";
-  const answer = text(card.wordId);
+  const answer = answerOf(card);
   return (
-    <div className={`answer-reveal practice-feedback ${tones[rating]}`} role="status">
-      <h3 ref={heading} tabIndex={-1}>
-        {rating === "easy" && (
-          <span className="result-mark" aria-hidden="true">
-            <Check size={16} strokeWidth={2.4} />
-          </span>
-        )}
-        {rating === "easy" ? "Correct" : "Not quite"}
-      </h3>
-      <p className="submitted-answer">
-        Your answer: <strong lang="ro">{text(choice)}</strong>
-      </p>
-      {rating !== "easy" && (
-        <p>
-          Answer: <strong lang="ro">{answer}</strong>
+    <>
+      <div className={`answer-reveal practice-feedback ${tones[rating]}`} role="status">
+        <h3 ref={heading} tabIndex={-1}>
+          {rating === "easy" && (
+            <span className="result-mark" aria-hidden="true">
+              <Check size={16} strokeWidth={2.4} />
+            </span>
+          )}
+          {rating === "easy" ? "Correct" : "Not quite"}
+        </h3>
+        <p className="submitted-answer">
+          Your answer: <strong lang="ro">{text(choice)}</strong>
         </p>
-      )}
-      <RomanianSpeech text={answer} />
-      <button type="button" className="button button-primary" onClick={onNext}>
-        {last ? "Finish" : "Next"}
-      </button>
-    </div>
+        {rating !== "easy" && (
+          <p>
+            Answer: <strong lang="ro">{answer}</strong>
+          </p>
+        )}
+        <RomanianSpeech text={answer} />
+        <button type="button" className="button button-primary" onClick={onNext}>
+          {last ? "Finish" : "Next"}
+        </button>
+      </div>
+      <EnrichmentPanel
+        body={enrichment[wordEntryId(answer)]}
+        result={results[rating]}
+        word={answer}
+      />
+    </>
   );
 }
 
