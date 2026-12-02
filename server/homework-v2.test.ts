@@ -368,6 +368,19 @@ test("the mutation checker rejects each forbidden SQL form in its own scan", asy
       sql("TRUNCATE", "TABLE", "scratch,", "lesson_homework", "CASCADE"),
     ],
     [
+      "js-single-quote-semi.ts",
+      [
+        "const sql = '",
+        ["INSERT", "INTO", "lesson_homework", "(id)", "VALUES", "("].join(" "),
+        "\\'",
+        "a;b",
+        "\\'",
+        ") ON CONFLICT (id) DO ",
+        ["UPDATE", "SET", "id", "=", "EXCLUDED.id"].join(" "),
+        "';",
+      ].join(""),
+    ],
+    [
       "conflict-semicolon-value.ts",
       sql(
         "INSERT",

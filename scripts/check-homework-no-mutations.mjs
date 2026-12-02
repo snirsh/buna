@@ -287,6 +287,7 @@ function sqlUncomment(text, sql) {
  */
 function uncommented(source) {
   let out = "";
+  const sqlChunks = [];
   let i = 0;
   let canRegex = true;
 
@@ -409,7 +410,9 @@ function uncommented(source) {
     const decoded = readDecodedUntil(
       () => source[i] === quote || source[i] === "\n" || source[i] === "\r",
     );
-    out += sqlUncomment(decoded, newSql());
+    const sqlText = sqlUncomment(decoded, newSql());
+    sqlChunks.push(sqlText);
+    out += sqlText;
     if (source[i] === quote) {
       out += quote;
       i += 1;
@@ -449,16 +452,20 @@ function uncommented(source) {
     out += "`";
     i += 1;
     const sql = newSql();
+    let sqlText = "";
     while (i < source.length) {
       if (source[i] === "`") {
         out += "`";
         i += 1;
+        sqlChunks.push(sqlText);
         return;
       }
       if (source[i] === "$" && source[i + 1] === "{") {
         const folded = constantInterpolation();
         if (folded !== null) {
-          out += sqlUncomment(folded, sql);
+          const piece = sqlUncomment(folded, sql);
+          sqlText += piece;
+          out += piece;
           continue;
         }
         out += "${";
@@ -474,8 +481,11 @@ function uncommented(source) {
       const chunk = readDecodedUntil(
         () => source[i] === "`" || (source[i] === "$" && source[i + 1] === "{"),
       );
-      out += sqlUncomment(chunk, sql);
+      const piece = sqlUncomment(chunk, sql);
+      sqlText += piece;
+      out += piece;
     }
+    sqlChunks.push(sqlText);
   }
 
   function scanCode({ untilUnmatchedBrace = false } = {}) {
@@ -620,14 +630,17 @@ function uncommented(source) {
   }
 
   scanCode();
-  return out;
+  return { js: out, sqlChunks };
+}
+
+function hasMutation(text) {
+  return statements(text).some((statement) => mutation.test(statement));
 }
 
 const violations = [];
 for (const file of files) {
-  const source = uncommented(await readFile(file, "utf8"));
-  if (statements(source).some((statement) => mutation.test(statement)))
-    violations.push(file);
+  const { js, sqlChunks } = uncommented(await readFile(file, "utf8"));
+  if (hasMutation(js) || sqlChunks.some(hasMutation)) violations.push(file);
 }
 assert.deepEqual(violations, [], "no homework table mutation SQL is allowed");
 process.stdout.write(
