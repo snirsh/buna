@@ -363,7 +363,7 @@ test("an answer is graded in its exercise's shape, again on every read, and stor
           .result;
       const words = itemOf("reorder_words");
       // Before plan 09 has exercises its items are short answers.
-      assert.equal(await answer(words, "este pâinea caldă"), "almost");
+      assert.equal(await answer(words, "este pâinea caldă"), "correct");
       await addRevision(store, "09", 2, JSON.stringify(exercises));
       assert.equal((await latestBy(call, owner)).get(words)?.result, "wrong");
 

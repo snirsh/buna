@@ -14,24 +14,25 @@ export type Grade = "correct" | "almost" | "wrong" | "unchecked";
 /**
  * What each item type forgives besides an equal fold. `articles`: a leading
  * un/o/unei/unui or Hebrew ה before a single word. `almost`: a few typos.
- * `anyOrder`: the same words in another order is almost.
+ * `otherOrder`: what the same words in another order earn, if anything. An
+ * error item's mistake can be the order itself, so there it is only almost.
  */
 const rules: Record<
   ItemType,
-  { articles: boolean; almost: boolean; anyOrder: boolean }
+  { articles: boolean; almost: boolean; otherOrder?: "correct" | "almost" }
 > = {
-  fill_blank: { articles: false, almost: true, anyOrder: false },
-  translate: { articles: true, almost: true, anyOrder: true },
-  short_answer: { articles: true, almost: true, anyOrder: true },
-  transform: { articles: false, almost: true, anyOrder: true },
-  error_correct: { articles: false, almost: true, anyOrder: true },
-  reorder_words: { articles: false, almost: false, anyOrder: false },
-  reorder_dialogue: { articles: false, almost: false, anyOrder: false },
-  read_answer: { articles: true, almost: true, anyOrder: true },
-  match: { articles: false, almost: false, anyOrder: false },
-  open: { articles: true, almost: true, anyOrder: true },
-  free_write: { articles: true, almost: true, anyOrder: true },
-  task: { articles: true, almost: true, anyOrder: true },
+  fill_blank: { articles: false, almost: true },
+  translate: { articles: true, almost: true, otherOrder: "correct" },
+  short_answer: { articles: true, almost: true, otherOrder: "correct" },
+  transform: { articles: false, almost: true, otherOrder: "correct" },
+  error_correct: { articles: false, almost: true, otherOrder: "almost" },
+  reorder_words: { articles: false, almost: false },
+  reorder_dialogue: { articles: false, almost: false },
+  read_answer: { articles: true, almost: true, otherOrder: "correct" },
+  match: { articles: false, almost: false },
+  open: { articles: true, almost: true, otherOrder: "correct" },
+  free_write: { articles: true, almost: true, otherOrder: "correct" },
+  task: { articles: true, almost: true, otherOrder: "correct" },
 };
 
 /**
@@ -129,12 +130,10 @@ function gradeFolded(
   if (typedBare !== null || bookBare !== null)
     pairs.push([typedBare ?? typed, bookBare ?? book]);
   if (pairs.some(([a, b]) => a === b)) return "correct";
+  if (rule.otherOrder && pairs.some(([a, b]) => sameWords(a, b)))
+    return rule.otherOrder;
   if (!rule.almost || length(typed) < 3) return "wrong";
-  return pairs.some(
-    ([a, b]) =>
-      withinTypos(a, b, typoLimit(length(b))) ||
-      (rule.anyOrder && sameWords(a, b)),
-  )
+  return pairs.some(([a, b]) => withinTypos(a, b, typoLimit(length(b))))
     ? "almost"
     : "wrong";
 }
