@@ -1,0 +1,324 @@
+{
+  "format": "buna-word-enrichment",
+  "version": 1,
+  "entries": [
+    {
+      "entry_id": "hw:09:8cf081352b",
+      "revision": 1,
+      "kind": "homework",
+      "body": {
+        "examples": [
+          {
+            "ro": "Fixture: phrase, exemplul unu.",
+            "he": "פיקסצ'ר: דוגמה ראשונה.",
+            "en": "Fixture: phrase, example one."
+          },
+          {
+            "ro": "Fixture: cuvântfoartelungfărăniciunspațiucuvântfoartelungfărăniciunspațiucuvântfoartelungfărăniciunspațiu",
+            "he": "פיקסצ'ר: מילהארוכהמאודבליאףרווחמילהארוכהמאודבליאףרווחמילהארוכהמאודבליאףרווח",
+            "en": "Fixture: a long line that must wrap."
+          }
+        ],
+        "related": [
+          {
+            "ro": "fixture",
+            "rel": "same_group",
+            "he": "פיקסצ'ר",
+            "en": "fixture"
+          }
+        ],
+        "usage": {
+          "en": "Fixture: phrase, how it is used.",
+          "he": "פיקסצ'ר: איך משתמשים.",
+          "grammar": ["Fixture: phrase, grammar line."]
+        },
+        "review_notes": [
+          {
+            "when": "after_correct",
+            "en": "Fixture: phrase, after a correct answer.",
+            "he": "פיקסצ'ר: אחרי תשובה נכונה."
+          },
+          {
+            "when": "after_wrong",
+            "en": "Fixture: phrase, after a wrong answer.",
+            "he": "פיקסצ'ר: אחרי תשובה שגויה."
+          },
+          {
+            "when": "always",
+            "en": "Fixture: phrase, every time.",
+            "he": "פיקסצ'ר: בכל פעם."
+          }
+        ]
+      },
+      "source": "fixture",
+      "generator": "fixture-generator",
+      "verifier": "fixture-verifier",
+      "verified_at": 1764633600000
+    },
+    {
+      "entry_id": "hw:09:194538fedb",
+      "revision": 1,
+      "kind": "homework",
+      "body": {
+        "examples": [
+          {
+            "ro": "Fixture: sentence, exemplul unu.",
+            "he": "פיקסצ'ר: דוגמה ראשונה.",
+            "en": "Fixture: sentence, example one."
+          },
+          {
+            "ro": "Fixture: sentence, exemplul doi.",
+            "he": "פיקסצ'ר: דוגמה שנייה.",
+            "en": "Fixture: sentence, example two."
+          }
+        ],
+        "related": [
+          {
+            "ro": "fixture",
+            "rel": "same_group",
+            "he": "פיקסצ'ר",
+            "en": "fixture"
+          }
+        ],
+        "usage": {
+          "en": "Fixture: sentence, how it is used.",
+          "he": "פיקסצ'ר: איך משתמשים.",
+          "grammar": ["Fixture: sentence, grammar line."]
+        },
+        "review_notes": [
+          {
+            "when": "after_correct",
+            "en": "Fixture: sentence, after a correct answer.",
+            "he": "פיקסצ'ר: אחרי תשובה נכונה."
+          },
+          {
+            "when": "after_wrong",
+            "en": "Fixture: sentence, after a wrong answer.",
+            "he": "פיקסצ'ר: אחרי תשובה שגויה."
+          },
+          {
+            "when": "always",
+            "en": "Fixture: sentence, every time.",
+            "he": "פיקסצ'ר: בכל פעם."
+          }
+        ]
+      },
+      "source": "fixture",
+      "generator": "fixture-generator",
+      "verifier": "fixture-verifier",
+      "verified_at": 1764633600000
+    },
+    {
+      "entry_id": "hw:09:64fa49b63e",
+      "revision": 1,
+      "kind": "homework",
+      "body": {
+        "examples": [
+          {
+            "ro": "Fixture: word, exemplul unu.",
+            "he": "פיקסצ'ר: דוגמה ראשונה.",
+            "en": "Fixture: word, example one."
+          },
+          {
+            "ro": "Fixture: word, exemplul doi.",
+            "he": "פיקסצ'ר: דוגמה שנייה.",
+            "en": "Fixture: word, example two."
+          }
+        ],
+        "related": [
+          {
+            "ro": "fixture",
+            "rel": "same_group",
+            "he": "פיקסצ'ר",
+            "en": "fixture"
+          }
+        ],
+        "usage": {
+          "en": "Fixture: word, how it is used.",
+          "he": "פיקסצ'ר: איך משתמשים.",
+          "grammar": ["Fixture: word, grammar line."]
+        },
+        "review_notes": [
+          {
+            "when": "after_correct",
+            "en": "Fixture: word, after a correct answer.",
+            "he": "פיקסצ'ר: אחרי תשובה נכונה."
+          },
+          {
+            "when": "after_near_miss",
+            "en": "Fixture: word, after an almost answer.",
+            "he": "פיקסצ'ר: אחרי תשובה כמעט נכונה."
+          },
+          {
+            "when": "always",
+            "en": "Fixture: word, every time.",
+            "he": "פיקסצ'ר: בכל פעם."
+          }
+        ]
+      },
+      "source": "fixture",
+      "generator": "fixture-generator",
+      "verifier": "fixture-verifier",
+      "verified_at": 1764633600000
+    },
+    {
+      "entry_id": "hw:09:d6263e3c69",
+      "revision": 1,
+      "kind": "homework",
+      "body": {
+        "examples": [
+          {
+            "ro": "Fixture: short answer, exemplul unu.",
+            "he": "פיקסצ'ר: דוגמה ראשונה.",
+            "en": "Fixture: short answer, example one."
+          },
+          {
+            "ro": "Fixture: short answer, exemplul doi.",
+            "he": "פיקסצ'ר: דוגמה שנייה.",
+            "en": "Fixture: short answer, example two."
+          }
+        ],
+        "related": [
+          {
+            "ro": "fixture",
+            "rel": "same_group",
+            "he": "פיקסצ'ר",
+            "en": "fixture"
+          }
+        ],
+        "usage": {
+          "en": "Fixture: short answer, how it is used.",
+          "he": "פיקסצ'ר: איך משתמשים.",
+          "grammar": ["Fixture: short answer, grammar line."]
+        },
+        "review_notes": [
+          {
+            "when": "after_correct",
+            "en": "Fixture: short answer, after a correct answer.",
+            "he": "פיקסצ'ר: אחרי תשובה נכונה."
+          },
+          {
+            "when": "after_wrong",
+            "en": "Fixture: short answer, after a wrong answer.",
+            "he": "פיקסצ'ר: אחרי תשובה שגויה."
+          },
+          {
+            "when": "always",
+            "en": "Fixture: short answer, every time.",
+            "he": "פיקסצ'ר: בכל פעם."
+          }
+        ]
+      },
+      "source": "fixture",
+      "generator": "fixture-generator",
+      "verifier": "fixture-verifier",
+      "verified_at": 1764633600000
+    },
+    {
+      "entry_id": "hw:09:31aec348a7",
+      "revision": 1,
+      "kind": "homework",
+      "body": {
+        "examples": [
+          {
+            "ro": "Fixture: self-check, exemplul unu.",
+            "he": "פיקסצ'ר: דוגמה ראשונה.",
+            "en": "Fixture: self-check, example one."
+          },
+          {
+            "ro": "Fixture: self-check, exemplul doi.",
+            "he": "פיקסצ'ר: דוגמה שנייה.",
+            "en": "Fixture: self-check, example two."
+          }
+        ],
+        "related": [
+          {
+            "ro": "fixture",
+            "rel": "same_group",
+            "he": "פיקסצ'ר",
+            "en": "fixture"
+          }
+        ],
+        "usage": {
+          "en": "Fixture: self-check, how it is used.",
+          "he": "פיקסצ'ר: איך משתמשים.",
+          "grammar": ["Fixture: self-check, grammar line."]
+        },
+        "review_notes": [
+          {
+            "when": "after_correct",
+            "en": "Fixture: self-check, after a correct answer.",
+            "he": "פיקסצ'ר: אחרי תשובה נכונה."
+          },
+          {
+            "when": "after_wrong",
+            "en": "Fixture: self-check, after a wrong answer.",
+            "he": "פיקסצ'ר: אחרי תשובה שגויה."
+          },
+          {
+            "when": "always",
+            "en": "Fixture: self-check, every time.",
+            "he": "פיקסצ'ר: בכל פעם."
+          }
+        ]
+      },
+      "source": "fixture",
+      "generator": "fixture-generator",
+      "verifier": "fixture-verifier",
+      "verified_at": 1764633600000
+    },
+    {
+      "entry_id": "hw:09:49e81863e6",
+      "revision": 1,
+      "kind": "homework",
+      "body": {
+        "examples": [
+          {
+            "ro": "Fixture: open answer, exemplul unu.",
+            "he": "פיקסצ'ר: דוגמה ראשונה.",
+            "en": "Fixture: open answer, example one."
+          },
+          {
+            "ro": "Fixture: open answer, exemplul doi.",
+            "he": "פיקסצ'ר: דוגמה שנייה.",
+            "en": "Fixture: open answer, example two."
+          }
+        ],
+        "related": [
+          {
+            "ro": "fixture",
+            "rel": "same_group",
+            "he": "פיקסצ'ר",
+            "en": "fixture"
+          }
+        ],
+        "usage": {
+          "en": "Fixture: open answer, how it is used.",
+          "he": "פיקסצ'ר: איך משתמשים.",
+          "grammar": ["Fixture: open answer, grammar line."]
+        },
+        "review_notes": [
+          {
+            "when": "after_correct",
+            "en": "Fixture: open answer, after a correct answer.",
+            "he": "פיקסצ'ר: אחרי תשובה נכונה."
+          },
+          {
+            "when": "after_wrong",
+            "en": "Fixture: open answer, after a wrong answer.",
+            "he": "פיקסצ'ר: אחרי תשובה שגויה."
+          },
+          {
+            "when": "always",
+            "en": "Fixture: open answer, every time.",
+            "he": "פיקסצ'ר: בכל פעם."
+          }
+        ]
+      },
+      "source": "fixture",
+      "generator": "fixture-generator",
+      "verifier": "fixture-verifier",
+      "verified_at": 1764633600000
+    }
+  ]
+}
