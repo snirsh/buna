@@ -63,6 +63,8 @@ import {
   type HomeworkImportReport,
   type HomeworkKeysReport,
 } from "./lesson-homework.ts";
+import { parseEnrichment, type EnrichmentEntries } from "../src/enrichment.ts";
+import type { EnrichmentQuery } from "./enrichment.ts";
 import {
   compareLessonPlanDates,
   lessonPlanDateSchema,
@@ -203,6 +205,9 @@ export class Store {
       CREATE TABLE IF NOT EXISTS lesson_homework_attempts(id TEXT PRIMARY KEY,user_email TEXT NOT NULL REFERENCES users(email),item_id TEXT NOT NULL,answer TEXT NOT NULL,result TEXT NOT NULL CHECK(result IN ('correct','incorrect','unchecked')),ts BIGINT NOT NULL,seq BIGSERIAL);
       ALTER TABLE lesson_homework_attempts ADD COLUMN IF NOT EXISTS seq BIGSERIAL;
       CREATE INDEX IF NOT EXISTS lesson_homework_attempts_user_item ON lesson_homework_attempts(user_email,item_id,ts);
+    `);
+        await db.exec(`
+      CREATE TABLE IF NOT EXISTS word_enrichment(entry_id TEXT NOT NULL,revision INTEGER NOT NULL,kind TEXT NOT NULL CHECK(kind IN ('word','phrase','homework')),body TEXT NOT NULL,source TEXT NOT NULL,generator TEXT NOT NULL,verifier TEXT NOT NULL,verified_at BIGINT NOT NULL,PRIMARY KEY(entry_id,revision));
     `);
         await db
           .prepare("INSERT INTO workspace VALUES(1,?,0) ON CONFLICT DO NOTHING")
@@ -1246,6 +1251,36 @@ export class Store {
         );
       return written.changes;
     });
+  }
+  /**
+   * The newest revision of each word or phrase entry, for the words in one
+   * topic or for the given ids. An entry whose newest revision is not a valid
+   * word or phrase body is left out; an older revision never stands in.
+   */
+  async wordEnrichment(query: EnrichmentQuery): Promise<EnrichmentEntries> {
+    const rows = z
+      .array(
+        z.object({ entry_id: z.string(), kind: z.string(), body: z.string() }),
+      )
+      .parse(
+        (
+          await this.db.query(
+            `SELECT DISTINCT ON (entry_id) entry_id, kind, body FROM word_enrichment
+            WHERE ${"topic" in query ? "entry_id IN (SELECT 'w:' || word_key FROM word_topics WHERE sphere = $1)" : "entry_id = ANY($1)"}
+            ORDER BY entry_id, revision DESC`,
+            ["topic" in query ? query.topic : query.keys],
+          )
+        ).rows,
+      );
+    return Object.fromEntries(
+      rows.flatMap((row) => {
+        const body =
+          row.kind === "word" || row.kind === "phrase"
+            ? parseEnrichment(row.body)
+            : null;
+        return body ? [[row.entry_id, body]] : [];
+      }),
+    );
   }
   async close() {
     await this.db.close();

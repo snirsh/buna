@@ -44,7 +44,9 @@ import { vocabRoundSchema } from "../src/vocab-drills.ts";
 import { buildVocabRound } from "./vocab-round.ts";
 import { checkSentenceAnswer, sentencesFor } from "../src/sentences.ts";
 import { sentenceLoader } from "./sentences.ts";
-import { topicResponseSchema } from "../src/topics.ts";
+import { enrichmentLoader, type EnrichmentQuery } from "./enrichment.ts";
+import { isWordEntryId } from "../src/enrichment.ts";
+import { topicIdSchema, topicResponseSchema } from "../src/topics.ts";
 import {
   homeworkAttemptInputSchema,
   homeworkAttemptsSchema,
@@ -265,6 +267,39 @@ function owner(actor: Actor) {
   if (actor.role !== "student")
     throw new ApiError(403, "Only Snir can manage this connection.");
 }
+/**
+ * `?topic=<sphere>` or `?keys=<k1>,<k2>`, read from the raw query string: the
+ * client percent-encodes each key and joins them with literal commas, since a
+ * phrase can hold a comma. A topic the app does not have asks for nothing.
+ */
+function enrichmentQuery(search: string): EnrichmentQuery {
+  const asked = [
+    ...search
+      .slice(1)
+      .matchAll(/(?:^|&)(topic|keys)(?:=([^&]*))?(?=&|$)/gu),
+  ];
+  const [only] = asked;
+  if (asked.length !== 1 || !only)
+    throw new ApiError(400, "Ask for one topic or a list of keys.");
+  const [, name, value = ""] = only;
+  if (name === "topic") {
+    const topic = topicIdSchema.safeParse(decodeQueryPart(value));
+    return topic.success ? { topic: topic.data } : { keys: [] };
+  }
+  const keys = value.split(",").map(decodeQueryPart);
+  if (keys.length > 100)
+    throw new ApiError(400, "Ask for at most 100 keys at a time.");
+  if (!keys.every(isWordEntryId))
+    throw new ApiError(400, "Each key is w: and a word key.");
+  return { keys: [...new Set(keys)] };
+}
+function decodeQueryPart(value: string) {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    throw new ApiError(400, "The query is not percent-encoded correctly.");
+  }
+}
 /** The saved practice-accepted-answers value, parsed. */
 function practiceAliases(saved: string | null): PracticeAliases {
   return saved ? practiceAliasesSchema.parse(JSON.parse(saved)) : {};
@@ -310,6 +345,7 @@ async function requireWritingPrompts(
 export async function createApplication(config: Config) {
   const store = await Store.open(config.databasePath, config.databaseUrl);
   const sentences = sentenceLoader(store);
+  const enrichment = enrichmentLoader(store);
   // Every word's answers in one direction, rebuilt when the workspace or the
   // private aliases change, so a check compares against them cheaply.
   const answerIndexes = new Map<string, { key: string; index: AnswerIndex }>();
@@ -726,6 +762,18 @@ export async function createApplication(config: Config) {
             request.headers["accept-encoding"] ?? "",
           );
           const loaded = await sentences();
+          response.writeHead(200, {
+            "Content-Type": "application/json; charset=utf-8",
+            Vary: "Accept-Encoding",
+            ...(gzip ? { "Content-Encoding": "gzip" } : {}),
+          });
+          return response.end(gzip ? loaded.gzip : loaded.body);
+        }
+        if (url.pathname === "/api/enrichment" && method === "GET") {
+          const gzip = /\bgzip\b/u.test(
+            request.headers["accept-encoding"] ?? "",
+          );
+          const loaded = await enrichment(enrichmentQuery(url.search));
           response.writeHead(200, {
             "Content-Type": "application/json; charset=utf-8",
             Vary: "Accept-Encoding",
