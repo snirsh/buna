@@ -79,6 +79,20 @@ test("underscores and dashes may touch a word; dashes may end the body", () => {
     ]);
 });
 
+test("a dash run is a gap unless it opens a line before a space", () => {
+  assert.deepEqual(fill("Zuzu ––– la piață.").parts, [
+    { text: "Zuzu " },
+    { blank: 0 },
+    { text: " la piață." },
+  ]);
+  assert.deepEqual(fill("--- Zuzu merge la ---.").parts, [
+    { text: "--- Zuzu merge la " },
+    { blank: 0 },
+    { text: "." },
+  ]);
+  assert.equal(fill("---merge Zuzu la piață.").blankCount, 1);
+});
+
 test("an ellipsis apart from the word before it is a gap", () => {
   assert.equal(fill("Zuzu … la piață.").blankCount, 1);
   assert.equal(fill("Zuzu ..... la piață.").blankCount, 1);
@@ -104,6 +118,9 @@ test("dots after a word, short dashes, list markers and worded parentheses are n
     "Zuzu — pisica albastră.",
     "Zuzu – pisica albastră.",
     "- Zuzu merge la piață.",
+    "--- Zuzu merge la piață.",
+    "——— Zuzu merge la piață.",
+    "Zuzu:\n  ––– merge la piață.",
     "1. Zuzu merge la piață.",
     "a) Zuzu merge la piață.",
     "Zuzu (a merge) la piață.",
