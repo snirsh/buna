@@ -476,6 +476,7 @@ function uncommented(source) {
           out += "}";
           i += 1;
         }
+        sqlText += "${}";
         continue;
       }
       const chunk = readDecodedUntil(

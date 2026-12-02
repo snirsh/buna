@@ -400,6 +400,20 @@ test("the mutation checker rejects each forbidden SQL form in its own scan", asy
         "EXCLUDED.id",
       ),
     ],
+    [
+      "interp-value.ts",
+      [
+        "const sql = `",
+        [
+          "DELETE",
+          "FROM",
+          "lesson_homework",
+          "WHERE",
+          "id = ${id}",
+        ].join(" "),
+        "`;",
+      ].join(""),
+    ],
   ];
   for (const [name, source] of cases) await assertRejectsFixture(name, source);
 });
@@ -493,6 +507,21 @@ test("the mutation checker allows non-SQL lookalikes in their own scan", async (
       [
         "String.raw`\\u{110000}`; const ok = 1; // ",
         ["DELETE", "FROM", "workspace"].join(" "),
+      ].join(""),
+    ],
+    [
+      "interp-prefix.ts",
+      [
+        "const prefix = ",
+        '"audit_"; const sql = `',
+        [
+          "DELETE",
+          "FROM",
+          "${prefix}lesson_homework",
+          "WHERE",
+          "id = 1",
+        ].join(" "),
+        "`;",
       ].join(""),
     ],
   ];
@@ -1007,6 +1036,46 @@ test("v2 hides legacy rows and their attempts while retaining every stored row",
           .status,
         404,
       );
+      assert.equal(
+        (
+          await call(`${attempts}/batch`, owner, {
+            attempts: [{ itemId: legacy, answer: "new answer" }],
+          })
+        ).status,
+        404,
+      );
+      const backupDir = await mkdtemp(join(tmpdir(), "buna-homework-v2-hidden-"));
+      try {
+        const snapshot = JSON.parse(
+          await readFile(
+            await backupDatabase(store, join(backupDir, "backups")),
+            "utf8",
+          ),
+        ) as {
+          tables: {
+            lesson_homework: Array<{ id: string }>;
+            lesson_homework_attempts: Array<{ id: string }>;
+          };
+        };
+        assert.equal(
+          snapshot.tables.lesson_homework.some((row) => row.id === legacy),
+          true,
+        );
+        assert.equal(
+          snapshot.tables.lesson_homework_attempts.some(
+            (row) => row.id === "legacy-attempt",
+          ),
+          true,
+        );
+        assert.equal(
+          snapshot.tables.lesson_homework_attempts.some(
+            (row) => row.id === "teacher-legacy-attempt",
+          ),
+          true,
+        );
+      } finally {
+        await rm(backupDir, { recursive: true, force: true });
+      }
       assert.equal(
         Number(
           (
