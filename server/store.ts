@@ -42,6 +42,7 @@ import {
 import {
   classifyHomeworkItem,
   decodeStoredAnswer,
+  fillSeparator,
   markedCorrect,
 } from "../src/homework-input.ts";
 import {
@@ -893,7 +894,8 @@ export class Store {
    * Saves Snir's answers to lesson homework items in one transaction, at one
    * `now`, and returns them in input order. An answer is checked against its
    * item's book answers when it has them, read the way the item is answered
-   * (see `classifyHomeworkItem`). An unknown item saves nothing. The teacher's
+   * (see `classifyHomeworkItem`). An unknown item saves nothing, and neither
+   * does a fill separator in an answer to an item without blanks. The teacher's
    * call reads and writes nothing.
    */
   async recordHomeworkAttempts(
@@ -919,6 +921,18 @@ export class Store {
       const checked = inputs.map((input) => {
         const item = items.get(input.itemId);
         if (!item) throw new ApiError(404, "Unknown homework item.");
+        if (
+          input.answer.includes(fillSeparator) &&
+          classifyHomeworkItem({
+            body: item.body,
+            style: item.style,
+            groupLabel: item.group_label,
+          }).kind !== "fill"
+        )
+          throw new ApiError(
+            400,
+            "Only an answer with blanks can hold a unit separator.",
+          );
         return {
           id: randomUUID(),
           attempt: shownAttempt(item, {
