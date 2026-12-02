@@ -14,7 +14,6 @@ import { ApiError, request } from "./api";
 import { hebrewText } from "./hebrew";
 import {
   classifyHomeworkItem,
-  decodeFillAnswer,
   displayAnswer,
   fillSeparator,
   initialAnswer,
@@ -594,8 +593,9 @@ function StudentCard({
   const change = cardChange(sheet, item);
   const save = sheet.saves.get(item.id);
   const latest = sheet.answers.get(item.id);
+  const split = answer.split(fillSeparator);
   const values =
-    shape.kind === "fill" ? decodeFillAnswer(answer, shape.blankCount) : null;
+    shape.kind === "fill" && split.length === shape.blankCount ? split : null;
   const shownCorrect =
     (latest?.result === "correct" || latest?.result === "marked") &&
     change.kind === "unchanged";
