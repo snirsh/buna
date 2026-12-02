@@ -191,6 +191,24 @@ npm run import:backup -- --allow-partial <backup.json>
 
 All three imports connect with `BUNA_KEEPER_DATABASE_URL`, falling back to `DATABASE_URL`, or `DATABASE_PATH` locally.
 
+## Word enrichment
+
+`npm run import:word-enrichment` previews an enrichment file against `word_enrichment`. Add `-- --apply` to write. The import only inserts. A stored row that differs from the file refuses the whole run. The file format is described at the top of `scripts/import-word-enrichment.ts`.
+
+The import needs this grant for the keeper role. It is not applied yet:
+
+```sql
+GRANT SELECT, INSERT ON TABLE word_enrichment TO buna_keeper_scripts;
+```
+
+`--apply` takes a backup before it writes. The keeper cannot read `lesson_homework_attempts` on purpose, so a keeper backup always leaves that table out. The import refuses to write after a backup that left any table out. To write anyway, pass the flag:
+
+```sh
+npm run import:word-enrichment -- --apply --accept-partial-backup
+```
+
+The report names the backup file and lists the tables it left out under `skippedTables`.
+
 ## Verify
 
 ```sh
