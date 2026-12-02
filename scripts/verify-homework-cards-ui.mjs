@@ -28,7 +28,8 @@ import example from "./lesson-homework-keys.example.json" with { type: "json" };
 // too many, saved through the API and one marked correct, read " / " in their
 // text fields, and either one pasted into a field becomes a space. Every
 // catalog and answers response is read: none holds a book answer for an item
-// Snir has not answered. Needs
+// Snir has not answered. An edit made while Mark as correct is out stays in
+// its field, and Check waits for the mark. Needs
 // a build (`npm run verify:homework-cards` builds). Screenshots and the video
 // go to HOMEWORK_CARDS_OUTPUT, by default artifacts/after next to the
 // repository, never into it. It runs Playwright's Chromium, or the browser at
@@ -1092,6 +1093,77 @@ async function separators() {
   await teacherView.context.close();
 }
 
+/** A request to `path` that waits until `release()`, then `then(route)`. */
+async function hold(page, path, then) {
+  let release = () => {};
+  const held = new Promise((resolve) => (release = resolve));
+  await page.route(`**${path}`, async (route) => {
+    await held;
+    await then(route);
+  });
+  return () => release();
+}
+
+/**
+ * Mark as correct while Snir edits the answer: Check sends nothing until the
+ * mark lands, and the edit stays in its field, unsaved, whether the mark is
+ * recorded or fails.
+ */
+async function marking() {
+  const { context, page, traffic, ...s } = await open("student", {
+    viewport: desk,
+  });
+  await s.toggle.click();
+  const plural = card(s.entry, "plural");
+  await plural.status("Almost").waitFor();
+  const down = (route) =>
+    route.fulfill({ status: 500, json: { error: "Down." } });
+  const sent = traffic.batches.length;
+  const markLands = await hold(page, markPath, (route) => route.fallback());
+  const saveFails = await hold(page, batchPath, down);
+  await plural.mark.click();
+  const edit = "Pisicile dorm în autobuz.";
+  await plural.changed.fill(edit);
+  await plural.check.click({ force: true });
+  markLands();
+  await plural.status("Marked correct").waitFor();
+  saveFails();
+  await settle(page);
+  assert.equal(
+    await plural.changed.inputValue(),
+    edit,
+    "the mark keeps an edit made while it was out",
+  );
+  assert.equal(traffic.batches.length, sent, "Check waits for the mark");
+  assert.equal(await plural.note.textContent(), "Not saved yet");
+  assert.equal(await guarded(page), true);
+  await page.unroute(`**${markPath}`);
+  await page.unroute(`**${batchPath}`);
+  await plural.check.click();
+  await plural.status("Not correct").waitFor();
+  assert.equal(await plural.changed.inputValue(), edit);
+
+  const markFails = await hold(page, markPath, down);
+  await plural.mark.click();
+  const second = "Pisicile urcă în autobuzul mare.";
+  await plural.changed.fill(second);
+  markFails();
+  await plural.note
+    .filter({ hasText: "Your answer was not marked correct. Try again." })
+    .waitFor();
+  assert.equal(await plural.changed.inputValue(), second);
+  assert.equal(await guarded(page), true);
+  await page.unroute(`**${markPath}`);
+  await plural.check.click();
+  await plural.root
+    .locator(".lesson-plan-answer")
+    .getByText(second, { exact: true })
+    .waitFor();
+  assert.equal(await guarded(page), false);
+  await capture(page, "student-marking");
+  await context.close();
+}
+
 let server = null;
 try {
   server = await boot();
@@ -1100,6 +1172,7 @@ try {
   await teacher();
   await lenient();
   await separators();
+  await marking();
   await assertResponsesQuiet();
   await stop(server);
   server = null;
