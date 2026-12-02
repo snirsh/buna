@@ -260,7 +260,7 @@ function uncommented(source) {
       }
       copy();
       if (/\s/u.test(c)) continue;
-      canRegex = /[({\[;,.=!&|?:*+%^~<>]/u.test(c);
+      canRegex = /[({[;,.=!&|?:*+%^~<>]/u.test(c);
     }
   }
 
