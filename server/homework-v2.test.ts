@@ -285,6 +285,77 @@ test("the mutation checker rejects each forbidden SQL form in its own scan", asy
         '";',
       ].join(""),
     ],
+    [
+      "dollar-unicode.ts",
+      [
+        "const sql = `SELECT $é$",
+        "--",
+        "$é$; ",
+        ["DELETE", "FROM", "lesson_homework"].join(" "),
+        "`;",
+      ].join(""),
+    ],
+    [
+      "e-string.ts",
+      [
+        'const sql = "SELECT E',
+        "'it",
+        "\\",
+        "\\",
+        "'s ",
+        "--",
+        " data'; ",
+        ["DELETE", "FROM", "lesson_homework"].join(" "),
+        '";',
+      ].join(""),
+    ],
+    [
+      "dash-cr.ts",
+      [
+        'const sql = "',
+        "--",
+        " note\\r",
+        ["DELETE", "FROM", "lesson_homework"].join(" "),
+        '";',
+      ].join(""),
+    ],
+    [
+      "ident-dollar.ts",
+      [
+        "const sql = `SELECT 1 AS foo$tag$; ",
+        ["DELETE", "/* cleanup */", "FROM", "lesson_homework"].join(" "),
+        "`;",
+      ].join(""),
+    ],
+    [
+      "fold-newline.ts",
+      [
+        "const sql = `",
+        "--",
+        ' note${"\\n"}',
+        ["DELETE", "FROM", "lesson_homework"].join(" "),
+        "`;",
+      ].join(""),
+    ],
+    ["truncate.ts", sql("TRUNCATE", "TABLE", "lesson_homework")],
+    [
+      "conflict-update.ts",
+      sql(
+        "INSERT",
+        "INTO",
+        "lesson_homework_keys",
+        "(item_id)",
+        "VALUES",
+        "($1)",
+        "ON",
+        "CONFLICT",
+        "(item_id)",
+        "DO",
+        "UPDATE",
+        "SET",
+        "item_id=$1",
+      ),
+    ],
   ];
   for (const [name, source] of cases) await assertRejectsFixture(name, source);
 });
@@ -314,6 +385,29 @@ test("the mutation checker allows non-SQL lookalikes in their own scan", async (
       [
         "const ratio = of / 2; // ",
         ["DELETE", "FROM", "lesson_homework", "WHERE", "id=1"].join(" "),
+      ].join(""),
+    ],
+    [
+      "jsdoc-after-brace.ts",
+      [
+        "function f() {}\n/** see ",
+        ["DELETE", "FROM", "lesson_homework"].join(" "),
+        " */",
+      ].join(""),
+    ],
+    [
+      "jsdoc-file-start.ts",
+      [
+        "/* see / ",
+        ["DELETE", "FROM", "lesson_homework"].join(" "),
+        " */\nconst x = 1;",
+      ].join(""),
+    ],
+    [
+      "out-of-range-escape.ts",
+      [
+        "String.raw`\\u{110000}`; const ok = 1; // ",
+        ["DELETE", "FROM", "workspace"].join(" "),
       ].join(""),
     ],
   ];
@@ -532,7 +626,7 @@ test("the catalog serves a plan's latest revision as v2 when its exercises parse
       assert.deepEqual(nine.exercises, exercises);
       const before = v1Catalog.plans.find((plan) => plan.planKey === "09");
       assert.deepEqual(nine.items, []);
-      assert.equal(nine.hiddenLegacyRows, before?.items.length);
+      assert.equal(nine.hiddenLegacyRows, 0);
       assert.equal(
         nine.exercises.groups.reduce(
           (count, group) => count + group.items.length,
@@ -547,7 +641,7 @@ test("the catalog serves a plan's latest revision as v2 when its exercises parse
         Number(
           (retained.rows[0] as { count: number | string } | undefined)?.count,
         ),
-        nine.hiddenLegacyRows,
+        before?.items.length,
       );
       for (const plan of catalog.plans)
         if (plan.planKey !== "09")
@@ -793,10 +887,19 @@ test("v2 hides legacy rows and their attempts while retaining every stored row",
         ],
       );
 
-      const response = await call("/api/lesson-homework", owner);
-      assert.equal(response.status, 200);
-      const plans = homeworkCatalogSchema.parse(response.body).plans;
-      const plan = plans.find((entry) => entry.planKey === "09");
+      const studentCatalog = homeworkCatalogSchema.parse(
+        (await call("/api/lesson-homework", owner)).body,
+      );
+      const studentPlan = studentCatalog.plans.find(
+        (entry) => entry.planKey === "09",
+      );
+      assert.ok(studentPlan?.format === "v2");
+      assert.equal(studentPlan.items.length, 0);
+      assert.equal(studentPlan.hiddenLegacyRows, undefined);
+      const teacherCatalog = homeworkCatalogSchema.parse(
+        (await call("/api/lesson-homework", teacher)).body,
+      );
+      const plan = teacherCatalog.plans.find((entry) => entry.planKey === "09");
       assert.ok(plan?.format === "v2");
       assert.equal(plan.items.length, 0);
       assert.equal(
@@ -806,18 +909,7 @@ test("v2 hides legacy rows and their attempts while retaining every stored row",
         ),
         v2Items.length,
       );
-      assert.equal(
-        plan.hiddenLegacyRows,
-        Number(
-          (
-            (
-              await store.db.query(
-                "SELECT COUNT(*) AS count FROM lesson_homework WHERE plan_key='09'",
-              )
-            ).rows[0] as { count: number | string } | undefined
-          )?.count,
-        ),
-      );
+      assert.equal(plan.hiddenLegacyRows, 1);
       assert.equal((await latestBy(call, owner)).has(legacy), false);
       assert.equal((await latestBy(call, teacher)).has(legacy), false);
       assert.equal(

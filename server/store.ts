@@ -697,7 +697,11 @@ export class Store {
           ...withExercises(
             exercises.get(plan.planKey),
             keyed,
-            items.filter((item) => item.planKey === plan.planKey).length,
+            hiddenLegacyRowCount(
+              exercises.get(plan.planKey),
+              items,
+              plan.planKey,
+            ),
           ),
           planKey: plan.planKey,
           title: plan.title,
@@ -1897,6 +1901,19 @@ function exercisesByPlan(rows: unknown[]): Map<string, HomeworkPlanV2> {
       byPlan.set(row.plan_key, exercises);
   }
   return byPlan;
+}
+/** Legacy rows of this plan whose id is not a v2 exercise item. */
+function hiddenLegacyRowCount(
+  exercises: HomeworkPlanV2 | undefined,
+  items: readonly { id: string; planKey: string }[],
+  planKey: string,
+) {
+  if (!exercises) return 0;
+  const named = new Set(
+    exercises.groups.flatMap((group) => group.items.map((item) => item.id)),
+  );
+  return items.filter((item) => item.planKey === planKey && !named.has(item.id))
+    .length;
 }
 /** A catalog plan's format, and its exercises with `hasKey` read from `keyed`. */
 function withExercises(

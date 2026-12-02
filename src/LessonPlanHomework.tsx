@@ -331,9 +331,10 @@ function HiddenLegacyRows({
   plan: Extract<CatalogPlan, { format: "v2" }>;
   role: LessonPlans["role"];
 }) {
-  return role === "teacher" && plan.hiddenLegacyRows > 0 ? (
+  const hidden = plan.hiddenLegacyRows ?? 0;
+  return role === "teacher" && hidden > 0 ? (
     <p className="quiet homework-hidden-legacy">
-      {plan.hiddenLegacyRows} older homework rows hidden
+      {hidden} older homework row{hidden === 1 ? "" : "s"} hidden
     </p>
   ) : null;
 }

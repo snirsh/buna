@@ -16,9 +16,10 @@ for (const root of roots) await walk(root);
 const deletion = ["DEL", "ETE"].join("");
 const update = ["UP", "DATE"].join("");
 const table = "lesson_homework";
-const identifier = `(?:"${table}(?:_\\w+)?"|\\[${table}(?:_\\w+)?\\]|${table}(?:_\\w+)?)(?=\\s|$|[;)'"\`])`;
+const identifier = `(?:"${table}(?:_\\w+)?"|\\[${table}(?:_\\w+)?\\]|${table}(?:_\\w+)?)(?=\\s|$|[;)'"\`$])`;
+const qualified = `(?:(?:\\w+|"\\w+")\\.)?${identifier}`;
 const mutation = new RegExp(
-  `\\b(?:${deletion}\\s+FROM\\s+(?:ONLY\\s+)?(?:\\w+\\.)?${identifier}|${update}\\s+(?:ONLY\\s+)?(?:\\w+\\.)?${identifier}(?:\\s+(?:AS\\s+)?\\w+)?\\s+SET\\b)`,
+  `\\b(?:${deletion}\\s+FROM\\s+(?:ONLY\\s+)?${qualified}|${update}\\s+(?:ONLY\\s+)?${qualified}(?:\\s+(?:AS\\s+)?(?:\\w+|"\\w+"))?\\s+SET\\b|TRUNCATE(?:\\s+TABLE)?\\s+(?:ONLY\\s+)?${qualified}|INSERT\\s+INTO\\s+${qualified}[\\s\\S]*?\\bON\\s+CONFLICT[\\s\\S]*?\\bDO\\s+UPDATE\\b)`,
   "iu",
 );
 
@@ -46,10 +47,19 @@ function newSql() {
 
 function dollarAt(text, index) {
   if (text[index] !== "$") return null;
-  let end = index + 1;
-  while (end < text.length && /[A-Za-z0-9_]/u.test(text[end])) end += 1;
-  if (end < text.length && text[end] === "$") return text.slice(index, end + 1);
+  if (text[index + 1] === "$") return "$$";
+  if (!/[\p{L}_]/u.test(text[index + 1] ?? "")) return null;
+  let end = index + 2;
+  while (end < text.length && /[\p{L}\p{N}_]/u.test(text[end])) end += 1;
+  if (text[end] === "$") return text.slice(index, end + 1);
   return null;
+}
+
+function identAt(text, index) {
+  if (!/[\p{L}_]/u.test(text[index] ?? "")) return null;
+  let end = index + 1;
+  while (end < text.length && /[\p{L}\p{N}_$]/u.test(text[end])) end += 1;
+  return text.slice(index, end);
 }
 
 /** Strip SQL comments, keeping string and dollar-quote contents, with nested block comments. */
@@ -58,6 +68,22 @@ function sqlUncomment(text, sql) {
   let i = 0;
   const two = () => text.slice(i, i + 2);
   while (i < text.length) {
+    if (sql.mode === "e") {
+      if (text[i] === "\\") {
+        out += text.slice(i, i + 2);
+        i += 2;
+        continue;
+      }
+      if (two() === "''") {
+        out += "''";
+        i += 2;
+        continue;
+      }
+      if (text[i] === "'") sql.mode = "code";
+      out += text[i];
+      i += 1;
+      continue;
+    }
     if (sql.mode === "s") {
       if (two() === "''") {
         out += "''";
@@ -94,7 +120,8 @@ function sqlUncomment(text, sql) {
       continue;
     }
     if (sql.mode === "dash") {
-      if (text[i] === "\n") {
+      if (text[i] === "\n" || text[i] === "\r") {
+        if (text[i] === "\r" && text[i + 1] === "\n") i += 1;
         out += "\n";
         sql.mode = "code";
       }
@@ -118,6 +145,20 @@ function sqlUncomment(text, sql) {
         continue;
       }
       i += 1;
+      continue;
+    }
+    const ident = identAt(text, i);
+    if (ident) {
+      const escape =
+        (ident === "E" || ident === "e") && text[i + ident.length] === "'";
+      if (escape) {
+        sql.mode = "e";
+        out += text.slice(i, i + ident.length + 1);
+        i += ident.length + 1;
+        continue;
+      }
+      out += ident;
+      i += ident.length;
       continue;
     }
     const dollar = dollarAt(text, i);
@@ -201,7 +242,8 @@ function uncommented(source) {
           const hex = close === -1 ? "" : source.slice(i + 1, close);
           if (/^[0-9a-fA-F]+$/u.test(hex)) {
             i = close + 1;
-            return String.fromCodePoint(Number.parseInt(hex, 16));
+            const code = Number.parseInt(hex, 16);
+            return code <= 0x10ffff ? String.fromCodePoint(code) : "";
           }
         }
         const hex = source.slice(i, i + 4);
@@ -292,6 +334,35 @@ function uncommented(source) {
     }
   }
 
+  function constantInterpolation() {
+    const start = i;
+    if (source[i] !== "$" || source[i + 1] !== "{") return null;
+    let j = i + 2;
+    while (j < source.length && /\s/u.test(source[j])) j += 1;
+    if (source[j] === "}") {
+      i = j + 1;
+      return "";
+    }
+    if (source[j] !== "'" && source[j] !== '"') return null;
+    const quote = source[j];
+    i = j + 1;
+    const value = readDecodedUntil(
+      () => source[i] === quote || source[i] === "\n" || source[i] === "\r",
+    );
+    if (source[i] !== quote) {
+      i = start;
+      return null;
+    }
+    j = i + 1;
+    while (j < source.length && /\s/u.test(source[j])) j += 1;
+    if (source[j] !== "}") {
+      i = start;
+      return null;
+    }
+    i = j + 1;
+    return value;
+  }
+
   function template() {
     out += "`";
     i += 1;
@@ -303,6 +374,11 @@ function uncommented(source) {
         return;
       }
       if (source[i] === "$" && source[i + 1] === "{") {
+        const folded = constantInterpolation();
+        if (folded !== null) {
+          out += sqlUncomment(folded, sql);
+          continue;
+        }
         out += "${";
         i += 2;
         canRegex = true;
@@ -400,7 +476,7 @@ function uncommented(source) {
         skipLine();
         continue;
       }
-      if (two === "/*" && !canRegex) {
+      if (two === "/*") {
         skipBlock();
         continue;
       }
@@ -408,10 +484,6 @@ function uncommented(source) {
         regex();
         canRegex = false;
         pending = null;
-        continue;
-      }
-      if (two === "/*") {
-        skipBlock();
         continue;
       }
       if (two === "++" || two === "--") {
