@@ -166,3 +166,11 @@ export function unsavedEntries(
       : [];
   });
 }
+
+/** Whether leaving now would lose an answer typed into one of `items`. */
+export function hasUnsavedChange(
+  sheet: HomeworkSheet,
+  items: readonly SheetItem[],
+): boolean {
+  return unsavedEntries(sheet, items).length > 0;
+}

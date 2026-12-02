@@ -24,6 +24,7 @@ import {
   cardAnswer,
   cardChange,
   emptySheet,
+  hasUnsavedChange,
   sheetReducer,
   unsavedEntries,
   type CardChange,
@@ -142,7 +143,7 @@ export function useLessonPlans(role: LessonPlans["role"]): LessonPlans {
   }, [attempt]);
   const unsaved =
     load.kind === "ready" &&
-    load.plans.some((plan) => unsavedEntries(sheet, plan.items).length > 0);
+    load.plans.some((plan) => hasUnsavedChange(sheet, plan.items));
   useEffect(() => {
     if (!unsaved) return;
     const warn = (event: BeforeUnloadEvent) => event.preventDefault();
