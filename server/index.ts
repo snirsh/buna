@@ -8,12 +8,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { z } from "zod";
 import { stateSchema, durationSchema, type AppState } from "../src/model.ts";
-import {
-  Store,
-  ApiError,
-  studyAttemptSchema,
-  type Actor,
-} from "./store.ts";
+import { Store, ApiError, studyAttemptSchema, type Actor } from "./store.ts";
 import {
   Calendar,
   incomingWarningSchema,
@@ -54,6 +49,7 @@ import {
   homeworkAttemptsSchema,
   homeworkAttemptWriteSchema,
   homeworkCatalogSchema,
+  type HomeworkCatalog,
   homeworkMarkInputSchema,
   planKeySchema,
 } from "../src/lesson-homework.ts";
@@ -288,9 +284,7 @@ function owner(actor: Actor) {
  */
 function enrichmentQuery(search: string): EnrichmentQuery {
   const asked = [
-    ...search
-      .slice(1)
-      .matchAll(/(?:^|&)(topic|keys)(?:=([^&]*))?(?=&|$)/gu),
+    ...search.slice(1).matchAll(/(?:^|&)(topic|keys)(?:=([^&]*))?(?=&|$)/gu),
   ];
   const [only] = asked;
   if (asked.length !== 1 || !only)
@@ -318,6 +312,17 @@ function decodeQueryPart(value: string) {
 function practiceAliases(saved: string | null): PracticeAliases {
   return saved ? practiceAliasesSchema.parse(JSON.parse(saved)) : {};
 }
+function catalogFor(actor: Actor, catalog: HomeworkCatalog): HomeworkCatalog {
+  if (actor.role === "teacher") return catalog;
+  return {
+    plans: catalog.plans.map((plan) => {
+      if (plan.format !== "v2") return plan;
+      const { hiddenLegacyRows: _hidden, ...rest } = plan;
+      return rest;
+    }),
+  };
+}
+
 function json(
   response: ServerResponse,
   status: number,
@@ -683,7 +688,9 @@ export async function createApplication(config: Config) {
           return json(
             response,
             200,
-            homeworkCatalogSchema.parse(await store.lessonHomeworkCatalog()),
+            homeworkCatalogSchema.parse(
+              catalogFor(actor, await store.lessonHomeworkCatalog()),
+            ),
             { "Cache-Control": "no-store" },
           );
         if (
@@ -793,7 +800,10 @@ export async function createApplication(config: Config) {
         }
         if (url.pathname === "/api/topics" && method === "GET") {
           if (actor.role !== "student")
-            throw new ApiError(403, "Topic packs are in Snir's learning space.");
+            throw new ApiError(
+              403,
+              "Topic packs are in Snir's learning space.",
+            );
           return json(
             response,
             200,

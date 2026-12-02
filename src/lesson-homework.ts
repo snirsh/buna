@@ -124,8 +124,10 @@ export type HomeworkContent = z.infer<typeof homeworkContentSchema>;
 /**
  * What GET /api/lesson-homework returns: each plan's latest revision. An item
  * says whether it has a book answer, never what the answer is. A plan whose
- * latest revision holds exercises is `v2` and carries them too; its `items`
- * are the same lesson_homework rows either way.
+ * latest revision holds exercises is `v2` and carries them too. A v2 plan's
+ * `items` contains no legacy rows; its exercises define the visible items.
+ * Legacy rows remain in storage. The teacher also sees how many of those
+ * rows have no v2 item, as `hiddenLegacyRows`; students do not.
  */
 export const catalogItemSchema = homeworkItemSchema
   .pick({
@@ -145,6 +147,7 @@ export const catalogPlanSchema = z.discriminatedUnion("format", [
   catalogPlanFields.extend({
     format: z.literal("v2"),
     exercises: homeworkPlanV2Schema,
+    hiddenLegacyRows: z.number().int().nonnegative().optional(),
   }),
 ]);
 export type CatalogPlan = z.infer<typeof catalogPlanSchema>;

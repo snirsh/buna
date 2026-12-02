@@ -2,7 +2,14 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
-import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -32,6 +39,586 @@ const { keys } = homeworkKeysFileSchema.parse(fixture.keys);
 const [v2Plan] = fixture.v2.plans;
 if (!v2Plan) throw new Error("The v2 fixture has no plan.");
 const exercises = parseHomeworkV2(JSON.stringify(v2Plan.exercises));
+
+test("server and scripts contain no homework row DELETE or UPDATE SQL", async () => {
+  const script = fileURLToPath(
+    new URL("../scripts/check-homework-no-mutations.mjs", import.meta.url),
+  );
+  const root = fileURLToPath(new URL("..", import.meta.url));
+  const result = await promisify(execFile)(process.execPath, [script], {
+    cwd: root,
+  });
+  assert.match(result.stdout, /no forbidden homework mutations/u);
+});
+
+const mutationScript = fileURLToPath(
+  new URL("../scripts/check-homework-no-mutations.mjs", import.meta.url),
+);
+const sql = (...parts: string[]) => parts.join(" ");
+/** One forbidden file in an otherwise empty tree; the checker must name that file. */
+async function assertRejectsFixture(name: string, source: string) {
+  const directory = await mkdtemp(
+    join(tmpdir(), "buna-homework-mutation-one-"),
+  );
+  try {
+    await mkdir(join(directory, "server"));
+    await mkdir(join(directory, "scripts"));
+    await writeFile(join(directory, "server", name), source);
+    await assert.rejects(
+      promisify(execFile)(process.execPath, [mutationScript], {
+        cwd: directory,
+      }),
+      (error: NodeJS.ErrnoException & { stderr?: string }) => {
+        assert.match(
+          `${error.stderr ?? ""}\n${error.message}`,
+          new RegExp(name.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&"), "u"),
+        );
+        return true;
+      },
+    );
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+}
+
+/** A file that only looks like SQL must not fail the checker. */
+async function assertAllowsFixture(name: string, source: string) {
+  const directory = await mkdtemp(join(tmpdir(), "buna-homework-mutation-ok-"));
+  try {
+    await mkdir(join(directory, "server"));
+    await mkdir(join(directory, "scripts"));
+    await writeFile(join(directory, "server", name), source);
+    const result = await promisify(execFile)(
+      process.execPath,
+      [mutationScript],
+      {
+        cwd: directory,
+      },
+    );
+    assert.match(result.stdout, /no forbidden homework mutations/u);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+}
+
+test("the mutation checker rejects each forbidden SQL form in its own scan", async () => {
+  const cases: Array<[string, string]> = [
+    [
+      "quoted-delete.ts",
+      sql("DELETE", "FROM", '"lesson_homework"', "WHERE", "id=$1"),
+    ],
+    [
+      "quoted-update.ts",
+      sql("UPDATE", '"lesson_homework_attempts"', "SET", "answer=$1"),
+    ],
+    [
+      "update-as.ts",
+      sql("UPDATE", "lesson_homework_attempts", "AS", "a", "SET", "answer=$1"),
+    ],
+    [
+      "update-alias.ts",
+      sql("UPDATE", "lesson_homework_attempts", "a", "SET", "answer=$1"),
+    ],
+    [
+      "delete-only.ts",
+      sql("DELETE", "FROM", "ONLY", "lesson_homework", "WHERE", "id=$1"),
+    ],
+    [
+      "update-only.ts",
+      sql("UPDATE", "ONLY", "lesson_homework_attempts", "SET", "answer=$1"),
+    ],
+    [
+      "delete-comment.ts",
+      sql(
+        "DELETE",
+        "/* cleanup */",
+        "FROM",
+        "lesson_homework",
+        "WHERE",
+        "id=$1",
+      ),
+    ],
+    [
+      "update-comment.ts",
+      sql(
+        "UPDATE",
+        "/* cleanup */",
+        "lesson_homework_attempts",
+        "SET",
+        "answer=$1",
+      ),
+    ],
+    [
+      "quoted-end.ts",
+      ['const sql = "', "DELETE", "FROM", 'lesson_homework";'].join(" "),
+    ],
+    [
+      "template-end.ts",
+      ["const sql = `", "DELETE", "FROM", "lesson_homework`;"].join(" "),
+    ],
+    [
+      "dash-string.ts",
+      [
+        'const note = "',
+        "--",
+        '"; const sql = "',
+        ["DELETE", "FROM", "lesson_homework", "WHERE", "id=$1"].join(" "),
+        '";',
+      ].join(""),
+    ],
+    [
+      "regex-class.ts",
+      [
+        "const pattern = /[",
+        "/*",
+        "]/; const sql = ",
+        '"',
+        ["DELETE", "FROM", "lesson_homework"].join(" "),
+        '";',
+      ].join(""),
+    ],
+    [
+      "template-expr.ts",
+      [
+        "const sql = `${",
+        '"',
+        ["DELETE", "/* cleanup */", "FROM", "lesson_homework"].join(" "),
+        '"}`;',
+      ].join(""),
+    ],
+    [
+      "template-expr-plain.ts",
+      [
+        "const sql = `${",
+        '"',
+        ["DELETE", "FROM", "lesson_homework"].join(" "),
+        '"}`;',
+      ].join(""),
+    ],
+    [
+      "sql-string-dash.ts",
+      [
+        "const sql = `SELECT '",
+        "--",
+        "'; ",
+        ["DELETE", "FROM", "lesson_homework"].join(" "),
+        "`;",
+      ].join(""),
+    ],
+    [
+      "nested-sql-block.ts",
+      [
+        "const sql = `",
+        [
+          "DELETE",
+          "/* outer /* inner */ outer */",
+          "FROM",
+          "lesson_homework",
+          "WHERE",
+          "id=1",
+        ].join(" "),
+        "`;",
+      ].join(""),
+    ],
+    [
+      "dollar-quote.ts",
+      [
+        "const sql = `SELECT $$",
+        "--",
+        "$$; ",
+        ["DELETE", "FROM", "lesson_homework", "WHERE", "id=1"].join(" "),
+        "`;",
+      ].join(""),
+    ],
+    [
+      "js-escaped-quote.ts",
+      [
+        'const sql = "SELECT ',
+        "\\",
+        '"/*',
+        "\\",
+        '" FROM example; ',
+        ["DELETE", "FROM", "lesson_homework", "WHERE", "id=1"].join(" "),
+        '";',
+      ].join(""),
+    ],
+    [
+      "js-escaped-newline-comment.ts",
+      [
+        'const sql = "',
+        "DELETE -- hidden",
+        "\\",
+        "n",
+        ["FROM", "lesson_homework", "WHERE", "id=1"].join(" "),
+        '";',
+      ].join(""),
+    ],
+    [
+      "interp-regex.ts",
+      [
+        "const a = `${x}${/[",
+        "/*",
+        "]/}`; const sql = ",
+        '"',
+        ["DELETE", "FROM", "lesson_homework"].join(" "),
+        '";',
+      ].join(""),
+    ],
+    [
+      "interp-sql-state.ts",
+      [
+        "const sql = `SELECT '${value}",
+        "--",
+        "'; ",
+        ["DELETE", "FROM", "lesson_homework", "WHERE", "id=1"].join(" "),
+        "`;",
+      ].join(""),
+    ],
+    [
+      "if-regex.ts",
+      [
+        "if (ready) /[",
+        "/*",
+        "]/.test(value); const sql = ",
+        '"',
+        ["DELETE", "FROM", "lesson_homework"].join(" "),
+        '";',
+      ].join(""),
+    ],
+    [
+      "dollar-unicode.ts",
+      [
+        "const sql = `SELECT $é$",
+        "--",
+        "$é$; ",
+        ["DELETE", "FROM", "lesson_homework"].join(" "),
+        "`;",
+      ].join(""),
+    ],
+    [
+      "e-string.ts",
+      [
+        'const sql = "SELECT E',
+        "'it",
+        "\\",
+        "\\",
+        "'s ",
+        "--",
+        " data'; ",
+        ["DELETE", "FROM", "lesson_homework"].join(" "),
+        '";',
+      ].join(""),
+    ],
+    [
+      "dash-cr.ts",
+      [
+        'const sql = "',
+        "--",
+        " note\\r",
+        ["DELETE", "FROM", "lesson_homework"].join(" "),
+        '";',
+      ].join(""),
+    ],
+    [
+      "ident-dollar.ts",
+      [
+        "const sql = `SELECT 1 AS foo$tag$; ",
+        ["DELETE", "/* cleanup */", "FROM", "lesson_homework"].join(" "),
+        "`;",
+      ].join(""),
+    ],
+    [
+      "fold-newline.ts",
+      [
+        "const sql = `",
+        "--",
+        ' note${"\\n"}',
+        ["DELETE", "FROM", "lesson_homework"].join(" "),
+        "`;",
+      ].join(""),
+    ],
+    ["truncate.ts", sql("TRUNCATE", "TABLE", "lesson_homework")],
+    [
+      "conflict-update.ts",
+      sql(
+        "INSERT",
+        "INTO",
+        "lesson_homework_keys",
+        "(item_id)",
+        "VALUES",
+        "($1)",
+        "ON",
+        "CONFLICT",
+        "(item_id)",
+        "DO",
+        "UPDATE",
+        "SET",
+        "item_id=$1",
+      ),
+    ],
+    [
+      "insert-no-space-paren.ts",
+      [
+        "INSERT INTO lesson_homework(id) VALUES ($1) ON CONFLICT(id) DO ",
+        ["UPDATE", "SET", "id=$2"].join(" "),
+      ].join(""),
+    ],
+    [
+      "truncate-list.ts",
+      sql("TRUNCATE", "TABLE", "scratch,", "lesson_homework", "CASCADE"),
+    ],
+    [
+      "js-single-quote-semi.ts",
+      [
+        "const sql = '",
+        ["INSERT", "INTO", "lesson_homework", "(id)", "VALUES", "("].join(" "),
+        "\\'",
+        "a;b",
+        "\\'",
+        ") ON CONFLICT (id) DO ",
+        ["UPDATE", "SET", "id", "=", "EXCLUDED.id"].join(" "),
+        "';",
+      ].join(""),
+    ],
+    [
+      "conflict-semicolon-value.ts",
+      sql(
+        "INSERT",
+        "INTO",
+        "lesson_homework",
+        "(id)",
+        "VALUES",
+        "('a;b')",
+        "ON",
+        "CONFLICT",
+        "(id)",
+        "DO",
+        "UPDATE",
+        "SET",
+        "id",
+        "=",
+        "EXCLUDED.id",
+      ),
+    ],
+    [
+      "interp-value.ts",
+      [
+        "const sql = `",
+        [
+          "DELETE",
+          "FROM",
+          "lesson_homework",
+          "WHERE",
+          "id = ${id}",
+        ].join(" "),
+        "`;",
+      ].join(""),
+    ],
+    [
+      "interp-keyword.ts",
+      [
+        "const sql = `",
+        ["DELETE", "${gap}FROM", "lesson_homework"].join(" "),
+        "`;",
+      ].join(""),
+    ],
+    [
+      "truncate-first-in-list.ts",
+      sql("TRUNCATE", "lesson_homework,", "scratch"),
+    ],
+    [
+      "qualified-hyphen-schema.ts",
+      [
+        "const sql = `",
+        ["DELETE", "FROM", '"school-data".lesson_homework'].join(" "),
+        "`;",
+      ].join(""),
+    ],
+    [
+      "quoted-hyphen-suffix.ts",
+      [
+        "const sql = `",
+        ["DELETE", "FROM", '"lesson_homework_archive-2025"'].join(" "),
+        "`;",
+      ].join(""),
+    ],
+    [
+      "qualified-spaced-dot.ts",
+      [
+        "const sql = `",
+        ["DELETE", "FROM", "public", ".", "lesson_homework"].join(" "),
+        "`;",
+      ].join(""),
+    ],
+    [
+      "unquoted-digit-suffix.ts",
+      [
+        "const sql = `",
+        ["DELETE", "FROM", "lesson_homework2"].join(" "),
+        "`;",
+      ].join(""),
+    ],
+    [
+      "inheritance-star.ts",
+      [
+        "const sql = `",
+        ["DELETE", "FROM", "lesson_homework*"].join(" "),
+        "`;",
+      ].join(""),
+    ],
+    [
+      "schema-dollar.ts",
+      [
+        "const sql = `",
+        ["DELETE", "FROM", "school$data.lesson_homework"].join(" "),
+        "`;",
+      ].join(""),
+    ],
+    [
+      "quoted-doubled-quote.ts",
+      [
+        "const sql = `",
+        ["UPDATE", '"lesson_homework_a""b"', "SET", "id=1"].join(" "),
+        "`;",
+      ].join(""),
+    ],
+    [
+      "unquoted-unicode-suffix.ts",
+      [
+        "const sql = `",
+        ["UPDATE", "lesson_homeworké", "SET", "id=1"].join(" "),
+        "`;",
+      ].join(""),
+    ],
+    [
+      "schema-doubled-quote.ts",
+      [
+        "const sql = `",
+        ["DELETE", "FROM", '"school""data".lesson_homework'].join(" "),
+        "`;",
+      ].join(""),
+    ],
+    [
+      "schema-unicode.ts",
+      [
+        "const sql = `",
+        ["DELETE", "FROM", "école.lesson_homework"].join(" "),
+        "`;",
+      ].join(""),
+    ],
+  ];
+  for (const [name, source] of cases) await assertRejectsFixture(name, source);
+});
+
+test("the mutation checker allows non-SQL lookalikes in their own scan", async () => {
+  const cases: Array<[string, string]> = [
+    [
+      "escape-nl-comment.ts",
+      [
+        'const sep = "',
+        "\\",
+        "n",
+        '"; // ',
+        ["DELETE", "FROM", "lesson_homework", "WHERE", "id=1"].join(" "),
+      ].join(""),
+    ],
+    [
+      "regex-body.ts",
+      [
+        "const pattern = /",
+        ["DELETE", "FROM", "lesson_homework", "WHERE"].join(" "),
+        "/;",
+      ].join(""),
+    ],
+    [
+      "ratio-of.ts",
+      [
+        "const ratio = of / 2; // ",
+        ["DELETE", "FROM", "lesson_homework", "WHERE", "id=1"].join(" "),
+      ].join(""),
+    ],
+    [
+      "jsdoc-after-brace.ts",
+      [
+        "function f() {}\n/** see ",
+        ["DELETE", "FROM", "lesson_homework"].join(" "),
+        " */",
+      ].join(""),
+    ],
+    [
+      "jsdoc-file-start.ts",
+      [
+        "/* see / ",
+        ["DELETE", "FROM", "lesson_homework"].join(" "),
+        " */\nconst x = 1;",
+      ].join(""),
+    ],
+    [
+      "conflict-nothing-then-other.ts",
+      [
+        "const a = ",
+        '"',
+        [
+          "INSERT",
+          "INTO",
+          "lesson_homework_keys",
+          "(item_id)",
+          "VALUES",
+          "($1)",
+          "ON",
+          "CONFLICT",
+          "DO",
+          "NOTHING",
+        ].join(" "),
+        '"; const b = "',
+        [
+          "INSERT",
+          "INTO",
+          "workspace",
+          "(id)",
+          "VALUES",
+          "($1)",
+          "ON",
+          "CONFLICT",
+          "(id)",
+          "DO",
+          "UPDATE",
+          "SET",
+          "id=$1",
+        ].join(" "),
+        '";',
+      ].join(""),
+    ],
+    [
+      "truncate-other-tables.ts",
+      sql("TRUNCATE", "TABLE", "scratch,", "workspace", "CASCADE"),
+    ],
+    ["truncate-suffix.ts", sql("TRUNCATE", "audit_lesson_homework")],
+    [
+      "out-of-range-escape.ts",
+      [
+        "String.raw`\\u{110000}`; const ok = 1; // ",
+        ["DELETE", "FROM", "workspace"].join(" "),
+      ].join(""),
+    ],
+    [
+      "interp-prefix.ts",
+      [
+        "const prefix = ",
+        '"audit_"; const sql = `',
+        [
+          "DELETE",
+          "FROM",
+          "${prefix}lesson_homework",
+          "WHERE",
+          "id = 1",
+        ].join(" "),
+        "`;",
+      ].join(""),
+    ],
+  ];
+  for (const [name, source] of cases) await assertAllowsFixture(name, source);
+});
 
 test("the v2 fixture covers every item type and both read-only kinds, on real item ids", () => {
   assert.deepEqual(mismatchedItemIds(content.items), []);
@@ -244,7 +831,24 @@ test("the catalog serves a plan's latest revision as v2 when its exercises parse
       assert.equal(nine.title, "Plan 09 revision 2");
       assert.deepEqual(nine.exercises, exercises);
       const before = v1Catalog.plans.find((plan) => plan.planKey === "09");
-      assert.deepEqual(nine.items, before?.items);
+      assert.deepEqual(nine.items, []);
+      assert.equal(nine.hiddenLegacyRows, 0);
+      assert.equal(
+        nine.exercises.groups.reduce(
+          (count, group) => count + group.items.length,
+          0,
+        ),
+        v2Items.length,
+      );
+      const retained = await store.db.query(
+        "SELECT COUNT(*) AS count FROM lesson_homework WHERE plan_key='09'",
+      );
+      assert.equal(
+        Number(
+          (retained.rows[0] as { count: number | string } | undefined)?.count,
+        ),
+        before?.items.length,
+      );
       for (const plan of catalog.plans)
         if (plan.planKey !== "09")
           assert.deepEqual(
@@ -269,6 +873,42 @@ test("the catalog serves a plan's latest revision as v2 when its exercises parse
           title: `Plan 09 revision ${revision}`,
         });
       }
+    });
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("a reference-only v2 plan stays in the catalog and hides its legacy rows", async () => {
+  const directory = await mkdtemp(
+    join(tmpdir(), "buna-homework-v2-reference-catalog-"),
+  );
+  try {
+    await withStore(join(directory, "database"), async (store) => {
+      await store.addLessonHomework(content);
+      const readOnly = {
+        ...exercises!,
+        groups: exercises!.groups
+          .filter((group) => group.kind === "reference")
+          .map((group) => ({ ...group, items: [] })),
+      };
+      assert.equal(readOnly.groups.length, 1);
+      await addRevision(store, "09", 2, JSON.stringify(readOnly));
+
+      const catalog = await store.lessonHomeworkCatalog();
+      const plan = catalog.plans.find((entry) => entry.planKey === "09");
+      assert.ok(plan?.format === "v2");
+      assert.deepEqual(plan.items, []);
+      assert.equal(plan.exercises.groups.length, 1);
+      assert.equal(plan.exercises.groups[0]?.kind, "reference");
+      assert.equal(plan.hiddenLegacyRows, content.items.length);
+      const retained = await store.db.query(
+        "SELECT COUNT(*) AS count FROM lesson_homework WHERE plan_key='09'",
+      );
+      assert.equal(
+        Number((retained.rows[0] as { count: number | string }).count),
+        content.items.length,
+      );
     });
   } finally {
     await rm(directory, { recursive: true, force: true });
@@ -430,6 +1070,145 @@ const latestBy = async (call: Call, cookie: string, query = "") => {
       .attempts.map((attempt) => [attempt.itemId, attempt]),
   );
 };
+
+test("v2 hides legacy rows and their attempts while retaining every stored row", async () => {
+  await withApp(
+    async ({ store, call, owner, teacher }) => {
+      const legacy = "hw:09:0123456789";
+      await store.db.query(
+        "INSERT INTO lesson_homework(id,plan_key,position,body,style,group_label,source) VALUES($1,'09',999,'Invented legacy row','plain',NULL,'lesson-plan')",
+        [legacy],
+      );
+      await store.db.query(
+        "INSERT INTO lesson_homework_attempts(id,user_email,item_id,answer,result,ts) VALUES($1,$2,$3,$4,'correct',10)",
+        ["legacy-attempt", "owner@example.com", legacy, "invented answer"],
+      );
+      await store.db.query(
+        "INSERT INTO lesson_homework_attempts(id,user_email,item_id,answer,result,ts) VALUES($1,$2,$3,$4,'correct',10)",
+        [
+          "teacher-legacy-attempt",
+          "teacher@example.com",
+          legacy,
+          "invented teacher answer",
+        ],
+      );
+
+      const studentCatalog = homeworkCatalogSchema.parse(
+        (await call("/api/lesson-homework", owner)).body,
+      );
+      const studentPlan = studentCatalog.plans.find(
+        (entry) => entry.planKey === "09",
+      );
+      assert.ok(studentPlan?.format === "v2");
+      assert.equal(studentPlan.items.length, 0);
+      assert.equal(studentPlan.hiddenLegacyRows, undefined);
+      const teacherCatalog = homeworkCatalogSchema.parse(
+        (await call("/api/lesson-homework", teacher)).body,
+      );
+      const plan = teacherCatalog.plans.find((entry) => entry.planKey === "09");
+      assert.ok(plan?.format === "v2");
+      assert.equal(plan.items.length, 0);
+      assert.equal(
+        plan.exercises.groups.reduce(
+          (count, group) => count + group.items.length,
+          0,
+        ),
+        v2Items.length,
+      );
+      assert.equal(plan.hiddenLegacyRows, 1);
+      assert.equal((await latestBy(call, owner)).has(legacy), false);
+      assert.equal((await latestBy(call, teacher)).has(legacy), false);
+      assert.equal(
+        (await call(attempts, owner, { itemId: legacy, answer: "new answer" }))
+          .status,
+        404,
+      );
+      assert.equal(
+        (await call(`${attempts}/mark-correct`, owner, { itemId: legacy }))
+          .status,
+        404,
+      );
+      assert.equal(
+        (
+          await call(`${attempts}/batch`, owner, {
+            attempts: [{ itemId: legacy, answer: "new answer" }],
+          })
+        ).status,
+        404,
+      );
+      const backupDir = await mkdtemp(join(tmpdir(), "buna-homework-v2-hidden-"));
+      try {
+        const snapshot = JSON.parse(
+          await readFile(
+            await backupDatabase(store, join(backupDir, "backups")),
+            "utf8",
+          ),
+        ) as {
+          tables: {
+            lesson_homework: Array<{ id: string }>;
+            lesson_homework_attempts: Array<{ id: string }>;
+          };
+        };
+        assert.equal(
+          snapshot.tables.lesson_homework.some((row) => row.id === legacy),
+          true,
+        );
+        assert.equal(
+          snapshot.tables.lesson_homework_attempts.some(
+            (row) => row.id === "legacy-attempt",
+          ),
+          true,
+        );
+        assert.equal(
+          snapshot.tables.lesson_homework_attempts.some(
+            (row) => row.id === "teacher-legacy-attempt",
+          ),
+          true,
+        );
+      } finally {
+        await rm(backupDir, { recursive: true, force: true });
+      }
+      assert.equal(
+        Number(
+          (
+            (
+              await store.db.query(
+                "SELECT COUNT(*) AS count FROM lesson_homework WHERE id=$1",
+                [legacy],
+              )
+            ).rows[0] as { count: number | string } | undefined
+          )?.count,
+        ),
+        1,
+      );
+      assert.equal(
+        Number(
+          (
+            (
+              await store.db.query(
+                "SELECT COUNT(*) AS count FROM lesson_homework_attempts WHERE id='legacy-attempt'",
+              )
+            ).rows[0] as { count: number | string } | undefined
+          )?.count,
+        ),
+        1,
+      );
+      assert.equal(
+        Number(
+          (
+            (
+              await store.db.query(
+                "SELECT COUNT(*) AS count FROM lesson_homework_attempts WHERE id='teacher-legacy-attempt'",
+              )
+            ).rows[0] as { count: number | string } | undefined
+          )?.count,
+        ),
+        1,
+      );
+    },
+    { v2: true },
+  );
+});
 
 test("an answer is graded in its exercise's shape, again on every read, and stored as correct, incorrect or unchecked", async () => {
   await withApp(
@@ -769,6 +1548,51 @@ test("latest answers filter by plan in one read, for Snir and the teacher alike"
       );
     }
   });
+});
+
+test("latest attempts use one exercise snapshot for visibility and grading", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "buna-homework-v2-snapshot-"));
+  try {
+    await withStore(join(directory, "database"), async (store) => {
+      await store.addLessonHomework(content);
+      await store.addLessonHomeworkKeys(keys);
+      await store.db.query(
+        "INSERT INTO lesson_homework_plans(plan_key,revision,title,matchers,source,exercises) VALUES($1,$2,$3,$4,$5,$6)",
+        [
+          v2Plan.planKey,
+          v2Plan.revision,
+          v2Plan.title,
+          JSON.stringify(v2Plan.matchers),
+          v2Plan.source,
+          JSON.stringify(v2Plan.exercises),
+        ],
+      );
+      const student = await store.claim(
+        await store.invite("owner@example.com", "student"),
+        "long-enough-password",
+        "Teacher",
+      );
+      await store.recordHomeworkAttempt(student, {
+        itemId: itemOf("reorder_words"),
+        answer: "Zuzu merge la piață.",
+      });
+      const query = store.db.query.bind(store.db);
+      let exerciseReads = 0;
+      store.db.query = (async (...args: Parameters<typeof store.db.query>) => {
+        if (
+          String(args[0]).includes(
+            "SELECT DISTINCT ON (plan_key) plan_key,exercises",
+          )
+        )
+          exerciseReads++;
+        return query(...args);
+      }) as typeof store.db.query;
+      await store.latestHomeworkAttempts("owner@example.com");
+      assert.equal(exerciseReads, 1);
+    });
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
 });
 
 test("marked and fill answers come back byte for byte after backup and restore", async () => {

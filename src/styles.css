@@ -4715,6 +4715,10 @@ kbd {
 .lesson-plan-source {
   margin: 2px 0 12px;
 }
+.homework-hidden-legacy {
+  margin: 0 0 10px;
+  font-size: 12px;
+}
 .lesson-plan + .lesson-plan {
   margin-top: 24px;
 }
