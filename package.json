@@ -40,7 +40,8 @@
     "verify:segmented": "node scripts/verify-segmented-ui.mjs",
     "verify:lesson-homework": "npm run build && node scripts/verify-lesson-homework-ui.mjs",
     "verify:homework-check": "npm run build && node scripts/verify-homework-check-ui.mjs",
-    "verify:topics": "node scripts/verify-topics-ui.mjs"
+    "verify:topics": "node scripts/verify-topics-ui.mjs",
+    "verify:enrichment": "npm run build && node scripts/verify-enrichment-ui.mjs"
   },
   "dependencies": {
     "@electric-sql/pglite": "0.5.10",
