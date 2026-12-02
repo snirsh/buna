@@ -640,6 +640,56 @@ test("an answer saved before marks existed that starts with the marker is not re
   }
 });
 
+test("an answer saved with an older clock than the mark before it still shows as the latest", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "buna-homework-v2-clock-"));
+  try {
+    await withStore(join(directory, "database"), async (store) => {
+      await store.addLessonHomework(content);
+      await store.addLessonHomeworkKeys(keys);
+      const student = await store.claim(
+        await store.invite("owner@example.com", "student"),
+        "long-enough-password",
+        "Teacher",
+      );
+      const [single, batched] = [itemOf("open"), itemOf("short_answer")];
+      await store.recordHomeworkAttempts(
+        student,
+        [
+          { itemId: single, answer: "Zuzu." },
+          { itemId: batched, answer: "Zuzu." },
+        ],
+        1_000,
+      );
+      await store.markHomeworkCorrect(student, single, 2_000);
+      await store.markHomeworkCorrect(student, batched, 2_000);
+      await store.recordHomeworkAttempt(
+        student,
+        { itemId: single, answer: "Zaza." },
+        1_500,
+      );
+      await store.recordHomeworkAttempts(
+        student,
+        [{ itemId: batched, answer: "Zaza." }],
+        1_500,
+      );
+      const latest = new Map(
+        (await store.latestHomeworkAttempts("owner@example.com")).map(
+          (attempt) => [attempt.itemId, [attempt.answer, attempt.result]],
+        ),
+      );
+      assert.deepEqual(
+        [latest.get(single), latest.get(batched)],
+        [
+          ["Zaza.", "unchecked"],
+          ["Zaza.", "wrong"],
+        ],
+      );
+    });
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 test("latest answers filter by plan in one read, for Snir and the teacher alike", async () => {
   await withApp(async ({ call, owner, teacher }) => {
     for (const [itemId, answer] of [
