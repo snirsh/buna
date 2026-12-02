@@ -22,6 +22,7 @@
     "import:lesson-homework-keys": "node --env-file-if-exists=.env scripts/import-lesson-homework-keys.ts",
     "import:lesson-plan-dates": "node --env-file-if-exists=.env scripts/import-lesson-plan-dates.ts",
     "parse:lesson-homework": "node scripts/parse-lesson-homework.ts",
+    "count:homework-kinds": "node scripts/count-homework-kinds.ts",
     "preview:teacher": "npm run build && node scripts/preview-teacher.mjs",
     "verify:rescheduling": "node scripts/verify-rescheduling-ui.mjs",
     "verify:practice": "node scripts/verify-practice-ui.mjs",

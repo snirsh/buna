@@ -584,3 +584,88 @@ test("a backup of a database without the lesson plan date table records it empty
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+test("the kind count prints counts by kind, blank count and plan, and never the file's text", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "buna-homework-kinds-"));
+  const counter = fileURLToPath(
+    new URL("../scripts/count-homework-kinds.ts", import.meta.url),
+  );
+  const env: NodeJS.ProcessEnv = { ...process.env };
+  delete env.VERCEL;
+  delete env.VERCEL_ENV;
+  delete env.NODE_ENV;
+  const run = async (file: string) => {
+    const done: { stdout: string; stderr: string; code?: number } =
+      await promisify(execFile)(process.execPath, [counter, file], {
+        env,
+      }).catch(
+        (failed: { stdout: string; stderr: string; code: number }) => failed,
+      );
+    return { ...done, exitCode: done.code ?? 0 };
+  };
+  const labelled = (item: HomeworkItem, groupLabel: string): HomeworkItem => ({
+    ...item,
+    groupLabel,
+  });
+  const [table] = items("07", ["pălărie · ___ · ___"]);
+  if (!table) throw new Error("No table item.");
+  const file: HomeworkContent = {
+    plans: [plan("03", 1, "Zuzu's secret market"), plan("07"), plan("20")],
+    items: [
+      ...items("03", [
+        "Zuzu ___ la piață.",
+        "Zuzu ___ la ___.",
+        "Transformă la plural: Pisica are o pălărie.",
+      ]).map((item) => labelled(item, "Pălăriile secrete ale lui Zuzu")),
+      ...items("07", [
+        "Pisica are o pălărie (plural).",
+        "Scrie trei propoziții despre autobuzul secret.",
+      ]),
+      { ...table, position: 2, style: "table" },
+    ],
+  };
+  const texts = [
+    ...file.plans.map((entry) => entry.title),
+    ...file.items.flatMap((item) => [item.body, item.groupLabel ?? ""]),
+  ].filter(Boolean);
+  try {
+    const path = join(directory, "homework.json");
+    await writeFile(path, JSON.stringify(file));
+    const counted = await run(path);
+    assert.equal(counted.exitCode, 0, counted.stderr);
+    assert.deepEqual(JSON.parse(counted.stdout), {
+      items: 6,
+      kinds: { fill: 3, change: 2, free: 1 },
+      fillBlanks: { 1: 1, 2: 2 },
+      plans: [
+        { planKey: "03", fill: 2, change: 1, free: 0 },
+        { planKey: "07", fill: 1, change: 1, free: 1 },
+        { planKey: "20", fill: 0, change: 0, free: 0 },
+      ],
+    });
+    for (const text of texts) assert.ok(!counted.stdout.includes(text), text);
+
+    const secret = "Zuzu ascunde o pălărie verde.";
+    for (const [name, body] of [
+      ["extra.json", JSON.stringify({ ...file, [secret]: [secret] })],
+      [
+        "bad-item.json",
+        JSON.stringify({
+          ...file,
+          items: [{ ...file.items[0], style: secret, body: secret }],
+        }),
+      ],
+      ["broken.json", `{"plans":[{"title":"${secret}"`],
+    ] as const) {
+      const bad = join(directory, name);
+      await writeFile(bad, body);
+      const refused = await run(bad);
+      assert.equal(refused.exitCode, 1, name);
+      assert.equal(refused.stdout, "");
+      assert.ok(refused.stderr.includes(bad), refused.stderr);
+      assert.ok(!refused.stderr.includes(secret), refused.stderr);
+    }
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
