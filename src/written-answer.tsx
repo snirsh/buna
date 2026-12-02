@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowRight, Check } from "lucide-react";
+import { answerFieldProps } from "./answer-field";
 import { hebrewText } from "./hebrew";
 import {
   isCorrect,
@@ -255,9 +256,7 @@ export function AnswerForm({
         lang={romanian ? "ro" : undefined}
         value={attempt.text}
         maxLength={500}
-        autoComplete="off"
-        autoCapitalize="none"
-        spellCheck={false}
+        {...answerFieldProps}
         aria-describedby={description}
         disabled={attempt.kind === "checking"}
         onChange={(event) => edit(event.target.value)}

@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import { ArrowRight, Check, ChevronDown, ListChecks } from "lucide-react";
+import { answerFieldProps } from "./answer-field";
 import { ApiError, request } from "./api";
 import {
   drillSteps,
@@ -852,9 +853,7 @@ function AnswerControl({
         lang="ro"
         value={value}
         maxLength={200}
-        autoComplete="off"
-        autoCapitalize="none"
-        spellCheck={false}
+        {...answerFieldProps}
         disabled={disabled}
         onFocus={onFocus}
         onChange={(event) => onChange(event.target.value)}

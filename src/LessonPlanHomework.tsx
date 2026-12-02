@@ -10,6 +10,7 @@ import {
   type RefObject,
 } from "react";
 import { ArrowDown, ChevronDown } from "lucide-react";
+import { answerFieldProps } from "./answer-field";
 import { ApiError, request } from "./api";
 import { hebrewText } from "./hebrew";
 import { isDirty, type Draft } from "./homework-answer";
@@ -628,8 +629,7 @@ function AnswerForm({
           }}
           placeholder={latest ? "Try again" : "Your answer"}
           maxLength={500}
-          autoComplete="off"
-          spellCheck={false}
+          {...answerFieldProps}
         />
         <button
           className="button button-secondary"

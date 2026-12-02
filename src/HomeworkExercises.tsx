@@ -18,6 +18,7 @@ import {
   X,
 } from "lucide-react";
 import { z } from "zod";
+import { answerFieldProps } from "./answer-field";
 import { ApiError, request } from "./api";
 import type { EnrichmentBody, EnrichmentEntries } from "./enrichment";
 import { EnrichmentPanel, useEnrichment } from "./EnrichmentPanel";
@@ -1114,11 +1115,10 @@ function Field({
     "data-mark": mark,
     value,
     maxLength: 500,
-    autoComplete: "off",
-    spellCheck: false,
   };
   const control = multiline ? (
     <textarea
+      {...answerFieldProps}
       {...shared}
       className={`hw-input hw-textarea${long ? " hw-textarea-long" : ""}`}
       rows={long ? 3 : 1}
@@ -1132,6 +1132,7 @@ function Field({
     />
   ) : (
     <input
+      {...answerFieldProps}
       {...shared}
       className={blank === undefined ? "hw-input" : "hw-input hw-blank"}
       style={
@@ -1652,6 +1653,7 @@ function TaskAnswer({
         dir="auto"
         rows={1}
         maxLength={480}
+        {...answerFieldProps}
         value={note}
         onChange={(event) => {
           grow(event.currentTarget);
