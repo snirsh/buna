@@ -342,18 +342,32 @@ async function scan(page, screen) {
   await axe.scan(page, screen, page.viewportSize().width);
 }
 
-/** A screenshot of the page from `top` (page px) down, `height` tall, full width. */
-async function shoot(page, name, top, height) {
+/**
+ * A full-width picture from the top of the first of `locators` to the bottom
+ * of the last, or `height` tall. The viewport grows to hold it and scrolls to
+ * it, so the picture is taken of what was measured.
+ */
+async function shoot(page, name, locators, height) {
   const path = join(output, name);
-  const { width } = page.viewportSize();
+  const viewport = page.viewportSize();
   await page.evaluate(() => document.fonts.ready);
+  const before = await span(...locators);
+  const tall = height ?? before.bottom - before.top + 24;
+  await page.setViewportSize({
+    width: viewport.width,
+    height: Math.max(viewport.height, Math.ceil(tall)),
+  });
+  await page.evaluate((top) => scrollTo(0, top - 12), before.top);
   await settle(page);
+  const { top } = await span(...locators);
+  const y = Math.max(0, top - 12 - (await page.evaluate(() => scrollY)));
   await page.screenshot({
     path,
-    fullPage: true,
     animations: "disabled",
-    clip: { x: 0, y: Math.max(0, top), width, height },
+    clip: { x: 0, y, width: viewport.width, height: tall },
   });
+  await page.setViewportSize(viewport);
+  await settle(page);
   captured.push(path);
 }
 
@@ -709,13 +723,12 @@ async function answer(s, x, width) {
 
   // The states, together.
   await scan(page, "states");
-  const states = await span(x.group("tradu"), x.group("raspunde"));
-  await shoot(
-    page,
-    `buna-v2-${width}-states.png`,
-    states.top - 12,
-    states.bottom - states.top + 24,
-  );
+  // Focus would show the last card's accent keys; the picture is of the verdicts.
+  await page.evaluate(() => document.activeElement?.blur());
+  await shoot(page, `buna-v2-${width}-states.png`, [
+    x.group("tradu"),
+    x.group("raspunde"),
+  ]);
 
   await x.button(id.unkeyed, "Mark correct").click();
   await x.status(id.unkeyed, "marked");
@@ -813,13 +826,10 @@ async function answer(s, x, width) {
     "— Un corn, vă rog.",
   ]);
   if (width === 390) {
-    const order = await span(x.group("ordoneaza"), x.group("dialog"));
-    await shoot(
-      page,
-      "buna-v2-390-reorder.png",
-      order.top - 12,
-      order.bottom - order.top + 24,
-    );
+    await shoot(page, "buna-v2-390-reorder.png", [
+      x.group("ordoneaza"),
+      x.group("dialog"),
+    ]);
   }
   // Dialogue: place the other line, then move by keyboard.
   await expectFocus(page, "— Bună ziua! Ce doriți?");
@@ -1067,13 +1077,10 @@ async function reload(s, width) {
     "reload: every card is prefilled (fields, blanks, radios, placed words and lines, task and note) with the same verdicts; the folded passage stays folded",
   );
   if (width === 390) {
-    const top = await span(x.group("completeaza"), x.group("raspunde"));
-    await shoot(
-      page,
-      "buna-v2-390-reload.png",
-      top.top - 12,
-      top.bottom - top.top + 24,
-    );
+    await shoot(page, "buna-v2-390-reload.png", [
+      x.group("completeaza"),
+      x.group("raspunde"),
+    ]);
   }
 
   await s.lessons.getByRole("button", { name: matchedLesson }).click();
@@ -1145,11 +1152,12 @@ async function run(width, height) {
     const s = await open("student", viewport, { video });
     const x = await structure(s);
     await scan(s.page, "plan-empty");
-    await s
-      .toggle(plan09.title)
-      .evaluate((toggle) => toggle.scrollIntoView({ block: "start" }));
-    const top = await s.page.evaluate(() => scrollY);
-    await shoot(s.page, `buna-v2-${width}-plan.png`, top, height);
+    await shoot(
+      s.page,
+      `buna-v2-${width}-plan.png`,
+      [s.toggle(plan09.title)],
+      height,
+    );
     await answer(s, x, width);
     await reload(s, width);
     const recording = s.page.video();
