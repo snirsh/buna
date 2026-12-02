@@ -464,6 +464,25 @@ test("סדר alone is the noun order; as a verb it takes an object", () => {
   assert.equal(kind("סדר היום: Zuzu merge acasă."), "free");
 });
 
+test("a group label that orders the dialogue leaves each line free, but one item that orders a dialogue is a change", () => {
+  const line = "Bună, Pisica! Unde mergi?";
+  for (const label of [
+    "סדרו את הדיאלוג",
+    "תרגיל 4 – סדרו את השיחה",
+    "Exercițiul 4 – Ordonați dialogul",
+    "Arrange the dialogue",
+    "Reorder the conversation",
+    "Put the dialogue in order",
+  ])
+    assert.equal(kind(line, "numbered", label), "free", label);
+  assert.equal(given(line, "numbered", "Arrange the words"), line);
+  assert.equal(given(line, "numbered", "סדרו את המילים"), line);
+  assert.equal(
+    given("Ordonați dialogul: Pa! / Bună! / Ce faci?"),
+    "Pa! / Bună! / Ce faci?",
+  );
+});
+
 test("a numbered exercise label never changes a body with a colon or a line break, or a table row", () => {
   const label = "Exercițiul 4 – Negația";
   assert.equal(kind("Zuzu spune: bună.", "numbered", label), "free");
