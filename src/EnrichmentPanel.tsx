@@ -43,10 +43,12 @@ function load(cacheKey: string, paths: readonly string[]) {
 /**
  * The enrichment for a round's words or a topic, loaded once per query and
  * shared by every card that asks for it. Empty until it loads, and on any
- * failure: enrichment is extra, so a miss shows nothing.
+ * failure: enrichment is extra, so a miss shows nothing. A new `round` asks
+ * again after a failed load; a loaded query is reused.
  */
 export function useEnrichment(
   query: EnrichmentQuery | null,
+  round: unknown = null,
 ): EnrichmentEntries {
   const planned = query && enrichmentRequest(query);
   const cacheKey = planned?.cacheKey ?? null;
@@ -66,7 +68,7 @@ export function useEnrichment(
     return () => {
       current = false;
     };
-  }, [cacheKey]);
+  }, [cacheKey, round]);
   return loaded?.cacheKey === cacheKey ? loaded.entries : none;
 }
 

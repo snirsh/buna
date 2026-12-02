@@ -87,11 +87,14 @@ export function VocabDrills({
   const result = useRef<HTMLHeadingElement>(null);
   // Match cards have four words and no single one to explain, so only choice
   // cards ask.
-  const enrichment = useEnrichment({
-    keys: round.cards.flatMap((card) =>
-      card.kind === "choice" ? [wordEntryId(answerOf(card))] : [],
-    ),
-  });
+  const enrichment = useEnrichment(
+    {
+      keys: round.cards.flatMap((card) =>
+        card.kind === "choice" ? [wordEntryId(answerOf(card))] : [],
+      ),
+    },
+    round,
+  );
 
   useEffect(() => {
     const controller = new AbortController();

@@ -2336,9 +2336,10 @@ function Practice({
   const { items, index, outcomes } = session;
   const item = items[index];
   // One request per round; every card reads its word from the result.
-  const enrichment = useEnrichment({
-    keys: items.map((entry) => wordEntryId(entry.word.romanian)),
-  });
+  const enrichment = useEnrichment(
+    { keys: items.map((entry) => wordEntryId(entry.word.romanian)) },
+    round.id,
+  );
   const cardEnrichment = item && enrichment[wordEntryId(item.word.romanian)];
   const score = scorePracticeSession(session);
   const roundSize = items.filter((entry) => !entry.again).length;
