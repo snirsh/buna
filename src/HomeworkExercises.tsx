@@ -64,6 +64,7 @@ type State = {
 };
 type Action =
   | { type: "edit"; id: Item["id"]; draft: Draft }
+  | { type: "clear"; id: Item["id"] }
   | { type: "write"; ids: readonly Item["id"][]; write: Write }
   | { type: "say"; id: Item["id"]; text: string };
 
@@ -86,6 +87,11 @@ function reducer(state: State, action: Action): State {
         if (action.write.kind === "idle") delete writes[id];
         else writes[id] = action.write;
       return { ...state, writes };
+    }
+    case "clear": {
+      const drafts = { ...state.drafts };
+      delete drafts[action.id];
+      return { ...state, drafts };
     }
     case "say":
       return { ...state, said: { ...state.said, [action.id]: action.text } };
@@ -150,8 +156,15 @@ function planActions(
   dispatch: Dispatch<Action>,
   saved: LessonPlans["saved"],
   sayPlan: (text: string) => void,
+  currentDraft: (id: Item["id"]) => Draft | undefined,
+  updateKept: (id: Item["id"], draft?: Draft) => void,
 ) {
-  const fail = (item: Item, message: string) => {
+  const fail = (item: Item, message: string, submitted?: Draft) => {
+    if (
+      submitted &&
+      JSON.stringify(currentDraft(item.id)) !== JSON.stringify(submitted)
+    )
+      return;
     dispatch({
       type: "write",
       ids: [item.id],
@@ -161,6 +174,7 @@ function planActions(
   };
   async function write(
     item: Item,
+    submitted: Draft,
     call: () => Promise<HomeworkAttemptWrite>,
     fallback: string,
   ) {
@@ -168,8 +182,14 @@ function planActions(
     try {
       const result = await call();
       if (result.status !== "recorded")
-        return fail(item, "Only Snir’s answers are saved.");
+        return fail(item, "Only Snir’s answers are saved.", submitted);
       saved([result.attempt]);
+      if (JSON.stringify(currentDraft(item.id)) !== JSON.stringify(submitted)) {
+        dispatch({ type: "write", ids: [item.id], write: idle });
+        return;
+      }
+      updateKept(item.id, undefined);
+      dispatch({ type: "clear", id: item.id });
       dispatch({ type: "write", ids: [item.id], write: idle });
       dispatch({
         type: "say",
@@ -184,17 +204,20 @@ function planActions(
         ),
       });
     } catch (failure) {
-      fail(item, failureMessage(failure, fallback));
+      fail(item, failureMessage(failure, fallback), submitted);
     }
   }
   return {
-    edit: (id: Item["id"], draft: Draft) =>
-      dispatch({ type: "edit", id, draft }),
+    edit: (id: Item["id"], draft: Draft) => {
+      updateKept(id, draft);
+      dispatch({ type: "edit", id, draft });
+    },
     say: (id: Item["id"], text: string) => dispatch({ type: "say", id, text }),
     /** Checks or saves one answer; Undo sends the marked answer again, so the server grades it. */
     send: (item: Item, answer: string) =>
       write(
         item,
+        currentDraft(item.id)!,
         () =>
           request("/api/lesson-homework/attempts", homeworkAttemptWriteSchema, {
             itemId: item.id,
@@ -205,6 +228,7 @@ function planActions(
     mark: (item: Item) =>
       write(
         item,
+        currentDraft(item.id)!,
         () =>
           request(
             "/api/lesson-homework/attempts/mark-correct",
@@ -238,12 +262,29 @@ function planActions(
           if (result.status !== "recorded")
             throw new Error("Only Snir’s answers are saved.");
           saved(result.attempts);
+          for (const { item, answer } of chunk) {
+            const draft = currentDraft(item.id);
+            if (draft && encodeDraft(item, draft) === answer) {
+              updateKept(item.id, undefined);
+              dispatch({ type: "clear", id: item.id });
+            }
+          }
           dispatch({ type: "write", ids, write: idle });
         } catch (failure) {
-          failed += chunk.length;
+          const current = chunk.filter(({ item, answer }) => {
+            const draft = currentDraft(item.id);
+            return draft !== undefined && encodeDraft(item, draft) === answer;
+          });
+          failed += current.length;
+          const changed = chunk.filter((entry) => !current.includes(entry));
           dispatch({
             type: "write",
-            ids,
+            ids: changed.map(({ item }) => item.id),
+            write: idle,
+          });
+          dispatch({
+            type: "write",
+            ids: current.map(({ item }) => item.id),
             write: {
               kind: "failed",
               message: failureMessage(failure, "Not saved. Try again."),
@@ -310,11 +351,24 @@ export function HomeworkExercises({
   const [load, setLoad] = useState<"loading" | "ready" | "failed">("loading");
   const [planSaid, setPlanSaid] = useState("");
   const [passages, setPassages] = useState(() => readPassages(planKey));
-  const act = useMemo(() => planActions(dispatch, saved, setPlanSaid), [saved]);
-
-  useEffect(() => {
-    kept.set(planKey, state.drafts);
-  }, [kept, planKey, state.drafts]);
+  const draftsRef = useRef(state.drafts);
+  draftsRef.current = state.drafts;
+  const act = useMemo(
+    () =>
+      planActions(
+        dispatch,
+        saved,
+        setPlanSaid,
+        (id) => draftsRef.current[id],
+        (id, draft) => {
+          const shared = { ...kept.get(planKey) };
+          if (draft === undefined) delete shared[id];
+          else shared[id] = draft;
+          kept.set(planKey, shared);
+        },
+      ),
+    [saved, kept, planKey],
+  );
 
   useEffect(() => {
     const controller = new AbortController();
@@ -344,13 +398,6 @@ export function HomeworkExercises({
         dirty.add(item.id);
     }
   const unsaved = dirty.size > 0;
-  useEffect(() => {
-    if (!unsaved) return;
-    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [unsaved]);
-
   /** The changed answers in `scope` that can be sent now. */
   const sendable = (scope: readonly Item[]): Entry[] =>
     scope.flatMap((item) => {
@@ -694,6 +741,7 @@ const ExerciseCard = memo(function ExerciseCard({
   });
   function save(run: () => Promise<void>) {
     refocus.current = true;
+    act.say(item.id, "");
     void run();
   }
 

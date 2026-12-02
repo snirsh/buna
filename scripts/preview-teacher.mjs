@@ -20,7 +20,8 @@ import exercisesFixture from "../server/lesson-homework-v2.fixture.json" with { 
 import { examItemSchema } from "../src/exam.ts";
 
 // A separate local database and a closed Calendar fixture keep production out of this preview.
-// PREVIEW_PORT moves it off 3188, so two previews can run side by side.
+// PREVIEW_PORT moves it off 3188. Ports do not isolate cookies; use separate
+// browser contexts or distinct hostnames for side-by-side previews.
 const port = Number(process.env.PREVIEW_PORT ?? 3188);
 if (!Number.isInteger(port) || port < 1 || port > 65535)
   throw new Error("PREVIEW_PORT is not a port number.");

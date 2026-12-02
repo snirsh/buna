@@ -12,7 +12,7 @@ import {
 import { ArrowDown, ChevronDown } from "lucide-react";
 import { ApiError, request } from "./api";
 import { hebrewText } from "./hebrew";
-import type { Draft } from "./homework-answer";
+import { isDirty, type Draft } from "./homework-answer";
 import { HomeworkExercises } from "./HomeworkExercises";
 import {
   homeworkAttemptsSchema,
@@ -92,6 +92,28 @@ export function useLessonPlans(role: LessonPlans["role"]): LessonPlans {
   const [answersFailed, setAnswersFailed] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const drafts = useRef<LessonPlans["drafts"]>(new Map());
+  const live = useRef({ load, answers });
+  live.current = { load, answers };
+  useEffect(() => {
+    const warn = (event: BeforeUnloadEvent) => {
+      const { load: currentLoad, answers: currentAnswers } = live.current;
+      if (currentLoad.kind !== "ready") return;
+      const dirty = [...drafts.current].some(([key, retained]) => {
+        const plan = currentLoad.plans.find((entry) => entry.planKey === key);
+        if (!plan || plan.format !== "v2") return false;
+        return plan.exercises.groups
+          .flatMap((group) => group.items)
+          .some((item) => {
+            const draft = retained[item.id];
+            const latest = currentAnswers.get(item.id);
+            return draft !== undefined && isDirty(item, draft, latest);
+          });
+      });
+      if (dirty) event.preventDefault();
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, []);
   const saved = useCallback((attempts: readonly HomeworkAttempt[]) => {
     setAnswers((current) => withNewer(current, attempts));
   }, []);
