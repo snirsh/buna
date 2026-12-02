@@ -473,6 +473,10 @@ test("a group label that orders the dialogue leaves each line free, but one item
     "Arrange the dialogue",
     "Reorder the conversation",
     "Put the dialogue in order",
+    "Arrange the dialogue (past)",
+    "Arrange dialogue past",
+    "Ordonați dialogul (la trecut)",
+    "סדרו את הדיאלוג (עבר)",
   ])
     assert.equal(kind(line, "numbered", label), "free", label);
   assert.equal(given(line, "numbered", "Arrange the words"), line);
