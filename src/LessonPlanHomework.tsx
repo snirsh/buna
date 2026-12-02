@@ -569,6 +569,8 @@ function StudentCard({
   const latest = sheet.answers.get(item.id);
   const values =
     shape.kind === "fill" ? decodeFillAnswer(answer, shape.blankCount) : null;
+  const shownCorrect =
+    latest?.result === "correct" && change.kind === "unchanged";
   const setAnswer = (next: string) => edit(item.id, next);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -593,7 +595,11 @@ function StudentCard({
     );
   }
   return (
-    <form className="lesson-plan-item" onSubmit={submit} noValidate>
+    <form
+      className={`lesson-plan-item ${shownCorrect ? "lesson-plan-correct" : ""}`}
+      onSubmit={submit}
+      noValidate
+    >
       {marker}
       <div className="lesson-plan-item-body">
         {shape.kind === "fill" && values ? (

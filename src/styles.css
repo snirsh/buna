@@ -4845,6 +4845,10 @@ kbd {
 .lesson-plan-field > .lesson-plan-free {
   min-height: 74px;
 }
+.lesson-plan-correct :is(.lesson-plan-blank, .lesson-plan-field > textarea) {
+  border-color: var(--green);
+  background: #e6f0e9;
+}
 .lesson-plan-actions {
   display: flex;
   flex-wrap: wrap;
