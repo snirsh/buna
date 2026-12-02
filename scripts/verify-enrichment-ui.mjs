@@ -513,17 +513,32 @@ try {
     const cards = (await (await vocabRound).json()).cards;
     const answerOf = (card) =>
       card.options.find((option) => option.id === card.wordId).text;
-    const choice = cards[0];
-    assert.equal(choice.kind, "choice", "the round opens with a choice card");
-    await page.locator(".drill-card .drill-prompt").waitFor();
-    assert.equal(await panel(page).count(), 0, "no panel before the answer");
-    await page
-      .locator(".drill-choice", {
-        has: page.locator('span[lang="ro"]', { hasText: new RegExp(`^${answerOf(choice)}$`, "u") }),
-      })
-      .click();
-    await button(page, "Check").click();
-    await heading(page, "Correct");
+    async function answerRight(card) {
+      assert.equal(card.kind, "choice", "the round opens with choice cards");
+      await page.locator(".drill-card .drill-prompt").waitFor();
+      assert.equal(await panel(page).count(), 0, "no panel before the answer");
+      await page
+        .locator(".drill-choice", {
+          has: page.locator('span[lang="ro"]', {
+            hasText: new RegExp(`^${answerOf(card)}$`, "u"),
+          }),
+        })
+        .click();
+      await button(page, "Check").click();
+      await heading(page, "Correct");
+    }
+    // The server shuffles the round. A choice for astăzi, the one word
+    // without a body, shows no panel; the next card is checked in full.
+    let place = 0;
+    while (!(wordEntryId(answerOf(cards[place])) in bodies)) {
+      await answerRight(cards[place]);
+      await page.waitForTimeout(200);
+      assert.equal(await panel(page).count(), 0, "no panel without an entry");
+      await page.locator(".drill-card .practice-feedback > .button-primary").click();
+      place++;
+    }
+    const choice = cards[place];
+    await answerRight(choice);
     await assertPanel(page, answerOf(choice), notes.correct);
     assert.equal(
       hits.at(-1),
