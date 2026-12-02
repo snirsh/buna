@@ -1,0 +1,429 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  answerCandidates,
+  classifyHomeworkItem,
+  decodeFillAnswer,
+  displayAnswer,
+  encodeFillAnswer,
+  fillSentence,
+  fillSeparator,
+  initialAnswer,
+  type HomeworkInputShape,
+} from "./homework-input.ts";
+
+const classify = (body: string, style = "plain", groupLabel?: string | null) =>
+  classifyHomeworkItem({ body, style, groupLabel });
+const kind = (body: string, style = "plain", groupLabel?: string | null) =>
+  classify(body, style, groupLabel).kind;
+const given = (body: string, style = "plain", groupLabel?: string | null) => {
+  const shape = classify(body, style, groupLabel);
+  return shape.kind === "change" ? shape.given : shape.kind;
+};
+const fill = (body: string): Extract<HomeworkInputShape, { kind: "fill" }> => {
+  const shape = classify(body);
+  assert.equal(shape.kind, "fill", body);
+  if (shape.kind !== "fill") throw new Error("not fill");
+  return shape;
+};
+
+test("a blank splits the body into text and a numbered blank", () => {
+  assert.deepEqual(classify("Zuzu ___ la piață.", "numbered"), {
+    kind: "fill",
+    parts: [{ text: "Zuzu " }, { blank: 0 }, { text: " la piață." }],
+    blankCount: 1,
+  });
+});
+
+test("every kind of blank is found, numbered left to right", () => {
+  assert.deepEqual(
+    fill("Zuzu ( ) o pălărie, [...] un autobuz și cas__ … mere ---"),
+    {
+      kind: "fill",
+      parts: [
+        { text: "Zuzu " },
+        { blank: 0 },
+        { text: " o pălărie, " },
+        { blank: 1 },
+        { text: " un autobuz și cas" },
+        { blank: 2 },
+        { text: " " },
+        { blank: 3 },
+        { text: " mere " },
+        { blank: 4 },
+      ],
+      blankCount: 5,
+    },
+  );
+});
+
+test("an empty bracket pair is one blank, whatever fills it", () => {
+  for (const gap of ["( )", "()", "(...)", "(…)", "(__)", "[ ]", "[]", "[...]"])
+    assert.deepEqual(fill(`Zuzu ${gap} la piață.`).parts, [
+      { text: "Zuzu " },
+      { blank: 0 },
+      { text: " la piață." },
+    ]);
+});
+
+test("underscores and dashes may touch a word; dashes may end the body", () => {
+  assert.deepEqual(fill("Zuzu are o pălări__ albastră.").parts, [
+    { text: "Zuzu are o pălări" },
+    { blank: 0 },
+    { text: " albastră." },
+  ]);
+  for (const dash of ["---", "‐‐‐", "‑‑‑", "‒‒‒", "–––", "———", "―――"])
+    assert.deepEqual(fill(`Zuzu merge la pia${dash}`).parts, [
+      { text: "Zuzu merge la pia" },
+      { blank: 0 },
+    ]);
+});
+
+test("an ellipsis apart from the word before it is a gap", () => {
+  assert.equal(fill("Zuzu … la piață.").blankCount, 1);
+  assert.equal(fill("Zuzu ..... la piață.").blankCount, 1);
+  assert.equal(fill("… merge la piață.").blankCount, 1);
+  assert.equal(fill("Zuzu cumpără ...").blankCount, 1);
+  assert.equal(fill("Zuzu cumpără ..., apoi pleacă.").blankCount, 1);
+  assert.deepEqual(fill("„…” a spus Zuzu.").parts, [
+    { text: "„" },
+    { blank: 0 },
+    { text: "” a spus Zuzu." },
+  ]);
+});
+
+test("dots after a word, short dashes, list markers and worded parentheses are not blanks", () => {
+  for (const body of [
+    "Zuzu merge... la piață.",
+    "Zuzu merge la piață...",
+    "Zuzu merge.... la piață.",
+    "Zuzu…",
+    "...merge Zuzu.",
+    "Bine-ai venit, Zuzu.",
+    "Zuzu -- pisica.",
+    "Zuzu — pisica albastră.",
+    "Zuzu – pisica albastră.",
+    "- Zuzu merge la piață.",
+    "1. Zuzu merge la piață.",
+    "a) Zuzu merge la piață.",
+    "Zuzu (a merge) la piață.",
+    "Zuzu [pălărie] la piață.",
+    "Zuzu _ merge.",
+  ])
+    assert.equal(kind(body), "free", body);
+});
+
+test("blanks with no words around them, or more than 20, are free", () => {
+  assert.equal(kind("______"), "free");
+  assert.equal(kind("___ ___"), "free");
+  assert.equal(kind("( ) [ ] ..."), "free");
+  assert.equal(kind("1. ___ 2. ___"), "free");
+  const blanks = (count: number) =>
+    Array.from({ length: count }, (_, at) => `Zuzu${at} ___`).join(" ");
+  assert.equal(fill(blanks(20)).blankCount, 20);
+  assert.equal(kind(blanks(21)), "free");
+});
+
+test("Hebrew and table rows fill like any other body", () => {
+  assert.deepEqual(fill("זוזו ___ לשוק עם ___.").parts, [
+    { text: "זוזו " },
+    { blank: 0 },
+    { text: " לשוק עם " },
+    { blank: 1 },
+    { text: "." },
+  ]);
+  assert.deepEqual(classify("pălărie · ___ · albastră", "table"), {
+    kind: "fill",
+    parts: [{ text: "pălărie · " }, { blank: 0 }, { text: " · albastră" }],
+    blankCount: 1,
+  });
+});
+
+test("blanks win over a rewrite instruction", () => {
+  assert.equal(kind("Transformă la plural: Pisica ___ o pălărie."), "fill");
+});
+
+test("an instruction and a colon hand over the sentence after it", () => {
+  assert.equal(
+    given("Transformă la plural: Pisica are o pălărie."),
+    "Pisica are o pălărie.",
+  );
+  assert.equal(
+    given("Rescrieți la trecut: „Zuzu merge la piață.”"),
+    "Zuzu merge la piață.",
+  );
+  assert.equal(
+    given("Schimbați în negativ: «Zuzu are o pălărie»."),
+    "Zuzu are o pălărie.",
+  );
+  assert.equal(
+    given("TRANSFORMATI la plural: Autobuzul este albastru."),
+    "Autobuzul este albastru.",
+  );
+  assert.equal(
+    given("Corectează greșelile: Zuzu au o pălărie."),
+    "Zuzu au o pălărie.",
+  );
+  assert.equal(
+    given("Rewrite in the past: Zuzu takes the bus."),
+    "Zuzu takes the bus.",
+  );
+  assert.equal(
+    given("Schimbă la plural: Zuzu spune: «Bună!»"),
+    "Zuzu spune: «Bună!»",
+  );
+});
+
+test("a Hebrew instruction hands over a Romanian or Hebrew sentence", () => {
+  assert.equal(
+    given("שַׁנּוּ לְרַבִּים: Pisica are o pălărie."),
+    "Pisica are o pălărie.",
+  );
+  assert.equal(given("שנה לעבר: Zuzu merge la piață."), "Zuzu merge la piață.");
+  assert.equal(given("הפכו לשאלה: זוזו נוסע באוטובוס."), "זוזו נוסע באוטובוס.");
+  assert.equal(
+    given("כתבו מחדש בלשון נקבה: „Pisicul are o pălărie.”"),
+    "Pisicul are o pălărie.",
+  );
+  assert.equal(given("תקנו: Zuzu au o pălărie."), "Zuzu au o pălărie.");
+  assert.equal(
+    given("העבירו לעתיד: Zuzu merge la piață."),
+    "Zuzu merge la piață.",
+  );
+});
+
+test("an instruction with a quoted sentence hands over the quote", () => {
+  assert.equal(
+    given("Schimbă la negativ „Zuzu are o pălărie.”"),
+    "Zuzu are o pălărie.",
+  );
+  assert.equal(
+    given("הפכי לשאלה «Zuzu merge la piață» בבקשה"),
+    "Zuzu merge la piață",
+  );
+  assert.equal(given('Change "Zuzu has a hat." to plural'), "Zuzu has a hat.");
+});
+
+test("an instruction line hands over the lines below it", () => {
+  assert.equal(
+    given("Rescrie la plural\nPisica are o pălărie albastră."),
+    "Pisica are o pălărie albastră.",
+  );
+  assert.equal(
+    given("שנו לרבים\r\nZuzu are un autobuz."),
+    "Zuzu are un autobuz.",
+  );
+});
+
+test("an arrow with nothing or only a hint after it hands over its left side", () => {
+  assert.equal(given("Pisica are o pălărie →"), "Pisica are o pălărie");
+  assert.equal(given("Zuzu merge la piață. => plural"), "Zuzu merge la piață.");
+  assert.equal(
+    given("Zuzu merge la piață ⇒ (la trecut)"),
+    "Zuzu merge la piață",
+  );
+  assert.equal(
+    given("La plural: Pisica are o pălărie. ->"),
+    "Pisica are o pălărie.",
+  );
+  assert.equal(given("Schimbă: Zuzu are o pălărie →"), "Zuzu are o pălărie");
+  assert.equal(given("זוזו נוסע באוטובוס → עבר"), "זוזו נוסע באוטובוס");
+  assert.equal(given("Zuzu spune: bună →"), "Zuzu spune: bună");
+});
+
+test("an arrow followed by more than a hint is not a change", () => {
+  assert.equal(kind("pisică → חתול"), "free");
+  assert.equal(kind("Pisica are o pălărie → Pisicile au pălării."), "free");
+  assert.equal(kind("Pisica → Pisicile (plural)"), "free");
+  assert.equal(kind("Zuzu → piață → autobuz"), "free");
+});
+
+test("a trailing hint in parentheses marks the sentence to change", () => {
+  assert.equal(
+    given("Pisica are o pălărie (plural)."),
+    "Pisica are o pălărie.",
+  );
+  assert.equal(
+    given("Pisica are o pălărie. (la trecut)"),
+    "Pisica are o pălărie.",
+  );
+  assert.equal(given("Zuzu merge la piață (ברבים)"), "Zuzu merge la piață");
+  assert.equal(given("Zuzu are o pălărie (negativă)!"), "Zuzu are o pălărie!");
+  assert.equal(
+    given("Transformă: Pisica are o pălărie (plural)."),
+    "Pisica are o pălărie.",
+  );
+  assert.equal(kind("Zuzu are o pălărie (a lui)."), "free");
+  assert.equal(kind("Zuzu cumpără mere (fructe de toamnă bune)."), "free");
+  assert.equal(kind("(plural)"), "free");
+});
+
+test("a group label with a rewrite instruction or a hint makes a plain sentence a change", () => {
+  const body = "Pisica are o pălărie.";
+  assert.equal(given(body, "numbered", "Transformă la plural"), body);
+  assert.equal(given(body, "numbered", "Propoziții (la negativ):"), body);
+  assert.equal(given(body, "numbered", "שנו לעבר"), body);
+  assert.equal(
+    given("Pisica are o pălărie (plural).", "numbered", "Rescrie"),
+    "Pisica are o pălărie.",
+  );
+  assert.equal(kind(body, "numbered", "Pălăriile albastre"), "free");
+  assert.equal(kind(body, "numbered", null), "free");
+  assert.equal(
+    kind("Zuzu spune: bună.", "numbered", "Rescrie la plural"),
+    "free",
+  );
+  assert.equal(
+    kind("Pisica are\no pălărie.", "numbered", "Rescrie la plural"),
+    "free",
+  );
+});
+
+test("verbs that often mean something else need a hint word", () => {
+  assert.equal(kind("Pune pălăria pe masă și spune: «Bună!»"), "free");
+  assert.equal(kind("Make sentences with these words: hat, bus"), "free");
+  assert.equal(kind("Turn to the next page: Zuzu waits."), "free");
+  assert.equal(kind("Treceți pe la piață: Zuzu are mere."), "free");
+  assert.equal(
+    given("Puneți la trecut: Zuzu merge la piață."),
+    "Zuzu merge la piață.",
+  );
+  assert.equal(given("Make negative: Zuzu has a hat."), "Zuzu has a hat.");
+  assert.equal(
+    given("Treceți la plural: Pisica are o pălărie."),
+    "Pisica are o pălărie.",
+  );
+  assert.equal(
+    given("Turn into questions: Zuzu takes the bus."),
+    "Zuzu takes the bus.",
+  );
+});
+
+test("other instructions, word lists and true-or-false items stay free", () => {
+  for (const body of [
+    "Scrie trei propoziții despre pălăria albastră a lui Zuzu.",
+    "Traduceți: Zuzu are o pălărie.",
+    "תרגמו לרומנית: החתול זוזו קונה כובע כחול.",
+    "כתבו שלוש שאלות לזוזו על האוטובוס הכחול.",
+    "Repetă culorile cu Zuzu: albastru, roșu, verde.",
+    "Correct or incorrect: Zuzu has a blue hat.",
+    "Corect sau greșit: Zuzu are o pălărie.",
+    "Transformă propozițiile de mai sus la plural.",
+    "Schimbătorul de pălării: Zuzu.",
+    "Pisica are o pălărie.",
+  ])
+    assert.equal(kind(body), "free", body);
+});
+
+test("a table row is never a change, and a given needs a letter", () => {
+  assert.equal(kind("Transformă la plural: pisică · pălărie", "table"), "free");
+  assert.equal(kind("pisică · pălărie (plural)", "table"), "free");
+  assert.equal(kind("Transformă la plural: 12 + 3 = 15"), "free");
+  assert.equal(kind("Schimbă la plural: «»"), "free");
+});
+
+test("blank values survive an encode and decode, separators and line breaks as spaces", () => {
+  const encoded = encodeFillAnswer([
+    " merge ",
+    `pia${fillSeparator}ță`,
+    "la\npiață",
+    "",
+  ]);
+  assert.equal(encoded.split(fillSeparator).length, 4);
+  assert.deepEqual(decodeFillAnswer(encoded, 4), [
+    "merge",
+    "pia ță",
+    "la piață",
+    "",
+  ]);
+  assert.deepEqual(decodeFillAnswer(encodeFillAnswer(["", ""]), 2), ["", ""]);
+  assert.deepEqual(decodeFillAnswer(encodeFillAnswer(["זוזו"]), 1), ["זוזו"]);
+  assert.equal(decodeFillAnswer(encoded, 3), null);
+});
+
+test("a plain answer is the value of a one-blank item and no value of a two-blank item", () => {
+  assert.deepEqual(decodeFillAnswer("merge", 1), ["merge"]);
+  assert.equal(decodeFillAnswer("merge la piață", 2), null);
+});
+
+test("the filled sentence puts each value in its blank and keeps empty ones", () => {
+  const { parts } = fill("Zuzu   ___\n la ___ cu autobuzul.");
+  assert.equal(
+    fillSentence(parts, ["merge", "piață"]),
+    "Zuzu merge la piață cu autobuzul.",
+  );
+  assert.equal(
+    fillSentence(parts, ["", " piață "]),
+    "Zuzu ___ la piață cu autobuzul.",
+  );
+  assert.equal(
+    fillSentence(parts, ["merge"]),
+    "Zuzu merge la ___ cu autobuzul.",
+  );
+  assert.equal(
+    fillSentence(fill("Zuzu are o pălări__.").parts, ["e"]),
+    "Zuzu are o pălărie.",
+  );
+});
+
+test("an answer is shown as a person reads it", () => {
+  const two = fill("Zuzu ___ la ___.");
+  const one = fill("Zuzu ___ la piață.");
+  assert.equal(
+    displayAnswer(two, encodeFillAnswer(["merge", "piață"])),
+    "Zuzu merge la piață.",
+  );
+  assert.equal(displayAnswer(one, "merge"), "Zuzu merge la piață.");
+  assert.equal(displayAnswer(two, "merge la piață"), "merge la piață");
+  assert.equal(
+    displayAnswer(two, encodeFillAnswer(["a", "b", "c"])),
+    "a / b / c",
+  );
+  assert.equal(
+    displayAnswer(
+      { kind: "change", given: "Pisica are o pălărie." },
+      "Pisicile au pălării.",
+    ),
+    "Pisicile au pălării.",
+  );
+  assert.equal(displayAnswer({ kind: "free" }, "Zuzu."), "Zuzu.");
+});
+
+test("a fill answer is checked as joined values and as the filled sentence", () => {
+  const two = fill("Zuzu ___ la ___.");
+  const sorted = (values: string[]) => [...values].sort();
+  assert.deepEqual(
+    sorted(answerCandidates(two, encodeFillAnswer(["merge", "piață"]))),
+    sorted([
+      "merge piață",
+      "merge, piață",
+      "merge / piață",
+      "Zuzu merge la piață.",
+    ]),
+  );
+  assert.deepEqual(
+    sorted(answerCandidates(fill("Zuzu ___ la piață."), "merge")),
+    sorted(["merge", "Zuzu merge la piață."]),
+  );
+  assert.deepEqual(
+    answerCandidates(two, `merge${fillSeparator}la${fillSeparator}piață`),
+    ["merge la piață"],
+  );
+  assert.deepEqual(answerCandidates(two, "merge la piață"), ["merge la piață"]);
+  assert.deepEqual(
+    answerCandidates({ kind: "change", given: "Pisica." }, "Pisicile."),
+    ["Pisicile."],
+  );
+  assert.deepEqual(answerCandidates({ kind: "free" }, "Zuzu."), ["Zuzu."]);
+});
+
+test("a person starts from nothing, the given sentence, or empty blanks", () => {
+  assert.equal(initialAnswer({ kind: "free" }), "");
+  assert.equal(
+    initialAnswer({ kind: "change", given: "Pisica are o pălărie." }),
+    "Pisica are o pălărie.",
+  );
+  const three = fill("Zuzu ___ la ___ cu ___.");
+  assert.deepEqual(decodeFillAnswer(initialAnswer(three), 3), ["", "", ""]);
+  assert.deepEqual(decodeFillAnswer(initialAnswer(fill("Zuzu ___.")), 1), [""]);
+});
