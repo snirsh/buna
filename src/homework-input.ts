@@ -40,9 +40,9 @@ const hintWord =
 /** "Exercițiul 4 – ", "תרגיל 2:", "Exercise B -": a group label's lead before its topic, folded. */
 const exercisePrefix =
   /^(?:exercises?|exercitii(?:le)?|exercitiu(?:l)?|תרגיל|תרגול)(?:\s+(?:\p{N}+\p{L}?|\p{L})(?![\p{L}\p{N}]))?\s*[.)]?\s*[-‐‑‒–—―:]?\s*/u;
-/** A topic word that asks for an answer, not a change: writing, translating, reading, questions, vocabulary, matching, finding. */
+/** A topic word that asks for an answer, not a change: writing, translating, reading, questions, vocabulary, expressions, matching, finding. */
 const answerWord =
-  /^(?:writ\p{L}*|translat\p{L}*|comprehension|reading|questions?|answers?|vocabulary|words?|match\p{L}*|find|what|scri\p{L}*|tradu\p{L}*|intelegere\p{L}*|intrebar[ei]|raspuns\p{L}*|vocabular|cuvinte|potrivi\p{L}*|gasi\p{L}*|ce|[הו]?(?:כת[וי]?ב\p{L}*|תרג\p{L}*|הבנ\p{L}*|שאלה|שאלות|תשובות|ענו|מילים|התא\p{L}*|מצא\p{L}*|מה))$/u;
+  /^(?:writ\p{L}*|translat\p{L}*|comprehension|reading|questions?|answers?|vocabulary|words?|expressions?|phrases?|match\p{L}*|find|what|scri\p{L}*|tradu\p{L}*|intelegere\p{L}*|intrebar[ei]|raspuns\p{L}*|vocabular|cuvinte|expresi\p{L}*|potrivi\p{L}*|gasi\p{L}*|ce|[הו]?(?:כת[וי]?ב\p{L}*|תרג\p{L}*|הבנ\p{L}*|שאלה|שאלות|תשובות|ענו|מילים|ביטוי|ביטויי|ביטויים|התא\p{L}*|מצא\p{L}*|מה))$/u;
 
 const colonInstruction = /^([^\r\n:„“”"«»]+):\s*([\s\S]+)$/u;
 const quotedSpan = /[„“"«]([^„“”"«»]+)[”“"»]/u;
@@ -84,10 +84,15 @@ function isRewriteInstruction(text: string): boolean {
   );
 }
 
+function asksForAnswer(text: string): boolean {
+  return (text.match(/\p{L}+/gu) ?? []).some((word) => answerWord.test(word));
+}
+
 /**
  * A group label that asks to change each item, read after any "Exercise 4 –":
- * a rewrite instruction, a trailing "(hint)", a bare hint ("שלילה", "Past
- * forms") with no word that asks for an answer, or one hint to another
+ * a rewrite instruction, a bare hint ("שלילה", "Past forms") or a topic with
+ * a trailing "(hint)", when no word outside the parentheses asks for an
+ * answer ("ביטויי זמן (עבר)" asks for one), or one hint to another
  * ("prezent → trecut").
  */
 function isChangeLabel(label: string): boolean {
@@ -95,11 +100,11 @@ function isChangeLabel(label: string): boolean {
     .replace(exercisePrefix, "")
     .replace(/[\s:]+$/u, "");
   const [from, to, ...more] = topic.split(arrowCue);
+  const unhinted = withoutTrailingHint(topic);
   return (
     isRewriteInstruction(topic) ||
-    withoutTrailingHint(topic) !== null ||
-    (isHint(topic) &&
-      !(topic.match(/\p{L}+/gu) ?? []).some((word) => answerWord.test(word))) ||
+    (unhinted !== null && !asksForAnswer(unhinted)) ||
+    (isHint(topic) && !asksForAnswer(topic)) ||
     (to !== undefined && more.length === 0 && isHint(from) && isHint(to))
   );
 }
