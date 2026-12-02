@@ -802,7 +802,7 @@ test("the exercises import inserts new revisions only, and refuses a conflict, a
   }
 });
 
-test("the exercises file refuses a plan whose exercises break the v2 rules", () => {
+test("the exercises file refuses a plan whose exercises break the v2 rules, or a revision the database cannot store", () => {
   const [plan] = fixture.v2.plans;
   const twice = JSON.parse(JSON.stringify(plan)) as typeof plan;
   const [first, second] = twice.exercises.groups.filter(
@@ -814,9 +814,15 @@ test("the exercises file refuses a plan whose exercises break the v2 rules", () 
     [twice],
     [{ ...plan, extra: 1 }],
     [{ ...plan, exercises: { ...plan?.exercises, v: 1 } }],
+    [{ ...plan, revision: 2_147_483_648 }],
   ])
     assert.equal(homeworkV2FileSchema.safeParse({ plans }).success, false);
   assert.equal(homeworkV2FileSchema.safeParse({ plans: [plan] }).success, true);
+  const highest = { ...plan, revision: 2_147_483_647 };
+  assert.equal(
+    homeworkV2FileSchema.safeParse({ plans: [highest] }).success,
+    true,
+  );
 });
 
 test("the exercises import script previews, backs up and inserts, and refuses by id without text", async () => {
