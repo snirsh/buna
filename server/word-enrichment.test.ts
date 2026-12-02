@@ -687,6 +687,50 @@ test("the enrichment import previews, backs up and inserts, skips repeats, and r
         "w:mamă",
       ],
       [
+        "nul-source.json",
+        enrichmentFile([{ ...first, source: "fixture\u0000source" }]),
+        "entries.0.source",
+        "invalid_format",
+        "w:mamă",
+      ],
+      [
+        "nul-generator.json",
+        enrichmentFile([{ ...first, generator: "fixture\u0000" }]),
+        "entries.0.generator",
+        "invalid_format",
+        "w:mamă",
+      ],
+      [
+        "escape-verifier.json",
+        enrichmentFile([{ ...first, verifier: "fixture\u001b[0m" }]),
+        "entries.0.verifier",
+        "invalid_format",
+        "w:mamă",
+      ],
+      [
+        "nul-id.json",
+        enrichmentFile([{ ...first, entry_id: "w:mamă\u0000" }]),
+        "entries.0.entry_id",
+        "custom",
+      ],
+      [
+        "nul-body.json",
+        enrichmentFile([
+          {
+            ...first,
+            body: {
+              ...first.body,
+              related: [
+                { ro: "frate\u0000", rel: "same_group", he: "אח", en: "brother" },
+              ],
+            },
+          },
+        ]),
+        "entries.0.body.related.0.ro",
+        "invalid_format",
+        "w:mamă",
+      ],
+      [
         "homework-id.json",
         enrichmentFile([{ ...first, kind: "homework" }]),
         "entries.0.entry_id",
