@@ -192,6 +192,7 @@ export class Store {
     `);
         await db.exec(`
       CREATE TABLE IF NOT EXISTS lesson_homework_plans(plan_key TEXT NOT NULL,revision INTEGER NOT NULL,title TEXT NOT NULL,matchers TEXT NOT NULL,source TEXT NOT NULL,PRIMARY KEY(plan_key,revision));
+      ALTER TABLE lesson_homework_plans ADD COLUMN IF NOT EXISTS exercises TEXT;
       CREATE TABLE IF NOT EXISTS lesson_homework(id TEXT PRIMARY KEY,plan_key TEXT NOT NULL,position INTEGER NOT NULL,body TEXT NOT NULL,style TEXT NOT NULL,group_label TEXT,source TEXT NOT NULL);
       CREATE INDEX IF NOT EXISTS lesson_homework_plan ON lesson_homework(plan_key,position);
     `);
