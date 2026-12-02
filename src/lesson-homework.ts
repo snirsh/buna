@@ -402,6 +402,15 @@ export const homeworkKeySchema = z
   .strict();
 export type HomeworkKey = z.infer<typeof homeworkKeySchema>;
 
+/** The exercises import file: plan revisions, each with its v2 exercises. */
+export const homeworkV2FileSchema = z
+  .object({
+    plans: z.array(
+      homeworkPlanSchema.extend({ exercises: homeworkPlanV2Schema }),
+    ),
+  })
+  .strict();
+
 /** The key import file: `{ "keys": [{ "itemId": "hw:…", "answers": ["…"] }] }`. */
 export const homeworkKeysFileSchema = z
   .object({ keys: z.array(homeworkKeySchema) })

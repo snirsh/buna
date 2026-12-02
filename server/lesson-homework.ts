@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { parseHomeworkV2, type HomeworkPlanV2 } from "../src/homework-v2.ts";
 import type {
   HomeworkContent,
   HomeworkItem,
@@ -163,5 +164,95 @@ export function compareHomeworkKeys(
   }
   report.conflicts.sort();
   report.unknownItems.sort();
+  return report;
+}
+
+export type HomeworkV2Plan = HomeworkPlan & { exercises: HomeworkPlanV2 };
+export type StoredHomeworkPlan = HomeworkPlan & { exercises: string | null };
+
+export type HomeworkV2Report = {
+  plans: { inFile: number; insert: number; unchanged: number };
+  items: { total: number; keyed: number };
+  /** Plan revisions (`key@revision`) stored with different content. Any entry refuses the run. */
+  conflicts: string[];
+  /** Item ids that are not lesson_homework items of their plan. Any entry refuses the run. */
+  unknownIds: string[];
+  /** Other reasons to refuse, naming plan revisions only. Any entry refuses the run. */
+  refused: string[];
+};
+
+/** JSON with every object's keys sorted, so equal content reads equal whatever the key order. */
+const canonical = (value: unknown) =>
+  JSON.stringify(value, (_, entry: unknown) =>
+    entry && typeof entry === "object" && !Array.isArray(entry)
+      ? Object.fromEntries(
+          Object.entries(entry).sort(([a], [b]) => (a < b ? -1 : 1)),
+        )
+      : entry,
+  );
+const v2Identity = (
+  plan: HomeworkPlan,
+  exercises: HomeworkPlanV2 | string | null,
+) =>
+  canonical([
+    plan.title,
+    plan.matchers,
+    plan.source,
+    typeof exercises === "string" ? parseHomeworkV2(exercises) : exercises,
+  ]);
+
+/**
+ * How an insert-only import of v2 plan revisions would change
+ * lesson_homework_plans, given the stored revisions of the same plans, each
+ * plan's lesson_homework item ids, and the keyed item ids. A new revision must
+ * come after every stored one of its plan. Pure.
+ */
+export function compareHomeworkV2(
+  stored: readonly StoredHomeworkPlan[],
+  planItems: ReadonlyMap<string, ReadonlySet<string>>,
+  keyed: ReadonlySet<string>,
+  plans: readonly HomeworkV2Plan[],
+): HomeworkV2Report {
+  const report: HomeworkV2Report = {
+    plans: { inFile: plans.length, insert: 0, unchanged: 0 },
+    items: { total: 0, keyed: 0 },
+    conflicts: [],
+    unknownIds: [],
+    refused: [],
+  };
+  const byRevision = new Map(
+    stored.map((plan) => [`${plan.planKey}@${plan.revision}`, plan]),
+  );
+  const latest = new Map<string, number>();
+  for (const plan of stored)
+    latest.set(
+      plan.planKey,
+      Math.max(plan.revision, latest.get(plan.planKey) ?? 0),
+    );
+  const seen = new Set<string>();
+  for (const plan of plans) {
+    const key = `${plan.planKey}@${plan.revision}`;
+    if (seen.has(key)) report.refused.push(`${key} appears twice`);
+    seen.add(key);
+    if (plan.exercises.planKey !== plan.planKey)
+      report.refused.push(`${key} holds exercises for another plan`);
+    const items = plan.exercises.groups.flatMap((group) => group.items);
+    report.items.total += items.length;
+    report.items.keyed += items.filter((item) => keyed.has(item.id)).length;
+    for (const { id } of items)
+      if (!planItems.get(plan.planKey)?.has(id)) report.unknownIds.push(id);
+    const old = byRevision.get(key);
+    const after = latest.get(plan.planKey) ?? 0;
+    if (!old) {
+      if (plan.revision > after) report.plans.insert += 1;
+      else report.refused.push(`${key} does not come after revision ${after}`);
+    } else if (
+      v2Identity(old, old.exercises) === v2Identity(plan, plan.exercises)
+    )
+      report.plans.unchanged += 1;
+    else report.conflicts.push(key);
+  }
+  report.conflicts.sort();
+  report.unknownIds = [...new Set(report.unknownIds)].sort();
   return report;
 }

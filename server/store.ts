@@ -67,9 +67,12 @@ import {
 import {
   compareHomeworkContent,
   compareHomeworkKeys,
+  compareHomeworkV2,
   mismatchedItemIds,
   type HomeworkImportReport,
   type HomeworkKeysReport,
+  type HomeworkV2Plan,
+  type HomeworkV2Report,
 } from "./lesson-homework.ts";
 import {
   compareLessonPlanDates,
@@ -911,6 +914,122 @@ export class Store {
       if (written.changes !== report.insert)
         throw new Error(
           "The lesson homework key import wrote a different number of rows than it compared. Nothing was saved.",
+        );
+      return report;
+    });
+  }
+  /**
+   * How an insert-only import of v2 plan revisions would change
+   * lesson_homework_plans (see `compareHomeworkV2`). Reads only. Throws,
+   * naming plan revisions and item ids and never text, when the import must
+   * be refused.
+   */
+  async compareLessonHomeworkV2(
+    plans: readonly HomeworkV2Plan[],
+  ): Promise<HomeworkV2Report> {
+    const planKeys = [...new Set(plans.map((plan) => plan.planKey))];
+    const itemIds = plans.flatMap((plan) =>
+      plan.exercises.groups.flatMap((group) =>
+        group.items.map((item) => item.id),
+      ),
+    );
+    const stored = z
+      .array(homeworkPlanRowSchema.extend({ exercises: z.string().nullable() }))
+      .parse(
+        (
+          await this.db.query(
+            "SELECT plan_key,revision,title,matchers,source,exercises FROM lesson_homework_plans WHERE plan_key=ANY($1)",
+            [planKeys],
+          )
+        ).rows,
+      )
+      .map((row) => ({
+        ...homeworkPlanFromRow(row),
+        exercises: row.exercises,
+      }));
+    const planItems = new Map<string, Set<string>>();
+    for (const row of z
+      .array(z.object({ id: z.string(), plan_key: z.string() }))
+      .parse(
+        (
+          await this.db.query(
+            "SELECT id,plan_key FROM lesson_homework WHERE plan_key=ANY($1)",
+            [planKeys],
+          )
+        ).rows,
+      ))
+      planItems.set(
+        row.plan_key,
+        (planItems.get(row.plan_key) ?? new Set()).add(row.id),
+      );
+    const keyed = z
+      .array(z.object({ item_id: z.string() }))
+      .parse(
+        (
+          await this.db.query(
+            "SELECT item_id FROM lesson_homework_keys WHERE item_id=ANY($1)",
+            [itemIds],
+          )
+        ).rows,
+      );
+    const report = compareHomeworkV2(
+      stored,
+      planItems,
+      new Set(keyed.map((row) => row.item_id)),
+      plans,
+    );
+    if (
+      report.conflicts.length ||
+      report.unknownIds.length ||
+      report.refused.length
+    )
+      throw new Error(
+        [
+          "The lesson homework exercises import was refused. Nothing was written.",
+          report.conflicts.length
+            ? `Stored with different content: ${report.conflicts.join(", ")}.`
+            : "",
+          report.unknownIds.length
+            ? `Not a lesson homework item of its plan: ${report.unknownIds.join(", ")}.`
+            : "",
+          report.refused.length ? `${report.refused.join("; ")}.` : "",
+        ]
+          .filter(Boolean)
+          .join(" "),
+      );
+    return report;
+  }
+  /**
+   * Inserts the plan revisions that are missing, each with its exercises.
+   * Never updates or deletes, and writes nothing when
+   * `compareLessonHomeworkV2` refuses.
+   */
+  async addLessonHomeworkV2(
+    plans: readonly HomeworkV2Plan[],
+  ): Promise<HomeworkV2Report> {
+    return this.db.bookingLock(async () => {
+      const report = await this.compareLessonHomeworkV2(plans);
+      const written = await this.db.query(
+        `INSERT INTO lesson_homework_plans(plan_key,revision,title,matchers,source,exercises)
+        SELECT plan_key,revision,title,matchers,source,exercises
+        FROM json_to_recordset($1::json) AS x(plan_key TEXT,revision INTEGER,title TEXT,matchers TEXT,source TEXT,exercises TEXT)
+        ON CONFLICT DO NOTHING`,
+        [
+          JSON.stringify(
+            plans.map((plan) => ({
+              plan_key: plan.planKey,
+              revision: plan.revision,
+              title: plan.title,
+              matchers: JSON.stringify(plan.matchers),
+              source: plan.source,
+              exercises: JSON.stringify(plan.exercises),
+            })),
+          ),
+        ],
+      );
+      if (written.changes !== report.plans.insert)
+        throw new Error(
+          "The lesson homework exercises import wrote a different number of rows than it compared. Nothing was saved.",
         );
       return report;
     });

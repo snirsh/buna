@@ -1,9 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import fixture from "./lesson-homework-v2.fixture.json" with { type: "json" };
 import { backupDatabase } from "./backup.ts";
 import { mismatchedItemIds } from "./lesson-homework.ts";
@@ -11,6 +14,7 @@ import { readSnapshot, restoreSnapshot } from "./restore.ts";
 import { Store } from "./store.ts";
 import v1Fixture from "./lesson-homework.fixture.json" with { type: "json" };
 import keysExample from "../scripts/lesson-homework-keys.example.json" with { type: "json" };
+import example from "../scripts/lesson-homework-v2.example.json" with { type: "json" };
 import { createApplication, type Config } from "./index.ts";
 import {
   homeworkAttemptBatchWriteSchema,
@@ -19,6 +23,7 @@ import {
   homeworkCatalogSchema,
   homeworkContentSchema,
   homeworkKeysFileSchema,
+  homeworkV2FileSchema,
 } from "../src/lesson-homework.ts";
 import { parseHomeworkV2 } from "../src/homework-v2.ts";
 
@@ -645,4 +650,318 @@ test("marked and fill answers come back byte for byte after backup and restore",
       ],
     );
   });
+});
+
+test("the exercises import inserts new revisions only, and refuses a conflict, an unknown id or a stale revision whole", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "buna-homework-v2-import-"));
+  const secret = "Zuzu ascunde o pâine.";
+  const [plan] = homeworkV2FileSchema.parse(fixture.v2).plans;
+  if (!plan) throw new Error("The v2 fixture has no plan.");
+  const groups = plan.exercises.groups;
+  const withPrompt = (prompt: string) => ({
+    ...plan.exercises,
+    groups: groups.map((group, at) =>
+      at === 1
+        ? {
+            ...group,
+            items: group.items.map((item, index) =>
+              index === 0 ? { ...item, prompt } : item,
+            ),
+          }
+        : group,
+    ),
+  });
+  const withItem = (id: string) => ({
+    ...plan.exercises,
+    groups: groups.map((group) =>
+      group.kind === "open"
+        ? { ...group, items: [{ ...group.items[0]!, id }] }
+        : group,
+    ),
+  });
+  try {
+    await withStore(join(directory, "database"), async (store) => {
+      await store.addLessonHomework(v1Content);
+      await store.addLessonHomework(content);
+      await store.addLessonHomeworkKeys([...v1Keys, ...keys]);
+      const before = await planRows(store);
+      const fresh = {
+        plans: { inFile: 1, insert: 1, unchanged: 0 },
+        items: { total: 20, keyed: 16 },
+        conflicts: [],
+        unknownIds: [],
+        refused: [],
+      };
+      assert.deepEqual(await store.compareLessonHomeworkV2([plan]), fresh);
+      assert.deepEqual(await planRows(store), before);
+      assert.deepEqual(await store.addLessonHomeworkV2([plan]), fresh);
+      const stored = await planRows(store);
+      assert.deepEqual(
+        stored.find((row) => row.plan_key === "09" && row.revision === 2),
+        {
+          plan_key: "09",
+          revision: 2,
+          title: plan.title,
+          matchers: JSON.stringify(plan.matchers),
+          source: plan.source,
+          exercises: JSON.stringify(plan.exercises),
+        },
+      );
+      assert.equal(stored.length, before.length + 1);
+
+      // The same content in another key order is unchanged.
+      const reversed = (value: unknown): unknown =>
+        Array.isArray(value)
+          ? value.map(reversed)
+          : value && typeof value === "object"
+            ? Object.fromEntries(
+                Object.entries(value)
+                  .reverse()
+                  .map(([key, entry]) => [key, reversed(entry)]),
+              )
+            : value;
+      const again = await store.addLessonHomeworkV2([
+        reversed(plan) as typeof plan,
+      ]);
+      assert.deepEqual(again.plans, { inFile: 1, insert: 0, unchanged: 1 });
+      assert.deepEqual(await planRows(store), stored);
+
+      const refuses = async (
+        plans: (typeof plan)[],
+        reason: RegExp,
+        id: string,
+      ) => {
+        for (const run of [
+          () => store.compareLessonHomeworkV2(plans),
+          () => store.addLessonHomeworkV2(plans),
+        ])
+          await assert.rejects(run(), (error: Error) => {
+            assert.match(error.message, reason);
+            assert.ok(error.message.includes(id), error.message);
+            assert.ok(!error.message.includes(secret), error.message);
+            return true;
+          });
+        assert.deepEqual(await planRows(store), stored);
+      };
+      await refuses(
+        [{ ...plan, title: secret }],
+        /Stored with different content/,
+        "09@2",
+      );
+      await refuses(
+        [{ ...plan, exercises: withPrompt(secret) }],
+        /Stored with different content/,
+        "09@2",
+      );
+      await refuses(
+        [{ ...plan, revision: 1 }],
+        /Stored with different content/,
+        "09@1",
+      );
+      await refuses(
+        [{ ...plan, revision: 3, exercises: withItem("hw:09:0000000000") }],
+        /Not a lesson homework item of its plan/,
+        "hw:09:0000000000",
+      );
+      await refuses(
+        [{ ...plan, revision: 3, exercises: withItem("hw:07:98b7f0a0a1") }],
+        /Not a lesson homework item of its plan/,
+        "hw:07:98b7f0a0a1",
+      );
+      await refuses(
+        [
+          { ...plan, revision: 3, exercises: withPrompt(secret) },
+          { ...plan, revision: 3, exercises: withPrompt(secret) },
+        ],
+        /appears twice/,
+        "09@3",
+      );
+      await refuses(
+        [
+          {
+            ...plan,
+            revision: 3,
+            exercises: { ...plan.exercises, planKey: "07" },
+          },
+        ],
+        /exercises for another plan/,
+        "09@3",
+      );
+      await store.addLessonHomeworkV2([
+        { ...plan, revision: 4, exercises: withPrompt(secret) },
+      ]);
+      const latest = await planRows(store);
+      await assert.rejects(
+        store.addLessonHomeworkV2([{ ...plan, revision: 3 }]),
+        /09@3 does not come after revision 4/,
+      );
+      assert.deepEqual(await planRows(store), latest);
+    });
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("the exercises file refuses a plan whose exercises break the v2 rules", () => {
+  const [plan] = fixture.v2.plans;
+  const twice = JSON.parse(JSON.stringify(plan)) as typeof plan;
+  const [first, second] = twice.exercises.groups.filter(
+    (group) => group.items.length > 0,
+  );
+  if (!first || !second) throw new Error("The v2 fixture is too small.");
+  second.items[0]!.id = first.items[0]!.id;
+  for (const plans of [
+    [twice],
+    [{ ...plan, extra: 1 }],
+    [{ ...plan, exercises: { ...plan?.exercises, v: 1 } }],
+  ])
+    assert.equal(homeworkV2FileSchema.safeParse({ plans }).success, false);
+  assert.equal(homeworkV2FileSchema.safeParse({ plans: [plan] }).success, true);
+});
+
+test("the exercises import script previews, backs up and inserts, and refuses by id without text", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "buna-homework-v2-cli-"));
+  const databasePath = join(directory, "database");
+  const backups = join(directory, "backups");
+  const file = join(directory, "exercises.json");
+  const secret = "Zuzu ascunde o pâine.";
+  const script = fileURLToPath(
+    new URL("../scripts/import-lesson-homework-v2.ts", import.meta.url),
+  );
+  const write = async (name: string, value: unknown) => {
+    const path = join(directory, name);
+    await writeFile(
+      path,
+      typeof value === "string" ? value : JSON.stringify(value),
+    );
+    return path;
+  };
+  await writeFile(file, JSON.stringify(example));
+  const run = async (args: string[] = [], env: NodeJS.ProcessEnv = {}) => {
+    const done: { stdout: string; stderr: string; code?: number } =
+      await promisify(execFile)(process.execPath, [script, ...args], {
+        env: {
+          ...process.env,
+          BUNA_KEEPER_DATABASE_URL: "",
+          DATABASE_URL: "",
+          DATABASE_PATH: databasePath,
+          BACKUP_DIRECTORY: backups,
+          LESSON_HOMEWORK_V2_PATH: "",
+          ...env,
+        },
+      }).catch(
+        (failed: { stdout: string; stderr: string; code: number }) => failed,
+      );
+    return { ...done, exitCode: done.code ?? 0 };
+  };
+  const rows = () => withStore(databasePath, planRows);
+  const refusesById = async (path: string, id: string | null) => {
+    for (const args of [[path], ["--apply", path]]) {
+      const refused = await run(args);
+      assert.equal(refused.exitCode, 1, args.join(" "));
+      assert.equal(refused.stdout, "");
+      if (id) assert.ok(refused.stderr.includes(id), refused.stderr);
+      assert.ok(!refused.stderr.includes(secret), refused.stderr);
+    }
+  };
+  const [plan] = example.plans;
+  if (!plan) throw new Error("The example has no plan.");
+  try {
+    const early = await run([file]);
+    assert.equal(early.exitCode, 1);
+    assert.match(early.stderr, /does not exist yet\. Deploy the app first/);
+    await withStore(databasePath, async (store) => {
+      await store.addLessonHomework(v1Content);
+      await store.addLessonHomeworkKeys(v1Keys);
+      await store.db.exec(
+        "ALTER TABLE lesson_homework_plans DROP COLUMN exercises",
+      );
+    });
+    const noColumn = await Store.connect(databasePath);
+    await noColumn.close();
+    const beforeDeploy = await run([file]);
+    assert.equal(beforeDeploy.exitCode, 1);
+    assert.match(beforeDeploy.stderr, /Deploy the app first/);
+    const before = await rows();
+
+    assert.match((await run(["--force", file])).stderr, /Usage:/);
+    assert.match((await run(["--apply", "--dry-run", file])).stderr, /Usage:/);
+    const missing = await run(["--file", join(directory, "none.json")]);
+    assert.match(missing.stderr, /No lesson homework exercises at/);
+
+    const preview = await run(["--dry-run", "--file", file]);
+    assert.equal(preview.exitCode, 0, preview.stderr);
+    assert.deepEqual(JSON.parse(preview.stdout), {
+      mode: "dry-run",
+      plans: { inFile: 1, wouldInsert: 1, unchanged: 0, conflicts: 0 },
+      items: { total: 4, unknownIds: 0, keyed: 2 },
+      updates: 0,
+      deletes: 0,
+    });
+    assert.match(preview.stderr, new RegExp(`Target: local ${databasePath}`));
+    assert.deepEqual(await rows(), before);
+
+    const applied = await run(["--apply"], { LESSON_HOMEWORK_V2_PATH: file });
+    assert.equal(applied.exitCode, 0, applied.stderr);
+    assert.deepEqual(JSON.parse(applied.stdout), {
+      mode: "apply",
+      plans: { inFile: 1, wouldInsert: 1, unchanged: 0, conflicts: 0 },
+      items: { total: 4, unknownIds: 0, keyed: 2 },
+      updates: 0,
+      deletes: 0,
+    });
+    assert.match(applied.stderr, new RegExp(`Backup: ${backups}`));
+    assert.equal((await readdir(backups)).length, 1);
+    const after = await rows();
+    assert.equal(after.length, before.length + 1);
+    assert.deepEqual(
+      after.find((row) => row.plan_key === "07" && row.revision === 2)
+        ?.exercises,
+      JSON.stringify(homeworkV2FileSchema.parse(example).plans[0]?.exercises),
+    );
+    const served = await withStore(databasePath, (store) =>
+      store.lessonHomeworkCatalog(),
+    );
+    assert.equal(
+      served.plans.find((entry) => entry.planKey === "07")?.format,
+      "v2",
+    );
+
+    const again = await run(["--apply", file]);
+    assert.deepEqual(JSON.parse(again.stdout).plans, {
+      inFile: 1,
+      wouldInsert: 0,
+      unchanged: 1,
+      conflicts: 0,
+    });
+    assert.equal((await readdir(backups)).length, 1);
+
+    await refusesById(
+      await write("conflict.json", { plans: [{ ...plan, title: secret }] }),
+      "07@2",
+    );
+    await refusesById(
+      await write("stale.json", { plans: [{ ...plan, revision: 1 }] }),
+      "07@1",
+    );
+    const unknown = JSON.parse(JSON.stringify(plan)) as typeof plan;
+    unknown.revision = 3;
+    unknown.exercises.groups[1]!.items[0]!.id = "hw:07:0000000000";
+    unknown.exercises.groups[1]!.items[0]!.prompt = secret;
+    await refusesById(
+      await write("unknown.json", { plans: [unknown] }),
+      "hw:07:0000000000",
+    );
+    await refusesById(
+      await write("extra.json", { plans: [{ ...plan, [secret]: 1 }] }),
+      null,
+    );
+    await refusesById(
+      await write("broken.json", `{"plans":[{"title":"${secret}"`),
+      null,
+    );
+    assert.deepEqual(await rows(), after);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
 });
