@@ -21,6 +21,7 @@
     "import:lesson-homework": "node --env-file-if-exists=.env scripts/import-lesson-homework.ts",
     "import:lesson-homework-keys": "node --env-file-if-exists=.env scripts/import-lesson-homework-keys.ts",
     "import:lesson-plan-dates": "node --env-file-if-exists=.env scripts/import-lesson-plan-dates.ts",
+    "import:word-enrichment": "node --env-file-if-exists=.env scripts/import-word-enrichment.ts",
     "parse:lesson-homework": "node scripts/parse-lesson-homework.ts",
     "preview:teacher": "npm run build && node scripts/preview-teacher.mjs",
     "verify:rescheduling": "node scripts/verify-rescheduling-ui.mjs",

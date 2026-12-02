@@ -1,12 +1,21 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import { createApplication, type Config } from "./index.ts";
 import { Store } from "./store.ts";
+import {
+  compareEnrichment,
+  enrichmentFileSchema,
+  storedEnrichment,
+  type EnrichmentRow,
+} from "./enrichment.ts";
 import {
   enrichmentResponseSchema,
   type EnrichmentBody,
@@ -19,12 +28,28 @@ const sentinel = "Fixture-body-sentinel";
 function body(label: string): EnrichmentBody {
   return {
     examples: [
-      { ro: `Fixture: ${label} unu.`, he: `פיקסצ'ר: ${label} אחת.`, en: `Fixture: ${label} one.` },
-      { ro: `Fixture: ${label} doi.`, he: `פיקסצ'ר: ${label} שתיים.`, en: `Fixture: ${label} two.` },
+      {
+        ro: `Fixture: ${label} unu.`,
+        he: `פיקסצ'ר: ${label} אחת.`,
+        en: `Fixture: ${label} one.`,
+      },
+      {
+        ro: `Fixture: ${label} doi.`,
+        he: `פיקסצ'ר: ${label} שתיים.`,
+        en: `Fixture: ${label} two.`,
+      },
     ],
-    related: [{ ro: "fixture", rel: "same_group", he: "פיקסצ'ר", en: "fixture" }],
-    usage: { en: `${sentinel} ${label}.`, he: "הערת שימוש לבדיקה.", grammar: [] },
-    review_notes: [{ when: "always", en: `Fixture: ${label} note.`, he: "פיקסצ'ר: הערה." }],
+    related: [
+      { ro: "fixture", rel: "same_group", he: "פיקסצ'ר", en: "fixture" },
+    ],
+    usage: {
+      en: `${sentinel} ${label}.`,
+      he: "הערת שימוש לבדיקה.",
+      grammar: [],
+    },
+    review_notes: [
+      { when: "always", en: `Fixture: ${label} note.`, he: "פיקסצ'ר: הערה." },
+    ],
   };
 }
 
@@ -134,7 +159,11 @@ test("GET /api/enrichment gives both roles the newest valid word and phrase entr
       { id: "fixture-family-mama", wordKey: "mamă", sphere: "family" },
       { id: "fixture-family-tata", wordKey: "tată", sphere: "family" },
       { id: "fixture-family-sora", wordKey: "soră", sphere: "family" },
-      { id: "fixture-family-phrase", wordKey: "la revedere, mamă", sphere: "family" },
+      {
+        id: "fixture-family-phrase",
+        wordKey: "la revedere, mamă",
+        sphere: "family",
+      },
       { id: "fixture-food-paine", wordKey: "pâine", sphere: "food" },
     ]);
     await insertRows(f.store, [
@@ -152,12 +181,16 @@ test("GET /api/enrichment gives both roles the newest valid word and phrase entr
     const family = { "w:mamă": body("mamă two"), [phrase]: body("phrase one") };
     assert.deepEqual(await entries("?topic=family"), family);
     assert.deepEqual(await entries("?topic=family", f.teacher), family);
-    assert.deepEqual(await entries("?topic=food"), { "w:pâine": body("pâine one") });
+    assert.deepEqual(await entries("?topic=food"), {
+      "w:pâine": body("pâine one"),
+    });
     assert.deepEqual(await entries("?topic=no-such-topic"), {});
     assert.deepEqual(await entries("?topic="), {});
 
     assert.deepEqual(
-      await entries(keys(phrase, "w:pâine", "w:pâine", "w:necunoscut", "w:tată")),
+      await entries(
+        keys(phrase, "w:pâine", "w:pâine", "w:necunoscut", "w:tată"),
+      ),
       { [phrase]: body("phrase one"), "w:pâine": body("pâine one") },
     );
     assert.deepEqual(
@@ -179,16 +212,22 @@ test("GET /api/enrichment gives both roles the newest valid word and phrase entr
     assert.equal(plain.headers.get("vary"), "Accept-Encoding");
 
     t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
-    assert.deepEqual(await entries("?topic=food"), { "w:pâine": body("pâine one") });
+    assert.deepEqual(await entries("?topic=food"), {
+      "w:pâine": body("pâine one"),
+    });
     await insertRows(f.store, [row("w:pâine", 2, "word", "pâine two")]);
     assert.deepEqual(
       await entries("?topic=food"),
       { "w:pâine": body("pâine one") },
       "an answer is kept for a minute",
     );
-    assert.deepEqual(await entries(keys("w:pâine")), { "w:pâine": body("pâine two") });
+    assert.deepEqual(await entries(keys("w:pâine")), {
+      "w:pâine": body("pâine two"),
+    });
     t.mock.timers.tick(60_000);
-    assert.deepEqual(await entries("?topic=food"), { "w:pâine": body("pâine two") });
+    assert.deepEqual(await entries("?topic=food"), {
+      "w:pâine": body("pâine two"),
+    });
   } finally {
     t.mock.timers.reset();
     await f.close();
@@ -283,11 +322,393 @@ test("no source file updates or deletes word_enrichment rows", async () => {
   const files: string[] = [];
   for (const folder of ["server", "scripts", "src"])
     for (const name of await readdir(join(root, folder), { recursive: true }))
-      if (/\.(?:ts|tsx|mts|js|mjs)$/u.test(name)) files.push(join(folder, name));
-  assert.ok(files.includes(join("server", "store.ts")), "the scan reads the store");
+      if (/\.(?:ts|tsx|mts|js|mjs)$/u.test(name))
+        files.push(join(folder, name));
+  assert.ok(
+    files.includes(join("server", "store.ts")),
+    "the scan reads the store",
+  );
   const target = rewrites("word_enrichment");
   const offenders: string[] = [];
   for (const file of files)
-    if (target.test(await readFile(join(root, file), "utf8"))) offenders.push(file);
+    if (target.test(await readFile(join(root, file), "utf8")))
+      offenders.push(file);
   assert.deepEqual(offenders, []);
+});
+
+const verifiedAt = 1764633600000;
+const fileEntry = (
+  entry_id: string,
+  revision: number,
+  kind: EnrichmentKind,
+  label: string,
+) => ({
+  entry_id,
+  revision,
+  kind,
+  body: body(label),
+  source: "fixture",
+  generator: "fixture-generator",
+  verifier: "fixture-verifier",
+  verified_at: verifiedAt,
+});
+const enrichmentFile = (entries: unknown[]) => ({
+  format: "buna-word-enrichment",
+  version: 1,
+  entries,
+});
+
+test("an import inserts new revisions, skips identical rows and flags any changed column", () => {
+  const stored: EnrichmentRow = {
+    entryId: "w:mamă",
+    revision: 1,
+    kind: "word",
+    body: body("mamă one"),
+    source: "fixture",
+    generator: "fixture-generator",
+    verifier: "fixture-verifier",
+    verifiedAt,
+  };
+  const table = [storedEnrichment(stored)];
+  assert.deepEqual(
+    compareEnrichment(table, [{ ...stored, revision: 2 }, stored]),
+    { inFile: 2, insert: ["w:mamă@2"], skipped: ["w:mamă@1"], conflicts: [] },
+  );
+  const changes: Partial<EnrichmentRow>[] = [
+    { kind: "phrase" },
+    { body: body("mamă changed") },
+    { source: "other" },
+    { generator: "other" },
+    { verifier: "other" },
+    { verifiedAt: verifiedAt + 1 },
+  ];
+  for (const change of changes)
+    assert.deepEqual(
+      compareEnrichment(table, [{ ...stored, ...change }]),
+      { inFile: 1, insert: [], skipped: [], conflicts: ["w:mamă@1"] },
+      Object.keys(change).join(),
+    );
+
+  const reordered = Object.fromEntries(
+    Object.entries(fileEntry("w:mamă", 1, "word", "mamă one")).reverse(),
+  );
+  const reorderedBody = Object.fromEntries(
+    Object.entries(body("mamă one")).reverse(),
+  );
+  const [parsed] = enrichmentFileSchema.parse(
+    enrichmentFile([{ ...reordered, body: reorderedBody }]),
+  );
+  assert.ok(parsed);
+  assert.deepEqual(
+    compareEnrichment(table, [parsed]).skipped,
+    ["w:mamă@1"],
+    "a file with its keys in another order is the same content",
+  );
+});
+
+test("the enrichment import previews, backs up and inserts, skips repeats, and refuses conflicts and bad files by id", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "buna-enrichment-import-"));
+  const databasePath = join(directory, "database");
+  const absent = join(directory, "absent");
+  const backups = join(directory, "backups");
+  const script = fileURLToPath(
+    new URL("../scripts/import-word-enrichment.ts", import.meta.url),
+  );
+  const write = async (name: string, value: unknown) => {
+    const path = join(directory, name);
+    await writeFile(
+      path,
+      typeof value === "string" ? value : JSON.stringify(value),
+    );
+    return path;
+  };
+  const run = async (args: string[], env: NodeJS.ProcessEnv = {}) => {
+    const done: { stdout: string; stderr: string; code?: number } =
+      await promisify(execFile)(process.execPath, [script, ...args], {
+        env: {
+          ...process.env,
+          BUNA_KEEPER_DATABASE_URL: "",
+          DATABASE_URL: "",
+          DATABASE_PATH: databasePath,
+          BACKUP_DIRECTORY: backups,
+          WORD_ENRICHMENT_PATH: "",
+          ...env,
+        },
+      }).catch(
+        (failed: { stdout: string; stderr: string; code: number }) => failed,
+      );
+    assert.ok(!done.stdout.includes(sentinel), done.stdout);
+    assert.ok(!done.stderr.includes(sentinel), done.stderr);
+    assert.ok(!`${done.stdout}${done.stderr}`.includes("Fixture:"));
+    return { ...done, exitCode: done.code ?? 0 };
+  };
+  const stored = async () => {
+    const store = await Store.connect(databasePath);
+    try {
+      return (
+        await store.db.query(
+          "SELECT entry_id,revision,kind,body,source,generator,verifier,verified_at FROM word_enrichment ORDER BY entry_id,revision",
+        )
+      ).rows;
+    } finally {
+      await store.close();
+    }
+  };
+  const backupCount = async () =>
+    existsSync(backups) ? (await readdir(backups)).length : 0;
+  const entries = [
+    fileEntry("w:mamă", 1, "word", "mamă one"),
+    fileEntry("w:mamă", 2, "word", "mamă two"),
+    fileEntry(phrase, 1, "phrase", "phrase one"),
+    fileEntry("hw:07:0123456789", 1, "homework", "homework one"),
+  ];
+  const ids = ["hw:07:0123456789@1", `${phrase}@1`, "w:mamă@1", "w:mamă@2"];
+  try {
+    const file = await write("enrichment.json", enrichmentFile(entries));
+    const early = await run([file]);
+    assert.equal(early.exitCode, 1);
+    assert.match(
+      early.stderr,
+      /word_enrichment does not exist yet\. Deploy the app first/u,
+    );
+    await (await Store.open(databasePath)).close();
+
+    assert.match((await run(["--force", file])).stderr, /Usage:/u);
+    assert.match((await run(["--apply", "--dry-run", file])).stderr, /Usage:/u);
+    assert.match(
+      (await run(["--file", join(directory, "none.json")])).stderr,
+      /No word enrichment at/u,
+    );
+
+    const preview = await run(["--dry-run", "--file", file]);
+    assert.equal(preview.exitCode, 0, preview.stderr);
+    assert.deepEqual(JSON.parse(preview.stdout), {
+      mode: "dry-run",
+      target: `local ${databasePath}`,
+      file,
+      updates: 0,
+      deletes: 0,
+      entries: { inFile: 4, wouldInsert: 4, skipped: 0, conflicts: 0 },
+      ids: { insert: ids, skipped: [], conflicts: [] },
+    });
+    assert.deepEqual(await stored(), []);
+    assert.equal(await backupCount(), 0);
+
+    const applied = await run(["--apply"], { WORD_ENRICHMENT_PATH: file });
+    assert.equal(applied.exitCode, 0, applied.stderr);
+    const report = JSON.parse(applied.stdout);
+    assert.equal(report.mode, "applied");
+    assert.deepEqual(report.entries, {
+      inFile: 4,
+      inserted: 4,
+      skipped: 0,
+      conflicts: 0,
+    });
+    assert.deepEqual(report.ids, { insert: ids, skipped: [], conflicts: [] });
+    assert.ok(report.backup?.startsWith(backups), report.backup);
+    assert.equal(await backupCount(), 1);
+    const after = await stored();
+    assert.deepEqual(
+      after,
+      [entries[3], entries[2], entries[0], entries[1]].map((entry) => ({
+        ...entry,
+        body: JSON.stringify(entry?.body),
+      })),
+    );
+    const store = await Store.connect(databasePath);
+    try {
+      assert.deepEqual(
+        await store.wordEnrichment({ keys: ["w:mamă", phrase] }),
+        { "w:mamă": body("mamă two"), [phrase]: body("phrase one") },
+        "the drills read what the import wrote",
+      );
+    } finally {
+      await store.close();
+    }
+
+    const again = JSON.parse((await run(["--apply", file])).stdout);
+    assert.deepEqual(again.entries, {
+      inFile: 4,
+      inserted: 0,
+      skipped: 4,
+      conflicts: 0,
+    });
+    assert.deepEqual(again.ids, { insert: [], skipped: ids, conflicts: [] });
+    assert.equal(again.backup, null);
+    assert.equal(await backupCount(), 1);
+
+    const conflict = await write(
+      "conflict.json",
+      enrichmentFile([
+        fileEntry("w:tată", 1, "word", "tată one"),
+        ...entries.map((entry) =>
+          entry.entry_id === "w:mamă" && entry.revision === 1
+            ? { ...entry, body: body("mamă changed") }
+            : entry,
+        ),
+      ]),
+    );
+    for (const args of [[conflict], ["--apply", conflict]]) {
+      const refused = await run(args);
+      assert.equal(refused.exitCode, 1, args.join(" "));
+      assert.equal(refused.stdout, "");
+      assert.match(refused.stderr, /refused: 1 stored row differs/u);
+      const [report] = refused.stderr.split("\n}\n");
+      assert.deepEqual(JSON.parse(`${report}\n}`).ids, {
+        insert: ["w:tată@1"],
+        skipped: ids.filter((id) => id !== "w:mamă@1"),
+        conflicts: ["w:mamă@1"],
+      });
+    }
+    assert.deepEqual(await stored(), after, "a refused run writes nothing");
+    assert.equal(await backupCount(), 1);
+
+    const [first, second] = entries;
+    if (!first || !second) throw new Error("Fixture entries missing.");
+    const refusals: [
+      name: string,
+      file: unknown,
+      path: string,
+      code: string,
+      id?: string,
+    ][] = [
+      [
+        "broken.json",
+        `{"format":"buna-word-enrichment","entries":[{"body":"${sentinel}`,
+        "",
+        "",
+      ],
+      [
+        "cedilla.json",
+        enrichmentFile([
+          first,
+          {
+            ...second,
+            body: {
+              ...second.body,
+              usage: { ...second.body.usage, en: `ţ ${sentinel}` },
+            },
+          },
+        ]),
+        "entries.1.body.usage.en",
+        "cedilla",
+        "w:mamă",
+      ],
+      [
+        "cedilla-id.json",
+        enrichmentFile([{ ...first, entry_id: "w:ţară" }]),
+        "entries.0.entry_id",
+        "cedilla",
+      ],
+      [
+        "format.json",
+        { ...enrichmentFile([first]), format: "other" },
+        "format",
+        "invalid_value",
+      ],
+      [
+        "version.json",
+        { ...enrichmentFile([first]), version: 2 },
+        "version",
+        "invalid_value",
+      ],
+      [
+        "extra.json",
+        { ...enrichmentFile([first]), [sentinel]: true },
+        "",
+        "unrecognized_keys",
+      ],
+      [
+        "body.json",
+        enrichmentFile([
+          {
+            ...first,
+            body: { ...first.body, examples: first.body.examples.slice(0, 1) },
+          },
+        ]),
+        "entries.0.body.examples",
+        "too_small",
+        "w:mamă",
+      ],
+      [
+        "body-extra.json",
+        enrichmentFile([{ ...first, body: { ...first.body, [sentinel]: 1 } }]),
+        "entries.0.body",
+        "unrecognized_keys",
+        "w:mamă",
+      ],
+      [
+        "kind.json",
+        enrichmentFile([{ ...first, kind: "sentence" }]),
+        "entries.0.kind",
+        "invalid_value",
+        "w:mamă",
+      ],
+      [
+        "revision.json",
+        enrichmentFile([{ ...first, revision: 0 }]),
+        "entries.0.revision",
+        "too_small",
+        "w:mamă",
+      ],
+      [
+        "time.json",
+        enrichmentFile([{ ...first, verified_at: -1 }]),
+        "entries.0.verified_at",
+        "too_small",
+        "w:mamă",
+      ],
+      [
+        "blank.json",
+        enrichmentFile([{ ...first, verifier: "  " }]),
+        "entries.0.verifier",
+        "invalid_format",
+        "w:mamă",
+      ],
+      [
+        "homework-id.json",
+        enrichmentFile([{ ...first, kind: "homework" }]),
+        "entries.0.entry_id",
+        "custom",
+        "w:mamă",
+      ],
+      [
+        "word-id.json",
+        enrichmentFile([{ ...first, entry_id: "w:Mamă" }]),
+        "entries.0.entry_id",
+        "custom",
+      ],
+      [
+        "twice.json",
+        enrichmentFile([first, second, { ...first, body: body("mamă again") }]),
+        "entries.2.revision",
+        "custom",
+        "w:mamă",
+      ],
+    ];
+    await Promise.all(
+      refusals.map(async ([name, content, path, code, id]) => {
+        const bad = await write(name, content);
+        for (const args of [[bad], ["--apply", bad]]) {
+          const refused = await run(args, { DATABASE_PATH: absent });
+          assert.equal(refused.exitCode, 1, name);
+          assert.equal(refused.stdout, "", name);
+          if (name === "broken.json")
+            assert.match(
+              refused.stderr,
+              /is not JSON\. Nothing was written\./u,
+            );
+          else {
+            const [issues] = refused.stderr.split("\n}\n");
+            const issue = { path, ...(id ? { entryId: id } : {}), code };
+            assert.deepEqual(JSON.parse(`${issues}\n}`).issues, [issue], name);
+          }
+        }
+      }),
+    );
+    assert.equal(existsSync(absent), false, "a refused file never connects");
+    assert.deepEqual(await stored(), after);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
 });

@@ -63,8 +63,18 @@ import {
   type HomeworkImportReport,
   type HomeworkKeysReport,
 } from "./lesson-homework.ts";
-import { parseEnrichment, type EnrichmentEntries } from "../src/enrichment.ts";
-import type { EnrichmentQuery } from "./enrichment.ts";
+import {
+  ENRICHMENT_KINDS,
+  parseEnrichment,
+  type EnrichmentEntries,
+} from "../src/enrichment.ts";
+import {
+  compareEnrichment,
+  storedEnrichment,
+  type EnrichmentImportReport,
+  type EnrichmentQuery,
+  type EnrichmentRow,
+} from "./enrichment.ts";
 import {
   compareLessonPlanDates,
   lessonPlanDateSchema,
@@ -1281,6 +1291,85 @@ export class Store {
         return body ? [[row.entry_id, body]] : [];
       }),
     );
+  }
+  /**
+   * How an insert-only import of `rows` would change word_enrichment. Reads
+   * only the stored revisions of the entries in `rows`.
+   */
+  async compareWordEnrichment(
+    rows: readonly EnrichmentRow[],
+  ): Promise<EnrichmentImportReport> {
+    const stored = z
+      .array(
+        z
+          .object({
+            entry_id: z.string(),
+            revision: z.coerce.number(),
+            kind: z.enum(ENRICHMENT_KINDS),
+            body: z.string(),
+            source: z.string(),
+            generator: z.string(),
+            verifier: z.string(),
+            verified_at: z.coerce.number(),
+          })
+          .transform(({ entry_id, verified_at, ...row }) => ({
+            ...row,
+            entryId: entry_id,
+            verifiedAt: verified_at,
+          })),
+      )
+      .parse(
+        (
+          await this.db.query(
+            "SELECT entry_id,revision,kind,body,source,generator,verifier,verified_at FROM word_enrichment WHERE entry_id = ANY($1)",
+            [[...new Set(rows.map((row) => row.entryId))]],
+          )
+        ).rows,
+      );
+    return compareEnrichment(stored, rows);
+  }
+  /**
+   * Inserts the rows not stored yet. Never updates or deletes, and writes
+   * nothing when any row is stored with different content.
+   */
+  async addWordEnrichment(
+    rows: readonly EnrichmentRow[],
+  ): Promise<EnrichmentImportReport> {
+    return this.db.bookingLock(async () => {
+      const report = await this.compareWordEnrichment(rows);
+      if (report.conflicts.length)
+        throw new Error(
+          `The word enrichment import was refused. Nothing was written. Stored with different content: ${report.conflicts.join(", ")}.`,
+        );
+      const written = await this.db.query(
+        `INSERT INTO word_enrichment(entry_id,revision,kind,body,source,generator,verifier,verified_at)
+        SELECT entry_id,revision,kind,body,source,generator,verifier,verified_at
+        FROM json_to_recordset($1::json) AS x(entry_id TEXT,revision INTEGER,kind TEXT,body TEXT,source TEXT,generator TEXT,verifier TEXT,verified_at BIGINT)
+        ON CONFLICT DO NOTHING`,
+        [
+          JSON.stringify(
+            rows.map((row) => {
+              const stored = storedEnrichment(row);
+              return {
+                entry_id: stored.entryId,
+                revision: stored.revision,
+                kind: stored.kind,
+                body: stored.body,
+                source: stored.source,
+                generator: stored.generator,
+                verifier: stored.verifier,
+                verified_at: stored.verifiedAt,
+              };
+            }),
+          ),
+        ],
+      );
+      if (written.changes !== report.insert.length)
+        throw new Error(
+          "The word enrichment import wrote a different number of rows than it compared. Nothing was saved.",
+        );
+      return report;
+    });
   }
   async close() {
     await this.db.close();
