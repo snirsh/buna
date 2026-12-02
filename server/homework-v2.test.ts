@@ -595,6 +595,51 @@ test("mark correct appends the latest answer behind the marker, keyed or not, on
   });
 });
 
+test("an answer saved before marks existed that starts with the marker is not read as marked", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "buna-homework-v2-legacy-"));
+  try {
+    await withStore(join(directory, "database"), async (store) => {
+      await store.addLessonHomework(content);
+      await store.addLessonHomeworkKeys(keys);
+      await store.claim(
+        await store.invite("owner@example.com", "student"),
+        "long-enough-password",
+        "Teacher",
+      );
+      const legacy = [
+        { itemId: itemOf("open"), answer: "\u001eda", result: "unchecked" },
+        {
+          itemId: itemOf("short_answer"),
+          answer: "\u001ecasa",
+          result: "incorrect",
+        },
+      ];
+      for (const { itemId, answer, result } of legacy)
+        await store.db.query(
+          "INSERT INTO lesson_homework_attempts(id,user_email,item_id,answer,result,ts) VALUES($1,$2,$3,$4,$5,$6)",
+          [randomUUID(), "owner@example.com", itemId, answer, result, 1_000],
+        );
+      const latest = new Map(
+        (await store.latestHomeworkAttempts("owner@example.com")).map(
+          (attempt) => [attempt.itemId, attempt],
+        ),
+      );
+      assert.deepEqual(
+        legacy.map(({ itemId }) => [
+          latest.get(itemId)?.answer,
+          latest.get(itemId)?.result,
+        ]),
+        [
+          ["\u001eda", "unchecked"],
+          ["\u001ecasa", "wrong"],
+        ],
+      );
+    });
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 test("latest answers filter by plan in one read, for Snir and the teacher alike", async () => {
   await withApp(async ({ call, owner, teacher }) => {
     for (const [itemId, answer] of [
