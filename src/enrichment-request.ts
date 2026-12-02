@@ -1,8 +1,9 @@
 import { isWordEntryId } from "./enrichment.ts";
 import type { TopicId } from "./topics.ts";
 
-/** One topic's entries, or the entries for a list of entry ids. */
-export type EnrichmentQuery = { topic: TopicId } | { keys: readonly string[] };
+/** One topic's entries, one lesson plan's homework, or a list of entry ids. */
+export type EnrichmentQuery =
+  { topic: TopicId } | { plan: string } | { keys: readonly string[] };
 
 /** The server reads at most this many keys per request. */
 export const MAX_ENRICHMENT_KEYS = 100;
@@ -21,6 +22,11 @@ export function enrichmentRequest(
     return {
       cacheKey: `topic:${query.topic}`,
       paths: [`/api/enrichment?topic=${encodeURIComponent(query.topic)}`],
+    };
+  if ("plan" in query)
+    return {
+      cacheKey: `plan:${query.plan}`,
+      paths: [`/api/enrichment?plan=${encodeURIComponent(query.plan)}`],
     };
   const keys = [...new Set(query.keys.filter(isWordEntryId))]
     .sort()

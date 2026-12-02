@@ -936,3 +936,190 @@ test("a backup holds word_enrichment, a keeper without a grant skips it, and a r
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+const planQuery = (plan: string) => `?plan=${encodeURIComponent(plan)}`;
+
+test("GET /api/enrichment?plan gives both roles the newest valid homework entries of that plan alone", async (t) => {
+  const f = await served();
+  const entries = async (query: string, cookie = f.owner) => {
+    const response = await f.get(query, cookie);
+    assert.equal(response.status, 200, query);
+    return enrichmentResponseSchema.parse(await response.json()).entries;
+  };
+  try {
+    await f.store.insertTopicAssignments([
+      { id: "fixture-family-mama", wordKey: "mamă", sphere: "family" },
+    ]);
+    await insertRows(f.store, [
+      row("hw:07:00000000a1", 1, "homework", "a one"),
+      row("hw:07:00000000a1", 10, "homework", "a ten"),
+      row("hw:07:00000000a1", 9, "homework", "a nine"),
+      row("hw:07:00000000b2-2", 1, "homework", "b one"),
+      row("hw:07:00000000c3", 1, "homework", "c one"),
+      {
+        entry_id: "hw:07:00000000c3",
+        revision: 2,
+        kind: "homework",
+        body: "not json",
+      },
+      row("hw:07:00000000d4", 1, "homework", "d one"),
+      {
+        entry_id: "hw:07:00000000d4",
+        revision: 2,
+        kind: "homework",
+        body: JSON.stringify({ ...body("d two"), examples: [] }),
+      },
+      row("hw:07:00000000e5", 1, "homework", "e one"),
+      row("hw:07:00000000e5", 2, "word", "e two"),
+      row("hw:07b:00000000a1", 1, "homework", "other plan"),
+      row("hw:syllabus:00000000a1", 1, "homework", "word plan"),
+      row("w:mamă", 1, "word", "mamă one"),
+    ]);
+
+    const seven = {
+      "hw:07:00000000a1": body("a ten"),
+      "hw:07:00000000b2-2": body("b one"),
+    };
+    assert.deepEqual(await entries(planQuery("07")), seven);
+    assert.deepEqual(await entries(planQuery("07"), f.teacher), seven);
+    assert.deepEqual(await entries(planQuery("07b")), {
+      "hw:07b:00000000a1": body("other plan"),
+    });
+    assert.deepEqual(await entries(planQuery("syllabus")), {
+      "hw:syllabus:00000000a1": body("word plan"),
+    });
+    assert.deepEqual(await entries(planQuery("08")), {}, "an unknown plan");
+    assert.deepEqual(await entries(planQuery("w")), {}, "a word key");
+    assert.deepEqual(
+      await entries("?topic=family"),
+      { "w:mamă": body("mamă one") },
+      "a topic holds no homework",
+    );
+    const [planPath] = enrichmentRequest({ plan: "07b" })?.paths ?? [];
+    assert.ok(planPath?.startsWith("/api/enrichment?"));
+    assert.deepEqual(
+      await entries(planPath.slice("/api/enrichment".length)),
+      { "hw:07b:00000000a1": body("other plan") },
+      "the path a plan's cards build reads the same entries",
+    );
+
+    const compressed = await f.get(planQuery("07"), f.owner, "gzip, br");
+    assert.equal(compressed.headers.get("content-encoding"), "gzip");
+    assert.equal(compressed.headers.get("vary"), "Accept-Encoding");
+    assert.deepEqual(
+      enrichmentResponseSchema.parse(await compressed.json()).entries,
+      seven,
+    );
+
+    t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+    const older = { "hw:08:00000000a1": body("kept one") };
+    await insertRows(f.store, [
+      row("hw:08:00000000a1", 1, "homework", "kept one"),
+    ]);
+    t.mock.timers.tick(60_000);
+    assert.deepEqual(await entries(planQuery("08")), older);
+    await insertRows(f.store, [
+      row("hw:08:00000000a1", 2, "homework", "kept two"),
+    ]);
+    assert.deepEqual(
+      await entries(planQuery("08")),
+      older,
+      "a plan's answer is kept for a minute",
+    );
+    t.mock.timers.tick(60_000);
+    assert.deepEqual(await entries(planQuery("08")), {
+      "hw:08:00000000a1": body("kept two"),
+    });
+  } finally {
+    t.mock.timers.reset();
+    await f.close();
+  }
+});
+
+test("GET /api/enrichment refuses a malformed plan, a plan beside another query, an anonymous caller, and homework ids as keys", async () => {
+  const f = await served();
+  const status = async (query: string, cookie = f.owner) =>
+    (await f.get(query, cookie)).status;
+  try {
+    await insertRows(f.store, [
+      row("hw:07:00000000a1", 1, "homework", "a one"),
+    ]);
+    assert.equal(await status(planQuery("07"), ""), 401);
+    for (const query of [
+      "?plan",
+      "?plan=",
+      ...[
+        "7",
+        "007",
+        "07B",
+        "07bb",
+        "%",
+        "0_",
+        "07%",
+        "hw:07",
+        "07:",
+        "07:00000000a1",
+        " 07",
+        "07 ",
+        "07\n",
+        "Syllabus",
+        "-syllabus",
+        "syl labus",
+        "a".repeat(41),
+      ].map(planQuery),
+      "?plan=%E0%A4%A",
+      "?plan=07,08",
+      "?plan=07&plan=08",
+      "?plan=07&topic=family",
+      `?plan=07&${keys("w:mamă").slice(1)}`,
+    ])
+      assert.equal(await status(query), 400, query);
+    assert.equal(await status(planQuery("07")), 200);
+    assert.equal(await status(keys("hw:07:00000000a1")), 400);
+    assert.equal(await status(keys("w:mamă", "hw:07:00000000a1")), 400);
+  } finally {
+    await f.close();
+  }
+});
+
+test("a plan's read is shared while it runs, apart from a topic's, and gives the plan's homework only", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "buna-enrichment-plan-"));
+  const store = await Store.open(join(directory, "database"));
+  try {
+    await insertRows(store, [
+      row("hw:07:00000000a1", 1, "homework", "a one"),
+      row("hw:07:00000000a1", 2, "homework", "a two"),
+      row("hw:07b:00000000a1", 1, "homework", "other plan"),
+      row("w:mamă", 1, "word", "mamă one"),
+    ]);
+    const seven = { "hw:07:00000000a1": body("a two") };
+    assert.deepEqual(await store.wordEnrichment({ plan: "07" }), seven);
+    assert.deepEqual(await store.wordEnrichment({ plan: "08" }), {});
+    assert.deepEqual(
+      await store.wordEnrichment({ plan: "0_" }),
+      {},
+      "a plan is matched as text, not as a pattern",
+    );
+    assert.deepEqual(await store.wordEnrichment({ keys: ["w:mamă"] }), {
+      "w:mamă": body("mamă one"),
+    });
+
+    const reads = t.mock.method(store, "wordEnrichment");
+    const load = enrichmentLoader(store);
+    const [first, second] = await Promise.all([
+      load({ plan: "07" }),
+      load({ plan: "07" }),
+    ]);
+    assert.equal(reads.mock.callCount(), 1, "one read for both requests");
+    assert.equal(first.body, second.body);
+    assert.deepEqual(JSON.parse(first.body), { entries: seven });
+    assert.equal(gunzipSync(await first.gzip()).toString(), first.body);
+    await load({ plan: "07b" });
+    await load({ topic: "family" });
+    assert.equal(reads.mock.callCount(), 3, "each query is read on its own");
+  } finally {
+    t.mock.restoreAll();
+    await store.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});

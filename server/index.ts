@@ -278,21 +278,28 @@ function owner(actor: Actor) {
     throw new ApiError(403, "Only Snir can manage this connection.");
 }
 /**
- * `?topic=<sphere>` or `?keys=<k1>,<k2>`, read from the raw query string: the
- * client percent-encodes each key and joins them with literal commas, since a
- * phrase can hold a comma. A topic the app does not have asks for nothing.
+ * `?topic=<sphere>`, `?plan=<plan key>` or `?keys=<k1>,<k2>`, read from the raw
+ * query string: the client percent-encodes each key and joins them with literal
+ * commas, since a phrase can hold a comma. A topic the app does not have asks
+ * for nothing.
  */
 function enrichmentQuery(search: string): EnrichmentQuery {
   const asked = [
-    ...search.slice(1).matchAll(/(?:^|&)(topic|keys)(?:=([^&]*))?(?=&|$)/gu),
+    ...search.slice(1).matchAll(/(?:^|&)(topic|plan|keys)(?:=([^&]*))?(?=&|$)/gu),
   ];
   const [only] = asked;
   if (asked.length !== 1 || !only)
-    throw new ApiError(400, "Ask for one topic or a list of keys.");
+    throw new ApiError(400, "Ask for one topic, one plan or a list of keys.");
   const [, name, value = ""] = only;
   if (name === "topic") {
     const topic = topicIdSchema.safeParse(decodeQueryPart(value));
     return topic.success ? { topic: topic.data } : { keys: [] };
+  }
+  if (name === "plan") {
+    const plan = planKeySchema.safeParse(decodeQueryPart(value));
+    if (!plan.success)
+      throw new ApiError(400, "A plan is a lesson plan's key, such as 07.");
+    return { plan: plan.data };
   }
   const keys = value.split(",").map(decodeQueryPart);
   if (keys.length > 100)

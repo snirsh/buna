@@ -54,3 +54,13 @@ test("more than 100 keys split into requests of at most 100", () => {
     keys,
   );
 });
+
+test("a plan is one request, cached under the plan", () => {
+  assert.deepEqual(enrichmentRequest({ plan: "07b" }), {
+    cacheKey: "plan:07b",
+    paths: ["/api/enrichment?plan=07b"],
+  });
+  assert.deepEqual(enrichmentRequest({ plan: "07&topic=family" })?.paths, [
+    "/api/enrichment?plan=07%26topic%3Dfamily",
+  ]);
+});

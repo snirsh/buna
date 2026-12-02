@@ -1608,11 +1608,12 @@ export class Store {
     });
   }
   /**
-   * The newest revision of each word or phrase entry, for the words in one
-   * topic or for the given ids. An entry whose newest revision is not a valid
-   * word or phrase body is left out; an older revision never stands in.
+   * The newest revision of each entry `query` asks for (see `enrichmentScope`).
+   * An entry whose newest revision has another kind or an invalid body is left
+   * out; an older revision never stands in.
    */
   async wordEnrichment(query: EnrichmentQuery): Promise<EnrichmentEntries> {
+    const { where, param, kinds } = enrichmentScope(query);
     const rows = z
       .array(
         z.object({ entry_id: z.string(), kind: z.string(), body: z.string() }),
@@ -1621,18 +1622,17 @@ export class Store {
         (
           await this.db.query(
             `SELECT DISTINCT ON (entry_id) entry_id, kind, body FROM word_enrichment
-            WHERE ${"topic" in query ? "entry_id IN (SELECT 'w:' || word_key FROM word_topics WHERE sphere = $1)" : "entry_id = ANY($1)"}
+            WHERE ${where}
             ORDER BY entry_id, revision DESC`,
-            ["topic" in query ? query.topic : query.keys],
+            [param],
           )
         ).rows,
       );
     return Object.fromEntries(
       rows.flatMap((row) => {
-        const body =
-          row.kind === "word" || row.kind === "phrase"
-            ? parseEnrichment(row.body)
-            : null;
+        const body = kinds.includes(row.kind)
+          ? parseEnrichment(row.body)
+          : null;
         return body ? [[row.entry_id, body]] : [];
       }),
     );
@@ -2006,4 +2006,26 @@ function lessonPlanDateFromRow(row: unknown): LessonPlanDate {
     planKey: record.plan_key,
     source: record.source,
   });
+}
+/** The rows an enrichment query reads, and the kinds it gives. */
+function enrichmentScope(query: EnrichmentQuery): {
+  where: string;
+  param: string | readonly string[];
+  kinds: readonly string[];
+} {
+  if ("plan" in query)
+    return {
+      where: "starts_with(entry_id, 'hw:' || $1 || ':')",
+      param: query.plan,
+      kinds: ["homework"],
+    };
+  const kinds = ["word", "phrase"];
+  if ("topic" in query)
+    return {
+      where:
+        "entry_id IN (SELECT 'w:' || word_key FROM word_topics WHERE sphere = $1)",
+      param: query.topic,
+      kinds,
+    };
+  return { where: "entry_id = ANY($1)", param: query.keys, kinds };
 }
