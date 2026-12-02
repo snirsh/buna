@@ -1,5 +1,7 @@
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, ChevronDown } from "lucide-react";
 import type { ReactNode } from "react";
+import { wordEntryId } from "./enrichment.ts";
+import { EnrichmentPanel, useEnrichment } from "./EnrichmentPanel.tsx";
 import { dateLabel, TODAY, type Word } from "./model.ts";
 import { hebrewText } from "./hebrew.ts";
 import {
@@ -145,6 +147,7 @@ export function Topics({
   onStudy: (id: TopicId) => void;
   onRetry: () => void;
 }) {
+  const enrichment = useEnrichment(pack && { topic: pack });
   if (load.kind === "loading")
     return (
       <p className="quiet topic-status" role="status">
@@ -256,6 +259,7 @@ export function Topics({
                       word.english && word.english !== word.meaning
                         ? word.english
                         : "";
+                    const more = enrichment[wordEntryId(word.romanian)];
                     return (
                       <li key={word.id}>
                         <span className="topic-word-ro" lang="ro" dir="ltr">
@@ -276,6 +280,28 @@ export function Topics({
                             ? "Due today"
                             : `Review ${dateLabel(word.due)}`}
                         </small>
+                        {more && (
+                          <details className="topic-word-more">
+                            <summary>
+                              <span>
+                                More about{" "}
+                                <span lang="ro" dir="ltr">
+                                  {word.romanian}
+                                </span>
+                              </span>
+                              <ChevronDown
+                                size={17}
+                                strokeWidth={1.8}
+                                aria-hidden="true"
+                              />
+                            </summary>
+                            <EnrichmentPanel
+                              body={more}
+                              result="all"
+                              word={word.romanian}
+                            />
+                          </details>
+                        )}
                       </li>
                     );
                   })}

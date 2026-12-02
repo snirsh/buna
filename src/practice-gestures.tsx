@@ -84,7 +84,8 @@ const tilt = (dx: number, width: number) =>
  * A card that follows a horizontal touch drag, shows which grade a release
  * would apply, and commits past the threshold. Vertical drags scroll the
  * page (`touch-action: pan-y`), touches at the screen edge are left to the
- * browser's back swipe, and a tap outside buttons and links calls `onTap`.
+ * browser's back swipe, and a tap outside buttons, links and disclosures
+ * calls `onTap`.
  *
  * The finger's position is painted once per frame straight onto the card's
  * style; React renders only when the lean changes (a direction appears, the
@@ -295,7 +296,9 @@ export function SwipeCard({
         if (
           !onTap ||
           (event.target instanceof Element &&
-            event.target.closest("button, a, input, select, textarea, label"))
+            event.target.closest(
+              "button, a, input, select, textarea, label, details",
+            ))
         )
           return;
         onTap();

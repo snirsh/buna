@@ -3941,6 +3941,11 @@ test("only the owner can load the practice sentences", async () => {
     });
     assert.equal(plain.headers.get("content-encoding"), null);
     assert.deepEqual(sentenceFileSchema.parse(await plain.json()), entries);
+    const refused = await fetch(`${f.config.origin}/api/practice/sentences`, {
+      headers: { "Accept-Encoding": "gzip;q=0", Cookie: owner },
+    });
+    assert.equal(refused.headers.get("content-encoding"), null);
+    assert.deepEqual(sentenceFileSchema.parse(await refused.json()), entries);
   } finally {
     await f.close();
   }
