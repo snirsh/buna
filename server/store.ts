@@ -1699,7 +1699,6 @@ function homeworkItemFromRow(row: unknown): HomeworkItem {
     source: record.source,
   });
 }
-/** A catalog plan's format, and its exercises with `hasKey` read from `keyed`. */
 /**
  * Each plan revision row's exercises, by plan key. A row that holds none, or
  * text that is not a v2 plan for its key, is left out and reads as v1.
@@ -1716,6 +1715,7 @@ function exercisesByPlan(rows: unknown[]): Map<string, HomeworkPlanV2> {
   }
   return byPlan;
 }
+/** A catalog plan's format, and its exercises with `hasKey` read from `keyed`. */
 function withExercises(
   exercises: HomeworkPlanV2 | undefined,
   keyed: ReadonlySet<string>,
