@@ -90,7 +90,10 @@ export function EnrichmentPanel({
   return (
     <section className="enrichment" aria-labelledby={label}>
       <span id={label} className="sr-only">
-        More about <span lang="ro">{word}</span>
+        More about{" "}
+        <span lang="ro" dir="ltr">
+          {word}
+        </span>
       </span>
       {notes.length > 0 && (
         <div className="enrichment-notes">

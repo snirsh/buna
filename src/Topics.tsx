@@ -285,7 +285,9 @@ export function Topics({
                             <summary>
                               <span>
                                 More about{" "}
-                                <span lang="ro">{word.romanian}</span>
+                                <span lang="ro" dir="ltr">
+                                  {word.romanian}
+                                </span>
                               </span>
                               <ChevronDown
                                 size={17}
