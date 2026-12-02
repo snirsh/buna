@@ -18,7 +18,7 @@ const update = ["UP", "DATE"].join("");
 const table = "lesson_homework";
 const identifier = String.raw`(?:"${table}(?:_\w+)?"|\[${table}(?:_\w+)?\]|${table}(?:_\w+)?)(?=\s|$|[;)])`;
 const mutation = new RegExp(
-  String.raw`\b(?:${deletion}\s+FROM\s+(?:\w+\.)?${identifier}|${update}\s+(?:\w+\.)?${identifier}\s+SET\b)`,
+  String.raw`\b(?:${deletion}\s+FROM\s+(?:ONLY\s+)?(?:\w+\.)?${identifier}|${update}\s+(?:ONLY\s+)?(?:\w+\.)?${identifier}(?:\s+(?:AS\s+)?\w+)?\s+SET\b)`,
   "iu",
 );
 const violations = [];

@@ -1063,8 +1063,11 @@ export class Store {
    * latest exercises, or a short answer when that revision has none for it.
    */
   private async gradeShapes(planKeys: readonly string[]) {
+    return this.gradeShapesFromExercises(await this.latestExercises(planKeys));
+  }
+  private gradeShapesFromExercises(exercises: Map<string, HomeworkPlanV2>) {
     const shapes = new Map<string, GradeShape>();
-    for (const [planKey, plan] of await this.latestExercises(planKeys))
+    for (const [planKey, plan] of exercises)
       for (const group of plan.groups)
         for (const item of group.items)
           shapes.set(`${planKey} ${item.id}`, item);
@@ -1221,12 +1224,10 @@ export class Store {
           )
         ).rows,
       );
-    const shapeOf = await this.gradeShapes([
-      ...new Set(rows.map((row) => row.plan_key)),
-    ]);
     const v2 = await this.latestExercises([
       ...new Set(rows.map((row) => row.plan_key)),
     ]);
+    const shapeOf = this.gradeShapesFromExercises(v2);
     return rows
       .filter((row) => {
         const plan = v2.get(row.plan_key);

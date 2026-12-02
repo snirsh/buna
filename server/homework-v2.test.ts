@@ -44,34 +44,54 @@ test("server and scripts contain no homework row DELETE or UPDATE SQL", async ()
   assert.match(result.stdout, /no forbidden homework mutations/u);
 });
 
-test("the mutation checker rejects quoted homework table identifiers", async () => {
+test("the mutation checker rejects quoted and qualified mutation targets", async () => {
   const directory = await mkdtemp(
     join(tmpdir(), "buna-homework-mutation-check-"),
   );
   const script = fileURLToPath(
     new URL("../scripts/check-homework-no-mutations.mjs", import.meta.url),
   );
-  const deletionSql = [
-    "DELETE",
-    "FROM",
-    '"lesson_homework"',
-    "WHERE id=$1",
-  ].join(" ");
-  const updateSql = [
-    "UPDATE",
-    '"lesson_homework_attempts"',
-    "SET answer=$1",
-  ].join(" ");
+  const sql = (...parts: string[]) => parts.join(" ");
+  const mutationSql = [
+    [
+      sql("DELETE", "FROM", '"lesson_homework"', "WHERE", "id=$1"),
+      "quoted-delete.ts",
+    ],
+    [
+      sql("UPDATE", '"lesson_homework_attempts"', "SET", "answer=$1"),
+      "quoted-update.ts",
+    ],
+    [
+      sql("UPDATE", "lesson_homework_attempts", "AS", "a", "SET", "answer=$1"),
+      "update-as.ts",
+    ],
+    [
+      sql("UPDATE", "lesson_homework_attempts", "a", "SET", "answer=$1"),
+      "update-alias.ts",
+    ],
+    [
+      sql("DELETE", "FROM", "ONLY", "lesson_homework", "WHERE", "id=$1"),
+      "delete-only.ts",
+    ],
+    [
+      sql("UPDATE", "ONLY", "lesson_homework_attempts", "SET", "answer=$1"),
+      "update-only.ts",
+    ],
+  ];
   try {
     await import("node:fs/promises").then(({ mkdir, writeFile }) =>
       Promise.all([
         mkdir(join(directory, "server")),
         mkdir(join(directory, "scripts")),
       ]).then(() =>
-        Promise.all([
-          writeFile(join(directory, "server", "quoted-delete.ts"), deletionSql),
-          writeFile(join(directory, "scripts", "quoted-update.ts"), updateSql),
-        ]),
+        Promise.all(
+          mutationSql.map(([sql, name], index) =>
+            writeFile(
+              join(directory, index % 2 ? "scripts" : "server", name),
+              sql,
+            ),
+          ),
+        ),
       ),
     );
     await assert.rejects(
@@ -924,6 +944,51 @@ test("latest answers filter by plan in one read, for Snir and the teacher alike"
       );
     }
   });
+});
+
+test("latest attempts use one exercise snapshot for visibility and grading", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "buna-homework-v2-snapshot-"));
+  try {
+    await withStore(join(directory, "database"), async (store) => {
+      await store.addLessonHomework(content);
+      await store.addLessonHomeworkKeys(keys);
+      await store.db.query(
+        "INSERT INTO lesson_homework_plans(plan_key,revision,title,matchers,source,exercises) VALUES($1,$2,$3,$4,$5,$6)",
+        [
+          v2Plan.planKey,
+          v2Plan.revision,
+          v2Plan.title,
+          JSON.stringify(v2Plan.matchers),
+          v2Plan.source,
+          JSON.stringify(v2Plan.exercises),
+        ],
+      );
+      const student = await store.claim(
+        await store.invite("owner@example.com", "student"),
+        "long-enough-password",
+        "Teacher",
+      );
+      await store.recordHomeworkAttempt(student, {
+        itemId: itemOf("reorder_words"),
+        answer: "Zuzu merge la piață.",
+      });
+      const query = store.db.query.bind(store.db);
+      let exerciseReads = 0;
+      store.db.query = (async (...args: Parameters<typeof store.db.query>) => {
+        if (
+          String(args[0]).includes(
+            "SELECT DISTINCT ON (plan_key) plan_key,exercises",
+          )
+        )
+          exerciseReads++;
+        return query(...args);
+      }) as typeof store.db.query;
+      await store.latestHomeworkAttempts("owner@example.com");
+      assert.equal(exerciseReads, 1);
+    });
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
 });
 
 test("marked and fill answers come back byte for byte after backup and restore", async () => {
