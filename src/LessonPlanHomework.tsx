@@ -85,7 +85,10 @@ export type LessonPlans = {
   refuse: (itemId: ItemId, message: string) => void;
   /** Sends every unsaved answer among `items` in one request. */
   save: (items: readonly PlanItem[]) => Promise<SaveOutcome>;
-  /** Counts Snir's latest answer to the item as correct. */
+  /**
+   * Counts Snir's latest answer to the item as correct. It saves the item, so
+   * no Check of it goes out until the mark lands.
+   */
   markCorrect: (itemId: ItemId) => Promise<SaveOutcome>;
 };
 
@@ -194,6 +197,8 @@ export function useLessonPlans(role: LessonPlans["role"]): LessonPlans {
       }
     },
     async markCorrect(itemId) {
+      const answer = sheet.answers.get(itemId)?.answer ?? "";
+      dispatch({ type: "saving", entries: [{ itemId, answer }] });
       const failed = (message: string): SaveOutcome => {
         dispatch({ type: "failed", itemIds: [itemId], message });
         return { kind: "failed", message };
