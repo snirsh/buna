@@ -622,32 +622,19 @@ export class Store {
   }
   /**
    * The exercises of each plan's latest revision, by plan key, for the plans
-   * in `planKeys`. A plan whose latest revision holds none, or text that is
-   * not a v2 plan for that key, is left out and reads as v1.
+   * in `planKeys` (see `exercisesByPlan`).
    */
   private async latestExercises(
     planKeys: readonly string[],
   ): Promise<Map<string, HomeworkPlanV2>> {
-    const rows = z
-      .array(
-        z.object({ plan_key: z.string(), exercises: z.string().nullable() }),
-      )
-      .parse(
-        (
-          await this.db.query(
-            "SELECT DISTINCT ON (plan_key) plan_key,exercises FROM lesson_homework_plans WHERE plan_key=ANY($1) ORDER BY plan_key,revision DESC",
-            [planKeys],
-          )
-        ).rows,
-      );
-    const latest = new Map<string, HomeworkPlanV2>();
-    for (const row of rows) {
-      const exercises =
-        row.exercises === null ? null : parseHomeworkV2(row.exercises);
-      if (exercises?.planKey === row.plan_key)
-        latest.set(row.plan_key, exercises);
-    }
-    return latest;
+    return exercisesByPlan(
+      (
+        await this.db.query(
+          "SELECT DISTINCT ON (plan_key) plan_key,exercises FROM lesson_homework_plans WHERE plan_key=ANY($1) ORDER BY plan_key,revision DESC",
+          [planKeys],
+        )
+      ).rows,
+    );
   }
   /**
    * Each plan's latest revision with its items. A plan with no items is left
@@ -675,7 +662,19 @@ export class Store {
     const mapped = new Map<string, string[]>();
     for (const { lessonDate, planKey } of await this.lessonPlanDates())
       mapped.set(planKey, [...(mapped.get(planKey) ?? []), lessonDate]);
-    const exercises = await this.latestExercises([...latest.keys()]);
+    // The revisions read above, not the latest now: an import may have
+    // committed a newer one since.
+    const exercises = exercisesByPlan(
+      (
+        await this.db.query(
+          "SELECT plan_key,exercises FROM lesson_homework_plans WHERE (plan_key,revision) IN (SELECT * FROM unnest($1::text[],$2::int[]))",
+          [
+            [...latest.keys()],
+            [...latest.values()].map((plan) => plan.revision),
+          ],
+        )
+      ).rows,
+    );
     return {
       plans: [...latest.values()]
         .sort((a, b) => comparePlanKeys(a.planKey, b.planKey))
@@ -1697,6 +1696,22 @@ function homeworkItemFromRow(row: unknown): HomeworkItem {
   });
 }
 /** A catalog plan's format, and its exercises with `hasKey` read from `keyed`. */
+/**
+ * Each plan revision row's exercises, by plan key. A row that holds none, or
+ * text that is not a v2 plan for its key, is left out and reads as v1.
+ */
+function exercisesByPlan(rows: unknown[]): Map<string, HomeworkPlanV2> {
+  const byPlan = new Map<string, HomeworkPlanV2>();
+  for (const row of z
+    .array(z.object({ plan_key: z.string(), exercises: z.string().nullable() }))
+    .parse(rows)) {
+    const exercises =
+      row.exercises === null ? null : parseHomeworkV2(row.exercises);
+    if (exercises?.planKey === row.plan_key)
+      byPlan.set(row.plan_key, exercises);
+  }
+  return byPlan;
+}
 function withExercises(
   exercises: HomeworkPlanV2 | undefined,
   keyed: ReadonlySet<string>,
