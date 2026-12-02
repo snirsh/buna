@@ -11,6 +11,16 @@
       "source": "lesson-plan"
     },
     {
+      "planKey": "05",
+      "revision": 1,
+      "title": "Plan 05: Zuzu rides the bus",
+      "matchers": {
+        "titleContains": ["lesson 5", "plan 05"],
+        "titleRegex": null
+      },
+      "source": "lesson-plan"
+    },
+    {
       "planKey": "06b",
       "revision": 1,
       "title": "Plan 06b: Hats on the bus",
@@ -58,6 +68,69 @@
       "body": "pălărie · כובע · albastră",
       "style": "table",
       "groupLabel": null,
+      "source": "lesson-plan"
+    },
+    {
+      "id": "hw:05:39a822c3c2",
+      "planKey": "05",
+      "position": 0,
+      "body": "Zuzu ___ din autobuz.",
+      "style": "numbered",
+      "groupLabel": "Zuzu în autobuz",
+      "source": "lesson-plan"
+    },
+    {
+      "id": "hw:05:cd92c7cc8f",
+      "planKey": "05",
+      "position": 1,
+      "body": "Zuzu ___ un bilet și ___ la fereastră.",
+      "style": "numbered",
+      "groupLabel": "Zuzu în autobuz",
+      "source": "lesson-plan"
+    },
+    {
+      "id": "hw:05:c5bc428932",
+      "planKey": "05",
+      "position": 2,
+      "body": "Șoferul are o pălărie ___ și o geantă ___.",
+      "style": "numbered",
+      "groupLabel": "Zuzu în autobuz",
+      "source": "lesson-plan"
+    },
+    {
+      "id": "hw:05:8c8a9733d8",
+      "planKey": "05",
+      "position": 3,
+      "body": "Rewrite in the plural: Pisica urcă în autobuz.",
+      "style": "numbered",
+      "groupLabel": "La stație",
+      "source": "lesson-plan"
+    },
+    {
+      "id": "hw:05:4761f84afb",
+      "planKey": "05",
+      "position": 4,
+      "body": "שנו לשלילה: Zuzu stă lângă ușă.",
+      "style": "numbered",
+      "groupLabel": "La stație",
+      "source": "lesson-plan"
+    },
+    {
+      "id": "hw:05:c657d92fae",
+      "planKey": "05",
+      "position": 5,
+      "body": "Tradu în română: האוטובוס כחול.",
+      "style": "bullet",
+      "groupLabel": "בבית",
+      "source": "lesson-plan"
+    },
+    {
+      "id": "hw:05:e63e93268d",
+      "planKey": "05",
+      "position": 6,
+      "body": "Scrie două propoziții despre drumul lui Zuzu cu autobuzul.",
+      "style": "bullet",
+      "groupLabel": "בבית",
       "source": "lesson-plan"
     },
     {

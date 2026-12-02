@@ -118,6 +118,7 @@ test("the fixture is valid and every id comes from its own body", () => {
   assert.equal(seven?.source, "booklet");
   assert.deepEqual(content.plans.map((entry) => entry.planKey).sort(), [
     "03",
+    "05",
     "06b",
     "07",
     "syllabus",
@@ -314,17 +315,17 @@ test("the import script previews, inserts only missing rows, and refuses changed
       file,
       deletes: 0,
       updates: 0,
-      plans: { inFile: 4, wouldInsert: 4, unchanged: 0 },
-      items: { inFile: 9, wouldInsert: 9, unchanged: 0, moved: [] },
+      plans: { inFile: 5, wouldInsert: 5, unchanged: 0 },
+      items: { inFile: 16, wouldInsert: 16, unchanged: 0, moved: [] },
     });
     assert.deepEqual(await stored(), { plans: [], items: [] });
 
     const applied = JSON.parse((await run(file, ["--apply"])).stdout);
     assert.equal(applied.mode, "applied");
-    assert.deepEqual(applied.plans, { inFile: 4, inserted: 4, unchanged: 0 });
+    assert.deepEqual(applied.plans, { inFile: 5, inserted: 5, unchanged: 0 });
     assert.deepEqual(applied.items, {
-      inFile: 9,
-      inserted: 9,
+      inFile: 16,
+      inserted: 16,
       unchanged: 0,
       moved: [],
     });
@@ -335,14 +336,14 @@ test("the import script previews, inserts only missing rows, and refuses changed
       [...after.items].sort(byKey),
       [...content.items].sort(byKey),
     );
-    assert.equal(after.plans.length, 4);
+    assert.equal(after.plans.length, 5);
 
     const again = JSON.parse((await run(file, ["--apply"])).stdout);
-    assert.deepEqual(again.plans, { inFile: 4, inserted: 0, unchanged: 4 });
+    assert.deepEqual(again.plans, { inFile: 5, inserted: 0, unchanged: 5 });
     assert.deepEqual(again.items, {
-      inFile: 9,
+      inFile: 16,
       inserted: 0,
-      unchanged: 9,
+      unchanged: 16,
       moved: [],
     });
 
@@ -447,7 +448,7 @@ test("GET /api/lesson-homework serves the catalog to both signed-in people and n
       assert.deepEqual(homeworkCatalogSchema.parse(body), body);
       assert.deepEqual(
         body.plans.map((entry) => entry.planKey),
-        ["03", "06b", "07", "syllabus"],
+        ["03", "05", "06b", "07", "syllabus"],
       );
       for (const entry of body.plans) {
         assert.deepEqual(Object.keys(entry).sort(), [
@@ -507,6 +508,7 @@ test("GET /api/lesson-homework serves the catalog to both signed-in people and n
         plans.map((entry) => [entry.planKey, entry.matchers.lessonDates]),
         [
           ["03", []],
+          ["05", []],
           ["06b", []],
           ["07", ["2030-01-06"]],
           ["20", ["2030-01-20", "2030-02-03"]],
@@ -551,7 +553,7 @@ test("a backup holds the lesson homework and lesson plan date tables", async () 
     };
     assert.deepEqual(
       snapshot.tables.lesson_homework_plans?.map((row) => row.plan_key).sort(),
-      ["03", "06b", "07", "syllabus"],
+      ["03", "05", "06b", "07", "syllabus"],
     );
     assert.deepEqual(
       snapshot.tables.lesson_homework?.map((row) => row.id).sort(),

@@ -66,8 +66,9 @@ await app.store.addExamItems(
   examItemSchema.array().parse([examFixture, ...examContent].flat()),
 );
 // PREVIEW_LESSON_HOMEWORK imports a lesson-plan homework file (import format),
-// `fixture` for the invented test plans, or `empty` for none, and adds two
-// local lessons with invented titles: one plan 07 matches, one no plan matches.
+// `fixture` for the invented test plans, or `empty` for none, and adds three
+// local lessons with invented titles: plan 07 matches one, plan 05 another,
+// and no plan matches the third.
 // It also imports the invented date template and adds three lessons that share
 // one generic title, as synced lessons do: the template maps the first date to
 // plan 07 and the second to plan 08, which the fixture lacks. The third date
@@ -263,6 +264,15 @@ await app.store.save(
             title: "Lesson 7 · fixture practice",
             date: day,
             start: 600,
+            duration: 60,
+            status: "booked",
+            notes: "",
+          },
+          {
+            id: "preview-plan-05-lesson",
+            title: "Lesson 5 · fixture practice",
+            date: day,
+            start: 660,
             duration: 60,
             status: "booked",
             notes: "",
