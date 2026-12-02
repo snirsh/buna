@@ -221,6 +221,16 @@ test("GET /api/enrichment gives both roles the newest valid word and phrase entr
     const plain = await f.get("?topic=family", f.owner);
     assert.equal(plain.headers.get("content-encoding"), null);
     assert.equal(plain.headers.get("vary"), "Accept-Encoding");
+    for (const refused of ["gzip;q=0", "br, gzip; q=0.0"]) {
+      const response = await f.get("?topic=family", f.owner, refused);
+      assert.equal(response.headers.get("content-encoding"), null, refused);
+      assert.deepEqual(
+        enrichmentResponseSchema.parse(await response.json()).entries,
+        family,
+      );
+    }
+    const weighted = await f.get("?topic=family", f.owner, "GZIP;q=0.5");
+    assert.equal(weighted.headers.get("content-encoding"), "gzip");
 
     t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
     assert.deepEqual(await entries("?topic=food"), {
