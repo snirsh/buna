@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { gunzipSync } from "node:zlib";
 import { backupDatabase } from "./backup.ts";
 import { createApplication, type Config } from "./index.ts";
 import { readSnapshot, restoreSnapshot } from "./restore.ts";
@@ -15,6 +16,7 @@ import { Store } from "./store.ts";
 import {
   compareEnrichment,
   enrichmentFileSchema,
+  enrichmentLoader,
   storedEnrichment,
   type EnrichmentRow,
 } from "./enrichment.ts";
@@ -293,6 +295,51 @@ test("GET /api/enrichment refuses a bad query and an anonymous caller", async ()
     assert.equal(await status(keys(...many.slice(1)), f.teacher), 200);
   } finally {
     await f.close();
+  }
+});
+
+test("misses for one query at once share one read, and a failed read is asked again", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "buna-enrichment-loader-"));
+  const store = await Store.open(join(directory, "database"));
+  try {
+    await insertRows(store, [row("w:mamă", 1, "word", "mamă one")]);
+    await store.insertTopicAssignments([
+      { id: "fixture-family-mama", wordKey: "mamă", sphere: "family" },
+    ]);
+    const reads = t.mock.method(store, "wordEnrichment");
+    const load = enrichmentLoader(store);
+
+    const [first, second] = await Promise.all([
+      load({ keys: ["w:mamă"] }),
+      load({ keys: ["w:mamă"] }),
+    ]);
+    assert.equal(reads.mock.callCount(), 1, "one read for both requests");
+    assert.equal(first.body, second.body);
+    assert.deepEqual(JSON.parse(first.body), {
+      entries: { "w:mamă": body("mamă one") },
+    });
+    assert.equal(gunzipSync(await first.gzip()).toString(), first.body);
+
+    reads.mock.mockImplementationOnce(() =>
+      Promise.reject(new Error("Fixture read failure.")),
+    );
+    const failed = await Promise.allSettled([
+      load({ topic: "family" }),
+      load({ topic: "family" }),
+    ]);
+    assert.deepEqual(
+      failed.map((result) => result.status),
+      ["rejected", "rejected"],
+    );
+    assert.equal(reads.mock.callCount(), 2, "both waited on the one failed read");
+    assert.deepEqual(JSON.parse((await load({ topic: "family" })).body), {
+      entries: { "w:mamă": body("mamă one") },
+    });
+    assert.equal(reads.mock.callCount(), 3, "the failed read was not kept");
+  } finally {
+    t.mock.restoreAll();
+    await store.close();
+    await rm(directory, { recursive: true, force: true });
   }
 });
 
