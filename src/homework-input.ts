@@ -43,6 +43,9 @@ const exercisePrefix =
 /** A topic word that asks for an answer, not a change: writing, translating, reading, questions, vocabulary, expressions, matching, finding. */
 const answerWord =
   /^(?:writ\p{L}*|translat\p{L}*|comprehension|reading|questions?|answers?|vocabulary|words?|expressions?|phrases?|match\p{L}*|find|what|scri\p{L}*|tradu\p{L}*|intelegere\p{L}*|intrebar[ei]|raspuns\p{L}*|vocabular|cuvinte|expresi\p{L}*|potrivi\p{L}*|gasi\p{L}*|ce|[הו]?(?:כת[וי]?ב\p{L}*|תרג\p{L}*|הבנ\p{L}*|שאלה|שאלות|תשובות|ענו|מילים|ביטוי|ביטויי|ביטויים|התא\p{L}*|מצא\p{L}*|מה))$/u;
+/** "Arrange the dialogue": an order verb whose object is the dialogue orders lines across items, not within one. */
+const dialogueOrder =
+  /^(?:arrange|reorder|put in order|ordon(?:eaza|ati)|aranj(?:eaza|ati)|סדר|סדרי|סדרו)(?: the| את)? (?:dialog\p{L}*|conversati\p{L}*|ה?(?:דיאלוג\p{L}*|שיח\p{L}*))/u;
 
 const colonInstruction = /^([^\r\n:„“”"«»]+):\s*([\s\S]+)$/u;
 const quotedSpan = /[„“"«]([^„“”"«»]+)[”“"»]/u;
@@ -90,10 +93,10 @@ function asksForAnswer(text: string): boolean {
 
 /**
  * A group label that asks to change each item, read after any "Exercise 4 –":
- * a rewrite instruction, a bare hint ("שלילה", "Past forms") or a topic with
- * a trailing "(hint)", when no word outside the parentheses asks for an
- * answer ("ביטויי זמן (עבר)" asks for one), or one hint to another
- * ("prezent → trecut").
+ * a rewrite instruction that does not order the dialogue, a bare hint
+ * ("שלילה", "Past forms") or a topic with a trailing "(hint)", when no word
+ * outside the parentheses asks for an answer ("ביטויי זמן (עבר)" asks for
+ * one), or one hint to another ("prezent → trecut").
  */
 function isChangeLabel(label: string): boolean {
   const topic = fold(label)
@@ -102,7 +105,7 @@ function isChangeLabel(label: string): boolean {
   const [from, to, ...more] = topic.split(arrowCue);
   const unhinted = withoutTrailingHint(topic);
   return (
-    isRewriteInstruction(topic) ||
+    (isRewriteInstruction(topic) && !dialogueOrder.test(topic)) ||
     (unhinted !== null && !asksForAnswer(unhinted)) ||
     (isHint(topic) && !asksForAnswer(topic)) ||
     (to !== undefined && more.length === 0 && isHint(from) && isHint(to))
