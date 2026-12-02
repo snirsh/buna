@@ -365,11 +365,7 @@ export function HomeworkExercises({
         (id, draft, expected) => {
           const shared = { ...kept.get(planKey) };
           if (draft === undefined) {
-            if (
-              expected !== undefined &&
-              JSON.stringify(shared[id]) !== JSON.stringify(expected)
-            )
-              return;
+            if (JSON.stringify(shared[id]) !== JSON.stringify(expected)) return;
             delete shared[id];
           } else shared[id] = draft;
           kept.set(planKey, shared);
