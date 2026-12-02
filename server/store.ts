@@ -2007,7 +2007,6 @@ function lessonPlanDateFromRow(row: unknown): LessonPlanDate {
     source: record.source,
   });
 }
-/** The rows an enrichment query reads, and the kinds it gives. */
 function enrichmentScope(query: EnrichmentQuery): {
   where: string;
   param: string | readonly string[];
