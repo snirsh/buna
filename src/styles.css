@@ -5691,3 +5691,9 @@ kbd {
 .drill-card .enrichment {
   margin-inline: 0;
 }
+
+.hw-card > .enrichment {
+  grid-column: 1 / -1;
+  max-width: none;
+  margin: 12px 0 0;
+}

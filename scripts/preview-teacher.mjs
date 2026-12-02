@@ -11,6 +11,7 @@ import {
   homeworkKeysFileSchema,
   homeworkV2FileSchema,
 } from "../src/lesson-homework.ts";
+import { enrichmentFileSchema } from "../server/enrichment.ts";
 import { parseLessonPlanDatesCsv } from "../server/lesson-plan-dates.ts";
 import { previewAliases, previewWords } from "./preview-words.ts";
 import { jerusalemDate, jerusalemTime } from "../server/calendar.ts";
@@ -119,6 +120,15 @@ if (lessonHomework === "fixture-v2") {
     homeworkV2FileSchema.parse(exercisesFixture.v2).plans,
   );
 }
+// PREVIEW_WORD_ENRICHMENT inserts a word enrichment file (import format), such
+// as the invented server/homework-enrichment.fixture.json for plan 09's items.
+const wordEnrichment = process.env.PREVIEW_WORD_ENRICHMENT;
+if (wordEnrichment)
+  await app.store.addWordEnrichment(
+    enrichmentFileSchema.parse(
+      JSON.parse(await readFile(resolve(wordEnrichment), "utf8")),
+    ),
+  );
 const weeklyDates = ["2030-01-06", "2030-01-13", "2030-01-20"];
 if (lessonHomework) {
   const dates = parseLessonPlanDatesCsv(

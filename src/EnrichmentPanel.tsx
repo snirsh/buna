@@ -10,6 +10,7 @@ import {
   type ReviewResult,
 } from "./enrichment";
 import { enrichmentRequest, type EnrichmentQuery } from "./enrichment-request";
+import type { Lang } from "./homework-v2";
 import { RomanianSpeech } from "./RomanianSpeech";
 
 const relationLabels: Record<Relation, string> = {
@@ -75,16 +76,19 @@ export function useEnrichment(
 /**
  * Review notes, then examples, related words and usage behind closed
  * disclosures. Renders nothing without a body. `result` picks the notes:
- * "all" for a word list, null for a flip card that has no verdict yet.
+ * "all" for a word list, null when there is no verdict. `lang` is the language
+ * of `word`.
  */
 export function EnrichmentPanel({
   body,
   result,
   word,
+  lang = "ro",
 }: {
   body: EnrichmentBody | undefined;
   result: ReviewResult | null | "all";
   word: string;
+  lang?: Lang;
 }) {
   const label = useId();
   if (!body) return null;
@@ -93,7 +97,7 @@ export function EnrichmentPanel({
     <section className="enrichment" aria-labelledby={label}>
       <span id={label} className="sr-only">
         More about{" "}
-        <span lang="ro" dir="ltr">
+        <span lang={lang} dir={lang === "he" ? "rtl" : "ltr"}>
           {word}
         </span>
       </span>

@@ -13,8 +13,12 @@ import {
 import type { TopicId } from "../src/topics.ts";
 import type { Store } from "./store.ts";
 
-/** The entries `GET /api/enrichment` asks for: one topic's words, or ids. */
-export type EnrichmentQuery = { topic: TopicId } | { keys: WordEntryId[] };
+/**
+ * The entries `GET /api/enrichment` asks for: one topic's words, ids, or one
+ * plan's homework items.
+ */
+export type EnrichmentQuery =
+  { topic: TopicId } | { keys: WordEntryId[] } | { plan: string };
 
 export type LoadedEnrichment = {
   /** The `GET /api/enrichment` body, `{ entries }`, serialised once. */
@@ -42,7 +46,9 @@ export function enrichmentLoader(store: Store) {
     const key =
       "topic" in query
         ? `topic:${query.topic}`
-        : `keys:${JSON.stringify([...query.keys].sort())}`;
+        : "plan" in query
+          ? `plan:${query.plan}`
+          : `keys:${JSON.stringify([...query.keys].sort())}`;
     const cached = kept.get(key);
     if (cached && Date.now() - cached.at < keepFor) return cached.loaded;
     const entry = {
