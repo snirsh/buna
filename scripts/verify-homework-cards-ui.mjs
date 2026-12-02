@@ -792,8 +792,9 @@ async function teacher() {
 
 /**
  * The three-way check on plan 05, on a phone: correct in other case and
- * accents, a two-word blank typed key by key, almost, wrong, and one wrong answer marked correct, each from its
- * card; then all four after a reload, and the teacher's read-only view.
+ * accents, a two-word blank typed key by key, almost, wrong, and one wrong
+ * answer marked correct, each from its card; then all four after a reload,
+ * and the teacher's read-only view.
  */
 async function lenient() {
   const { context, page, traffic, ...s } = await open("student");
