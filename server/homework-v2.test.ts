@@ -904,7 +904,10 @@ test("the exercises import script previews, backs up and inserts, and refuses by
       updates: 0,
       deletes: 0,
     });
-    assert.match(preview.stderr, new RegExp(`Target: local ${databasePath}`));
+    assert.ok(
+      preview.stderr.includes(`Target: local ${databasePath}\n`),
+      preview.stderr,
+    );
     assert.deepEqual(await rows(), before);
 
     const applied = await run(["--apply"], { LESSON_HOMEWORK_V2_PATH: file });
@@ -916,7 +919,7 @@ test("the exercises import script previews, backs up and inserts, and refuses by
       updates: 0,
       deletes: 0,
     });
-    assert.match(applied.stderr, new RegExp(`Backup: ${backups}`));
+    assert.ok(applied.stderr.includes(`Backup: ${backups}`), applied.stderr);
     assert.equal((await readdir(backups)).length, 1);
     const after = await rows();
     assert.equal(after.length, before.length + 1);
