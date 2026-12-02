@@ -414,6 +414,14 @@ test("the mutation checker rejects each forbidden SQL form in its own scan", asy
         "`;",
       ].join(""),
     ],
+    [
+      "interp-keyword.ts",
+      [
+        "const sql = `",
+        ["DELETE", "${gap}FROM", "lesson_homework"].join(" "),
+        "`;",
+      ].join(""),
+    ],
   ];
   for (const [name, source] of cases) await assertRejectsFixture(name, source);
 });

@@ -16,10 +16,11 @@ for (const root of roots) await walk(root);
 const deletion = ["DEL", "ETE"].join("");
 const update = ["UP", "DATE"].join("");
 const table = "lesson_homework";
-const identifier = `(?:"${table}(?:_\\w+)?"|\\[${table}(?:_\\w+)?\\]|(?<![\\w$])${table}(?:_\\w+)?)(?=\\s|$|[;)('"\`$])`;
+const gap = `(?:\\s|\\$\\{\\})+`;
+const identifier = `(?:"${table}(?:_\\w+)?"|\\[${table}(?:_\\w+)?\\]|(?<!\\$\\{\\})(?<![\\w$])${table}(?:_\\w+)?)(?=\\s|$|[;)('"\`$])`;
 const qualified = `(?:(?:\\w+|"\\w+")\\.)?${identifier}`;
 const mutation = new RegExp(
-  `\\b(?:${deletion}\\s+FROM\\s+(?:ONLY\\s+)?${qualified}|${update}\\s+(?:ONLY\\s+)?${qualified}(?:\\s+(?:AS\\s+)?(?:\\w+|"\\w+"))?\\s+SET\\b|TRUNCATE(?:\\s+TABLE)?\\s+[\\s\\S]*?${identifier}|INSERT\\s+INTO\\s+${qualified}[\\s\\S]*?\\bON\\s+CONFLICT[\\s\\S]*?\\bDO\\s+UPDATE\\b)`,
+  `\\b(?:${deletion}${gap}FROM(?:${gap}ONLY)?${gap}${qualified}|${update}(?:${gap}ONLY)?${gap}${qualified}(?:${gap}(?:AS${gap})?(?:\\w+|"\\w+"))?${gap}SET\\b|TRUNCATE(?:${gap}TABLE)?${gap}[\\s\\S]*?${identifier}|INSERT${gap}INTO${gap}${qualified}[\\s\\S]*?\\bON${gap}CONFLICT[\\s\\S]*?\\bDO${gap}UPDATE\\b)`,
   "iu",
 );
 
