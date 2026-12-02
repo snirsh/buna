@@ -1,0 +1,31 @@
+import assert from "node:assert/strict";
+import { readdir, readFile } from "node:fs/promises";
+import { join } from "node:path";
+
+const roots = ["server", "scripts"];
+const files = [];
+async function walk(directory) {
+  for (const entry of await readdir(directory, { withFileTypes: true })) {
+    const path = join(directory, entry.name);
+    if (entry.isDirectory()) await walk(path);
+    else if (/\.(?:ts|mjs|js)$/u.test(entry.name)) files.push(path);
+  }
+}
+for (const root of roots) await walk(root);
+
+const deletion = ["DEL", "ETE"].join("");
+const update = ["UP", "DATE"].join("");
+const table = "lesson_homework";
+const mutation = new RegExp(
+  String.raw`\b(?:${deletion}\s+FROM\s+(?:\w+\.)?${table}(?:_\w+)?\b|${update}\s+(?:\w+\.)?${table}(?:_\w+)?\s+SET\b)`,
+  "iu",
+);
+const violations = [];
+for (const file of files) {
+  const source = await readFile(file, "utf8");
+  if (mutation.test(source)) violations.push(file);
+}
+assert.deepEqual(violations, [], "no homework table mutation SQL is allowed");
+process.stdout.write(
+  `Scanned ${files.length} server and script sources; no forbidden homework mutations.\n`,
+);

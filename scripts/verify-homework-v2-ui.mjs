@@ -201,6 +201,7 @@ async function assertCatalogQuiet(net) {
       assert.ok(!text.includes(answer), `the catalog holds ${answer}`);
     const plan = JSON.parse(text).plans.find((entry) => entry.planKey === "09");
     assert.equal(plan.format, "v2", "plan 09 is served as exercises");
+    assert.deepEqual(plan.items, [], "v2 catalog excludes legacy row bodies");
     const flagged = plan.exercises.groups
       .flatMap((group) => group.items)
       .filter((item) => item.hasKey)
@@ -465,6 +466,17 @@ async function structure(s) {
   await s.toggle(plan09.title).click();
   const x = exercises(s.entry(plan09.title));
   await x.plan.waitFor();
+  assert.equal(
+    await s.entry(plan09.title).locator(".lesson-plan-meta").innerText(),
+    `${items.length} items`,
+    "the v2 index count comes from exercise items",
+  );
+  await shoot(
+    page,
+    `buna-v2-s4-${page.viewportSize().width}.png`,
+    [x.plan],
+    page.viewportSize().height,
+  );
   await x.plan
     .locator(".hw-plan-bar > p[role=status]")
     .filter({ hasText: /^$/ })

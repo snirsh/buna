@@ -33,6 +33,17 @@ const [v2Plan] = fixture.v2.plans;
 if (!v2Plan) throw new Error("The v2 fixture has no plan.");
 const exercises = parseHomeworkV2(JSON.stringify(v2Plan.exercises));
 
+test("server and scripts contain no homework row DELETE or UPDATE SQL", async () => {
+  const script = fileURLToPath(
+    new URL("../scripts/check-homework-no-mutations.mjs", import.meta.url),
+  );
+  const root = fileURLToPath(new URL("..", import.meta.url));
+  const result = await promisify(execFile)(process.execPath, [script], {
+    cwd: root,
+  });
+  assert.match(result.stdout, /no forbidden homework mutations/u);
+});
+
 test("the v2 fixture covers every item type and both read-only kinds, on real item ids", () => {
   assert.deepEqual(mismatchedItemIds(content.items), []);
   assert.ok(exercises, "the fixture's exercises parse as v2");
@@ -196,7 +207,24 @@ test("the catalog serves a plan's latest revision as v2 when its exercises parse
       assert.equal(nine.title, "Plan 09 revision 2");
       assert.deepEqual(nine.exercises, exercises);
       const before = v1Catalog.plans.find((plan) => plan.planKey === "09");
-      assert.deepEqual(nine.items, before?.items);
+      assert.deepEqual(nine.items, []);
+      assert.equal(nine.hiddenLegacyRows, before?.items.length);
+      assert.equal(
+        nine.exercises.groups.reduce(
+          (count, group) => count + group.items.length,
+          0,
+        ),
+        v2Items.length,
+      );
+      const retained = await store.db.query(
+        "SELECT COUNT(*) AS count FROM lesson_homework WHERE plan_key='09'",
+      );
+      assert.equal(
+        Number(
+          (retained.rows[0] as { count: number | string } | undefined)?.count,
+        ),
+        nine.hiddenLegacyRows,
+      );
       for (const plan of catalog.plans)
         if (plan.planKey !== "09")
           assert.deepEqual(
@@ -382,6 +410,107 @@ const latestBy = async (call: Call, cookie: string, query = "") => {
       .attempts.map((attempt) => [attempt.itemId, attempt]),
   );
 };
+
+test("v2 hides legacy rows and their attempts while retaining every stored row", async () => {
+  await withApp(
+    async ({ store, call, owner, teacher }) => {
+      const legacy = "hw:09:0123456789";
+      await store.db.query(
+        "INSERT INTO lesson_homework(id,plan_key,position,body,style,group_label,source) VALUES($1,'09',999,'Invented legacy row','plain',NULL,'lesson-plan')",
+        [legacy],
+      );
+      await store.db.query(
+        "INSERT INTO lesson_homework_attempts(id,user_email,item_id,answer,result,ts) VALUES($1,$2,$3,$4,'correct',10)",
+        ["legacy-attempt", "owner@example.com", legacy, "invented answer"],
+      );
+      await store.db.query(
+        "INSERT INTO lesson_homework_attempts(id,user_email,item_id,answer,result,ts) VALUES($1,$2,$3,$4,'correct',10)",
+        [
+          "teacher-legacy-attempt",
+          "teacher@example.com",
+          legacy,
+          "invented teacher answer",
+        ],
+      );
+
+      const response = await call("/api/lesson-homework", owner);
+      assert.equal(response.status, 200);
+      const plans = homeworkCatalogSchema.parse(response.body).plans;
+      const plan = plans.find((entry) => entry.planKey === "09");
+      assert.ok(plan?.format === "v2");
+      assert.equal(plan.items.length, 0);
+      assert.equal(
+        plan.exercises.groups.reduce(
+          (count, group) => count + group.items.length,
+          0,
+        ),
+        v2Items.length,
+      );
+      assert.equal(
+        plan.hiddenLegacyRows,
+        Number(
+          (
+            (
+              await store.db.query(
+                "SELECT COUNT(*) AS count FROM lesson_homework WHERE plan_key='09'",
+              )
+            ).rows[0] as { count: number | string } | undefined
+          )?.count,
+        ),
+      );
+      assert.equal((await latestBy(call, owner)).has(legacy), false);
+      assert.equal((await latestBy(call, teacher)).has(legacy), false);
+      assert.equal(
+        (await call(attempts, owner, { itemId: legacy, answer: "new answer" }))
+          .status,
+        404,
+      );
+      assert.equal(
+        (await call(`${attempts}/mark-correct`, owner, { itemId: legacy }))
+          .status,
+        404,
+      );
+      assert.equal(
+        Number(
+          (
+            (
+              await store.db.query(
+                "SELECT COUNT(*) AS count FROM lesson_homework WHERE id=$1",
+                [legacy],
+              )
+            ).rows[0] as { count: number | string } | undefined
+          )?.count,
+        ),
+        1,
+      );
+      assert.equal(
+        Number(
+          (
+            (
+              await store.db.query(
+                "SELECT COUNT(*) AS count FROM lesson_homework_attempts WHERE id='legacy-attempt'",
+              )
+            ).rows[0] as { count: number | string } | undefined
+          )?.count,
+        ),
+        1,
+      );
+      assert.equal(
+        Number(
+          (
+            (
+              await store.db.query(
+                "SELECT COUNT(*) AS count FROM lesson_homework_attempts WHERE id='teacher-legacy-attempt'",
+              )
+            ).rows[0] as { count: number | string } | undefined
+          )?.count,
+        ),
+        1,
+      );
+    },
+    { v2: true },
+  );
+});
 
 test("an answer is graded in its exercise's shape, again on every read, and stored as correct, incorrect or unchecked", async () => {
   await withApp(

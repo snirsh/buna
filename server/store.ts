@@ -694,7 +694,11 @@ export class Store {
       plans: [...latest.values()]
         .sort((a, b) => comparePlanKeys(a.planKey, b.planKey))
         .map((plan) => ({
-          ...withExercises(exercises.get(plan.planKey), keyed),
+          ...withExercises(
+            exercises.get(plan.planKey),
+            keyed,
+            items.filter((item) => item.planKey === plan.planKey).length,
+          ),
           planKey: plan.planKey,
           title: plan.title,
           matchers: isSyllabusPlan(plan)
@@ -709,23 +713,30 @@ export class Store {
                 ].sort(),
               },
           source: plan.source,
-          items: items
-            .filter((item) => item.planKey === plan.planKey)
-            .sort(
-              (a, b) =>
-                a.position - b.position ||
-                (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
-            )
-            .map(({ id, position, body, style, groupLabel }) => ({
-              id,
-              position,
-              body,
-              style,
-              groupLabel,
-              hasKey: keyed.has(id),
-            })),
+          items: exercises.has(plan.planKey)
+            ? []
+            : items
+                .filter((item) => item.planKey === plan.planKey)
+                .sort(
+                  (a, b) =>
+                    a.position - b.position ||
+                    (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+                )
+                .map(({ id, position, body, style, groupLabel }) => ({
+                  id,
+                  position,
+                  body,
+                  style,
+                  groupLabel,
+                  hasKey: keyed.has(id),
+                })),
         }))
-        .filter((plan) => plan.items.length > 0),
+        .filter(
+          (plan) =>
+            plan.items.length > 0 ||
+            (plan.format === "v2" &&
+              plan.exercises.groups.some((group) => group.items.length > 0)),
+        ),
     };
   }
   /**
@@ -1104,6 +1115,9 @@ export class Store {
       const shapeOf = await this.gradeShapes([
         ...new Set([...items.values()].map((item) => item.plan_key)),
       ]);
+      const v2 = await this.latestExercises([
+        ...new Set([...items.values()].map((item) => item.plan_key)),
+      ]);
       const [{ ts: savedTs }] = z
         .array(z.object({ ts: z.coerce.number() }))
         .length(1)
@@ -1119,6 +1133,15 @@ export class Store {
       const checked = inputs.map((input) => {
         const item = items.get(input.itemId);
         if (!item) throw new ApiError(404, "Unknown homework item.");
+        if (
+          v2.has(item.plan_key) &&
+          !v2
+            .get(item.plan_key)
+            ?.groups.some((group) =>
+              group.items.some((exercise) => exercise.id === item.item_id),
+            )
+        )
+          throw new ApiError(404, "Unknown homework item.");
         if (
           input.answer.includes(fillSeparator) &&
           shapeOf(item).type !== "fill_blank"
@@ -1202,7 +1225,20 @@ export class Store {
     const shapeOf = await this.gradeShapes([
       ...new Set(rows.map((row) => row.plan_key)),
     ]);
-    return rows.map((row) => shownAttempt(shapeOf(row), row.answers, row));
+    const v2 = await this.latestExercises([
+      ...new Set(rows.map((row) => row.plan_key)),
+    ]);
+    return rows
+      .filter((row) => {
+        const plan = v2.get(row.plan_key);
+        return (
+          !plan ||
+          plan.groups.some((group) =>
+            group.items.some((item) => item.id === row.item_id),
+          )
+        );
+      })
+      .map((row) => shownAttempt(shapeOf(row), row.answers, row));
   }
   /**
    * Counts Snir's latest answer to an item as correct, keyed or not: appends
@@ -1229,6 +1265,16 @@ export class Store {
           ).rows,
         );
       if (!item) throw new ApiError(404, "Unknown homework item.");
+      const activeV2 = (await this.latestExercises([item.plan_key])).get(
+        item.plan_key,
+      );
+      if (
+        activeV2 &&
+        !activeV2.groups.some((group) =>
+          group.items.some((exercise) => exercise.id === itemId),
+        )
+      )
+        throw new ApiError(404, "Unknown homework item.");
       const [latest] = z
         .array(storedAttemptRowSchema)
         .parse(
@@ -1856,10 +1902,12 @@ function exercisesByPlan(rows: unknown[]): Map<string, HomeworkPlanV2> {
 function withExercises(
   exercises: HomeworkPlanV2 | undefined,
   keyed: ReadonlySet<string>,
+  hiddenLegacyRows: number,
 ) {
   return exercises
     ? {
         format: "v2" as const,
+        hiddenLegacyRows,
         exercises: {
           ...exercises,
           groups: exercises.groups.map((group) => ({

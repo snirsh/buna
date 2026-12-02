@@ -44,6 +44,15 @@ type CatalogLoad =
 
 type Answers = ReadonlyMap<CatalogItem["id"], HomeworkAttempt>;
 
+function planItemCount(plan: CatalogPlan): number {
+  return plan.format === "v2"
+    ? plan.exercises.groups.reduce(
+        (count, group) => count + group.items.length,
+        0,
+      )
+    : plan.items.length;
+}
+
 export type LessonPlans = {
   load: CatalogLoad;
   retry: () => void;
@@ -164,6 +173,7 @@ export function LessonPlanHomework({
                 <p className="quiet lesson-plan-source">
                   <PlanTitle title={plan.title} />
                 </p>
+                <HiddenLegacyRows plan={plan} role={plans.role} />
                 <HomeworkExercises
                   plan={plan}
                   plans={plans}
@@ -256,9 +266,9 @@ export function LessonPlanIndex({ plans }: { plans: LessonPlans }) {
                   <span className="lesson-plan-toggle-copy">
                     <PlanTitle title={plan.title} />
                     <span className="lesson-plan-meta">
-                      {plan.items.length === 1
+                      {planItemCount(plan) === 1
                         ? "1 item"
-                        : `${plan.items.length} items`}
+                        : `${planItemCount(plan)} items`}
                     </span>
                   </span>
                   <ChevronDown size={20} strokeWidth={1.8} aria-hidden="true" />
@@ -267,11 +277,14 @@ export function LessonPlanIndex({ plans }: { plans: LessonPlans }) {
               {open && (
                 <div className="assignment-body">
                   {plan.format === "v2" ? (
-                    <HomeworkExercises
-                      plan={plan}
-                      plans={plans}
-                      headingLevel="h4"
-                    />
+                    <>
+                      <HiddenLegacyRows plan={plan} role={plans.role} />
+                      <HomeworkExercises
+                        plan={plan}
+                        plans={plans}
+                        headingLevel="h4"
+                      />
+                    </>
                   ) : (
                     <PlanItems
                       items={plan.items}
@@ -287,6 +300,20 @@ export function LessonPlanIndex({ plans }: { plans: LessonPlans }) {
       )}
     </section>
   );
+}
+
+function HiddenLegacyRows({
+  plan,
+  role,
+}: {
+  plan: Extract<CatalogPlan, { format: "v2" }>;
+  role: LessonPlans["role"];
+}) {
+  return role === "teacher" && plan.hiddenLegacyRows > 0 ? (
+    <p className="quiet homework-hidden-legacy">
+      {plan.hiddenLegacyRows} older homework rows hidden
+    </p>
+  ) : null;
 }
 
 /** A plan title keeps its own direction; English titles keep the page's language. */
