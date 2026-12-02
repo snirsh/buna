@@ -41,12 +41,10 @@ import {
 } from "../src/topics.ts";
 import { classifyHomeworkItem } from "../src/homework-input.ts";
 import {
-  checkHomeworkAnswer,
   comparePlanKeys,
-  homeworkAttemptSchema,
+  gradeHomeworkAnswer,
   homeworkItemSchema,
   homeworkPlanSchema,
-  homeworkResults,
   isSyllabusPlan,
   type HomeworkAttempt,
   type HomeworkAttemptBatchWrite,
@@ -57,6 +55,7 @@ import {
   type HomeworkItem,
   type HomeworkKey,
   type HomeworkPlan,
+  type HomeworkResult,
 } from "../src/lesson-homework.ts";
 import {
   compareHomeworkContent,
@@ -902,15 +901,7 @@ export class Store {
     return this.db.transaction(async () => {
       const items = new Map(
         z
-          .array(
-            z.object({
-              id: z.string(),
-              body: z.string(),
-              style: z.string(),
-              group_label: z.string().nullable(),
-              answers: z.string().nullable(),
-            }),
-          )
+          .array(attemptedItemRowSchema.extend({ id: z.string() }))
           .parse(
             (
               await this.db.query(
@@ -924,26 +915,14 @@ export class Store {
       const checked = inputs.map((input) => {
         const item = items.get(input.itemId);
         if (!item) throw new ApiError(404, "Unknown homework item.");
-        const accepted =
-          item.answers === null
-            ? null
-            : storedAnswersSchema.parse(item.answers);
-        const shape = classifyHomeworkItem({
-          body: item.body,
-          style: item.style,
-          groupLabel: item.group_label,
-        });
         return {
           id: randomUUID(),
-          input,
-          check: accepted
-            ? {
-                result: checkHomeworkAnswer(shape, input.answer, accepted)
-                  ? ("correct" as const)
-                  : ("incorrect" as const),
-                accepted,
-              }
-            : { result: "unchecked" as const },
+          attempt: shownAttempt(item, {
+            item_id: input.itemId,
+            answer: input.answer,
+            ts: now,
+            seq: 0,
+          }),
         };
       });
       const saved = await this.db.query(
@@ -954,13 +933,13 @@ export class Store {
         RETURNING id,seq`,
         [
           JSON.stringify(
-            checked.map(({ id, input, check }, position) => ({
+            checked.map(({ id, attempt }, position) => ({
               position,
               id,
               user_email: actor.email,
-              item_id: input.itemId,
-              answer: input.answer,
-              result: check.result,
+              item_id: attempt.itemId,
+              answer: attempt.answer,
+              result: storedResults[attempt.result],
               ts: now,
             })),
           ),
@@ -974,61 +953,35 @@ export class Store {
       );
       return {
         status: "recorded" as const,
-        attempts: checked.map(({ id, input, check }): HomeworkAttempt => {
+        attempts: checked.map(({ id, attempt }): HomeworkAttempt => {
           const seq = seqs.get(id);
           if (seq === undefined)
             throw new Error(
               "A homework answer was not saved. Nothing was saved.",
             );
-          return {
-            itemId: input.itemId,
-            answer: input.answer,
-            ts: now,
-            seq,
-            ...check,
-          };
+          return { ...attempt, seq };
         }),
       };
     });
   }
   /**
-   * The email's latest answer per item, by item id. A checked answer carries
-   * its item's book answers; nothing else does.
+   * The email's latest answer per item, graded against the item's current
+   * book answers. A checked answer carries them; nothing else does.
    */
   async latestHomeworkAttempts(email: string): Promise<HomeworkAttempt[]> {
     const rows = z
-      .array(
-        z.object({
-          item_id: z.string(),
-          answer: z.string(),
-          result: z.enum(homeworkResults),
-          ts: z.coerce.number(),
-          seq: z.coerce.number(),
-          answers: z.string().nullable(),
-        }),
-      )
+      .array(attemptedItemRowSchema.extend(storedAttemptRowSchema.shape))
       .parse(
         await this.db
           .prepare(
-            `SELECT DISTINCT ON (a.item_id) a.item_id,a.answer,a.result,a.ts,a.seq,k.answers
-            FROM lesson_homework_attempts a LEFT JOIN lesson_homework_keys k ON k.item_id=a.item_id
+            `SELECT DISTINCT ON (a.item_id) a.item_id,a.answer,a.ts,a.seq,h.body,h.style,h.group_label,k.answers
+            FROM lesson_homework_attempts a JOIN lesson_homework h ON h.id=a.item_id LEFT JOIN lesson_homework_keys k ON k.item_id=a.item_id
             WHERE a.user_email=?
             ORDER BY a.item_id,a.ts DESC,a.seq DESC`,
           )
           .all(email),
       );
-    return rows.map((row) =>
-      homeworkAttemptSchema.parse({
-        itemId: row.item_id,
-        answer: row.answer,
-        ts: row.ts,
-        seq: row.seq,
-        result: row.result,
-        ...(row.result === "unchecked"
-          ? {}
-          : { accepted: storedAnswersSchema.parse(row.answers) }),
-      }),
-    );
+    return rows.map((row) => shownAttempt(row, row));
   }
   /** Appends a student's attempt. A retry with the same id writes nothing. */
   async recordStudyAttempt(
@@ -1486,6 +1439,47 @@ const storedAnswersSchema = z
   .string()
   .transform((text) => JSON.parse(text))
   .pipe(z.array(z.string()).min(1));
+/** A homework item as an answer to it is graded: how it is answered, and its book answers, if any. */
+const attemptedItemRowSchema = z.object({
+  body: z.string(),
+  style: z.string(),
+  group_label: z.string().nullable(),
+  answers: z.string().nullable(),
+});
+type AttemptedItemRow = z.infer<typeof attemptedItemRowSchema>;
+const storedAttemptRowSchema = z.object({
+  item_id: z.string(),
+  answer: z.string(),
+  ts: z.coerce.number(),
+  seq: z.coerce.number(),
+});
+type StoredAttemptRow = z.infer<typeof storedAttemptRowSchema>;
+/** The result column keeps only correct, incorrect and unchecked. */
+const storedResults = {
+  correct: "correct",
+  almost: "incorrect",
+  wrong: "incorrect",
+  unchecked: "unchecked",
+} as const satisfies Record<HomeworkResult, string>;
+/** A stored answer as everyone above the store sees it, graded against its item's book answers. */
+function shownAttempt(
+  item: AttemptedItemRow,
+  { item_id, answer, ts, seq }: StoredAttemptRow,
+): HomeworkAttempt {
+  const attempt = { itemId: item_id, answer, ts, seq };
+  if (item.answers === null) return { ...attempt, result: "unchecked" };
+  const accepted = storedAnswersSchema.parse(item.answers);
+  const shape = classifyHomeworkItem({
+    body: item.body,
+    style: item.style,
+    groupLabel: item.group_label,
+  });
+  return {
+    ...attempt,
+    result: gradeHomeworkAnswer(shape, answer, accepted),
+    accepted,
+  };
+}
 const lessonPlanDateRowSchema = z.object({
   lesson_date: z.string(),
   plan_key: z.string(),

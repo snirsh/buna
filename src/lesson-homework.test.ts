@@ -7,9 +7,8 @@ import {
   fillSeparator,
 } from "./homework-input.ts";
 import {
-  checkAnswer,
-  checkHomeworkAnswer,
   comparePlanKeys,
+  gradeHomeworkAnswer,
   homeworkAttemptBatchInputSchema,
   homeworkAttemptInputSchema,
   homeworkContentSchema,
@@ -271,9 +270,17 @@ test("the import file refuses duplicates, unknown plans and ids from another pla
 });
 
 const same = (a: string, b: string) =>
-  assert.equal(checkAnswer(a, [b]), true, `${a} should match ${b}`);
+  assert.equal(
+    normalizeAnswer(a),
+    normalizeAnswer(b),
+    `${a} should match ${b}`,
+  );
 const differs = (a: string, b: string) =>
-  assert.equal(checkAnswer(a, [b]), false, `${a} should not match ${b}`);
+  assert.notEqual(
+    normalizeAnswer(a),
+    normalizeAnswer(b),
+    `${a} should not match ${b}`,
+  );
 
 test("an answer matches ignoring compatibility forms, case and spacing", () => {
   same("ＺＵＺＵ", "Zuzu");
@@ -348,15 +355,6 @@ test("case variants that lower case leaves apart still match", () => {
   same("GROSS", "groß");
   same("GROẞ", "gross");
   differs("κοσ", "κοτ");
-});
-
-test("any accepted answer is enough", () => {
-  const accepted = [
-    "Zuzu are o pălărie albastră.",
-    "Pălăria lui Zuzu este albastră.",
-  ];
-  assert.equal(checkAnswer("palaria lui zuzu este albastra", accepted), true);
-  assert.equal(checkAnswer("Zuzu are o pălărie verde.", accepted), false);
 });
 
 test("blank or punctuation-only text normalizes to nothing and is not an answer", () => {
@@ -467,7 +465,7 @@ test("a fill answer needs one filled blank, and keeps its empty ones", () => {
   assert.equal(parse(`${fillSeparator}${"a".repeat(500)}`).success, false);
 });
 
-test("a fill answer matches its blank values joined, or the filled sentence", () => {
+test("a fill answer is graded as its blank values joined, or the filled sentence", () => {
   const two = classifyHomeworkItem({
     body: "Zuzu ___ la ___.",
     style: "numbered",
@@ -477,21 +475,40 @@ test("a fill answer matches its blank values joined, or the filled sentence", ()
     "merge piață",
     "merge, piață",
     "merge / piață",
+    "merge; piață",
     "Zuzu merge la piață!",
   ])
-    assert.equal(checkHomeworkAnswer(two, answer, [accepted]), true, accepted);
-  assert.equal(checkHomeworkAnswer(two, answer, ["merge; piață"]), false);
-  assert.equal(checkHomeworkAnswer(two, answer, ["piață merge"]), false);
-  assert.equal(checkHomeworkAnswer(two, "merge piață", ["merge piață"]), true);
+    assert.equal(
+      gradeHomeworkAnswer(two, answer, [accepted]),
+      "correct",
+      accepted,
+    );
+  assert.equal(gradeHomeworkAnswer(two, answer, ["piață merge"]), "almost");
   assert.equal(
-    checkHomeworkAnswer(two, `merge${fillSeparator}la${fillSeparator}piață`, [
+    gradeHomeworkAnswer(two, encodeFillAnswer(["merge", "piaa"]), [
+      "Zuzu merge la piață.",
+    ]),
+    "almost",
+  );
+  assert.equal(
+    gradeHomeworkAnswer(two, encodeFillAnswer(["zboară", "lună"]), [
+      "Zuzu merge la piață.",
+    ]),
+    "wrong",
+  );
+  assert.equal(
+    gradeHomeworkAnswer(two, "merge piață", ["merge piață"]),
+    "correct",
+  );
+  assert.equal(
+    gradeHomeworkAnswer(two, `merge${fillSeparator}la${fillSeparator}piață`, [
       "merge la piață",
     ]),
-    true,
+    "correct",
   );
 });
 
-test("a fill answer with an empty blank is never correct", () => {
+test("a fill answer with an empty blank is always wrong", () => {
   const two = classifyHomeworkItem({
     body: "Zuzu ___ la ___.",
     style: "numbered",
@@ -502,29 +519,72 @@ test("a fill answer with an empty blank is never correct", () => {
   ])
     for (const accepted of ["piață", "merge", "Zuzu merge la piață."])
       assert.equal(
-        checkHomeworkAnswer(two, encodeFillAnswer(values), [accepted]),
-        false,
+        gradeHomeworkAnswer(two, encodeFillAnswer(values), [accepted]),
+        "wrong",
         `${values.join("|")} vs ${accepted}`,
       );
 });
 
-test("a change or free answer is checked as the whole text", () => {
+test("a short blank in a long sentence is correct or wrong, never almost", () => {
+  const one = classifyHomeworkItem({
+    body: "Zuzu cumpără ___ pisică albastră de la piață.",
+    style: "numbered",
+  });
+  const key = ["Zuzu cumpără o pisică albastră de la piață."];
+  assert.equal(gradeHomeworkAnswer(one, "un", key), "wrong");
+  assert.equal(gradeHomeworkAnswer(one, "O", key), "correct");
+  const verb = classifyHomeworkItem({
+    body: "Zuzu ___ o pisică albastră de la piață.",
+    style: "numbered",
+  });
+  const sold = ["Zuzu cumpără o pisică albastră de la piață."];
+  assert.equal(gradeHomeworkAnswer(verb, "cumpra", sold), "almost");
+});
+
+test("a change or free answer is graded as the whole text", () => {
   const change = classifyHomeworkItem({
     body: "Transformă la plural: Pisica are o pălărie.",
     style: "numbered",
   });
   assert.equal(change.kind, "change");
+  const plural = ["Pisicile au pălării."];
   assert.equal(
-    checkHomeworkAnswer(change, "pisicile au palarii", [
-      "Pisicile au pălării.",
-    ]),
-    true,
+    gradeHomeworkAnswer(change, "pisicile au palarii", plural),
+    "correct",
   );
   assert.equal(
-    checkHomeworkAnswer(change, "Pisicile", ["Pisicile au pălării."]),
-    false,
+    gradeHomeworkAnswer(change, "Pisicile au palari", plural),
+    "almost",
   );
-  assert.equal(checkHomeworkAnswer({ kind: "free" }, "Zuzu.", ["zuzu"]), true);
+  assert.equal(gradeHomeworkAnswer(change, "Pisicile", plural), "wrong");
+  assert.equal(
+    gradeHomeworkAnswer({ kind: "free" }, "Zuzu.", ["zuzu"]),
+    "correct",
+  );
+});
+
+test("a changed sentence that is still the given one is wrong, never almost", () => {
+  const change = classifyHomeworkItem({
+    body: "Rewrite in the plural: Pisica urcă în autobuz.",
+    style: "numbered",
+  });
+  const key = ["Pisicile urcă în autobuz."];
+  assert.equal(
+    gradeHomeworkAnswer({ kind: "free" }, "Pisica urcă în autobuz.", key),
+    "almost",
+  );
+  assert.equal(
+    gradeHomeworkAnswer(change, "Pisica urcă în autobuz.", key),
+    "wrong",
+  );
+  assert.equal(
+    gradeHomeworkAnswer(change, "pisica urca in autobuz", key),
+    "wrong",
+  );
+  assert.equal(
+    gradeHomeworkAnswer(change, "Pisicile urca in autobus", key),
+    "almost",
+  );
 });
 
 test("a batch holds 1 to 200 answers and names an item given twice", () => {

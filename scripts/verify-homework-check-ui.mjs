@@ -264,7 +264,10 @@ async function answer() {
   for (const answer of accepted(keyed))
     assert.ok(book.includes(answer), `the reveal shows ${answer}`);
   assert.match(await first.root.textContent(), /Book answers:/u);
-  assert.match(await first.live.textContent(), /^Not correct: /u);
+  assert.equal(
+    await first.live.textContent(),
+    `Not correct. The book has: ${accepted(keyed).join("; ")}`,
+  );
   assert.equal(
     await first.field.inputValue(),
     wrong,
@@ -286,7 +289,7 @@ async function answer() {
   await first.status("Correct").waitFor();
   assert.equal(await first.status("Not correct").count(), 0);
   assert.ok((await first.root.textContent()).includes(right));
-  assert.match(await first.live.textContent(), /^Correct: /u);
+  assert.equal(await first.live.textContent(), "Correct.");
   await pause();
 
   const second = item(s.entry, unkeyed);
@@ -297,7 +300,7 @@ async function answer() {
   await second.status("Unchecked").waitFor();
   assert.match(await second.root.textContent(), /No book answer/u);
   assert.doesNotMatch(await second.root.textContent(), /Book answer:/u);
-  assert.match(await second.live.textContent(), /^Saved: /u);
+  assert.equal(await second.live.textContent(), "Saved, no book answer.");
   await pause();
 
   // A blank or punctuation-only answer is refused before it is sent.

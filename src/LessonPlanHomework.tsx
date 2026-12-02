@@ -34,6 +34,7 @@ import {
   homeworkAttemptsSchema,
   homeworkCatalogSchema,
   homeworkItemLang,
+  homeworkResults,
   plansForLesson,
   type CatalogItem,
   type CatalogPlan,
@@ -585,7 +586,7 @@ function StudentCard({
         : undefined;
     setAnnouncement(
       saved
-        ? announce(shape, saved)
+        ? announce(saved)
         : outcome.kind === "failed"
           ? outcome.message
           : "",
@@ -729,20 +730,16 @@ function refusal(
 const answerCount = (count: number) =>
   count === 1 ? "1 answer" : `${count} answers`;
 
-/** "Saved 4 answers: 1 correct, 1 not correct, 2 unchecked." */
+/** "Saved 4 answers: 1 correct, 1 almost, 2 unchecked." */
 function savedSummary(attempts: readonly HomeworkAttempt[]): string {
-  const counts: Record<HomeworkResult, number> = {
-    correct: 0,
-    incorrect: 0,
-    unchecked: 0,
-  };
-  for (const attempt of attempts) counts[attempt.result] += 1;
-  const results = (["correct", "incorrect", "unchecked"] as const)
-    .filter((result) => counts[result] > 0)
-    .map(
-      (result) =>
-        `${counts[result]} ${resultLabels[result].label.toLowerCase()}`,
-    );
+  const results = homeworkResults.flatMap((result) => {
+    const count = attempts.filter(
+      (attempt) => attempt.result === result,
+    ).length;
+    return count > 0
+      ? [`${count} ${resultLabels[result].label.toLowerCase()}`]
+      : [];
+  });
   return `Saved ${answerCount(attempts.length)}: ${results.join(", ")}.`;
 }
 
@@ -797,7 +794,8 @@ function PlanSave({
 
 const resultLabels: Record<HomeworkResult, { label: string; tone: string }> = {
   correct: { label: "Correct", tone: "status-green" },
-  incorrect: { label: "Not correct", tone: "status-yellow" },
+  almost: { label: "Almost", tone: "status-yellow" },
+  wrong: { label: "Not correct", tone: "" },
   unchecked: { label: "Unchecked", tone: "" },
 };
 
@@ -805,12 +803,12 @@ const resultLabels: Record<HomeworkResult, { label: string; tone: string }> = {
 const sentence = (text: string) => (/[.!?…]$/u.test(text) ? text : `${text}.`);
 
 /** What a screen reader hears after Snir saves one card. */
-function announce(shape: HomeworkInputShape, attempt: HomeworkAttempt): string {
-  const { label } = resultLabels[attempt.result];
-  const answer = sentence(displayAnswer(shape, attempt.answer));
-  return attempt.result === "unchecked"
-    ? `Saved: ${answer} ${label}, no book answer.`
-    : `${label}: ${answer} ${bookLabel(attempt.accepted)} ${sentence(attempt.accepted.join("; "))}`;
+function announce(attempt: HomeworkAttempt): string {
+  if (attempt.result === "unchecked") return "Saved, no book answer.";
+  const said = `${resultLabels[attempt.result].label}.`;
+  return attempt.result === "correct"
+    ? said
+    : `${said} The book has: ${sentence(attempt.accepted.join("; "))}`;
 }
 
 const bookLabel = (accepted: readonly string[]) =>

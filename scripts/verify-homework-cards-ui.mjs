@@ -501,10 +501,7 @@ async function walkthrough() {
   assert.deepEqual(traffic.batches.at(-1), {
     attempts: [{ itemId: items.driver, answer: blanks("galbenă", "mare") }],
   });
-  assert.equal(
-    await driver.live.textContent(),
-    "Saved: Șoferul are o pălărie galbenă și o geantă mare. Unchecked, no book answer.",
-  );
+  assert.equal(await driver.live.textContent(), "Saved, no book answer.");
   assert.equal(await focused(driver.blank(2, 2)), true, "focus stays put");
   await page.keyboard.press("Tab");
   assert.equal(await focused(driver.save), true, "Tab reaches the card's Save");

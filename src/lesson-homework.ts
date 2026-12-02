@@ -1,4 +1,10 @@
 import { z } from "zod";
+import {
+  bestGrade,
+  foldAnswer,
+  gradeAnswer,
+  type Grade,
+} from "./answer-grade.ts";
 import { hebrewText } from "./hebrew.ts";
 import {
   answerCandidates,
@@ -240,7 +246,17 @@ export function homeworkItemLang(body: string): "he" | "ro" {
   return letter && hebrewText.test(letter) ? "he" : "ro";
 }
 
-export const homeworkResults = ["correct", "incorrect", "unchecked"] as const;
+/**
+ * What a saved answer shows: its grade against the item's book answers, or
+ * `unchecked` when the item has none. The database stores only correct,
+ * incorrect or unchecked, so the store grades again on every read.
+ */
+export const homeworkResults = [
+  "correct",
+  "almost",
+  "wrong",
+  "unchecked",
+] as const;
 export type HomeworkResult = (typeof homeworkResults)[number];
 
 const trailingPunctuation = /[\s.,!?;:…'"”“„«»’‘׳״׃]+$/u;
@@ -269,27 +285,28 @@ export function normalizeAnswer(value: string): string {
     .replace(trailingPunctuation, "");
 }
 
-/** True when the answer, normalized, equals any normalized accepted answer. */
-export function checkAnswer(
-  answer: string,
-  accepted: readonly string[],
-): boolean {
-  const given = normalizeAnswer(answer);
-  return accepted.some((option) => normalizeAnswer(option) === given);
-}
-
 /**
- * True when any reading of the answer for its item's shape (see
- * `answerCandidates`) equals an accepted answer, as `checkAnswer` compares.
+ * The best grade of any reading of the answer for its item's shape (see
+ * `answerCandidates`): a fill answer with an empty blank is wrong. A fill
+ * answer is almost only when its blank values have 3+ letters, and a changed
+ * sentence never is when it is still the given one.
  */
-export function checkHomeworkAnswer(
+export function gradeHomeworkAnswer(
   shape: HomeworkInputShape,
   answer: string,
   accepted: readonly string[],
-): boolean {
-  return answerCandidates(shape, answer).some((candidate) =>
-    checkAnswer(candidate, accepted),
+): Grade {
+  const typed = answer.replaceAll(fillSeparator, " ");
+  const grade = bestGrade(
+    answerCandidates(shape, answer).map((candidate) =>
+      gradeAnswer(candidate, accepted, typed),
+    ),
   );
+  return grade === "almost" &&
+    shape.kind === "change" &&
+    foldAnswer(answer) === foldAnswer(shape.given)
+    ? "wrong"
+    : grade;
 }
 
 /**

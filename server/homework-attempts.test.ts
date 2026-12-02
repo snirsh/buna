@@ -201,7 +201,7 @@ test("answers are checked, saved append-only, and keys stay hidden until an atte
       await (await answer(owner, keyed, "Zuzu are o pălărie verde.")).json(),
     );
     assert.ok(wrong.status === "recorded");
-    assert.equal(wrong.attempt.result, "incorrect");
+    assert.equal(wrong.attempt.result, "wrong");
     assert.deepEqual(wrong.attempt.accepted, [
       "Zuzu are o pălărie albastră.",
       "Pălăria lui Zuzu este albastră.",
@@ -400,7 +400,7 @@ test("a batch saves a whole homework in one call, checks blanks and rewrites, an
       [sentence.id, "correct"],
       [change.id, "correct"],
       [unkeyedFill.id, "unchecked"],
-      [keyed, "incorrect"],
+      [keyed, "wrong"],
     ]);
     assert.deepEqual(
       saved.attempts.map((attempt) => attempt.answer),
@@ -430,7 +430,7 @@ test("a batch saves a whole homework in one call, checks blanks and rewrites, an
         user_email: "owner@example.com",
         item_id: attempt.itemId,
         answer: attempt.answer,
-        result: attempt.result,
+        result: attempt.result === "wrong" ? "incorrect" : attempt.result,
       })),
     );
 
@@ -439,7 +439,7 @@ test("a batch saves a whole homework in one call, checks blanks and rewrites, an
         { itemId: change.id, answer: "Pisicile au o pălărie." },
       ]),
     );
-    assert.deepEqual(results(rewritten.attempts), [[change.id, "incorrect"]]);
+    assert.deepEqual(results(rewritten.attempts), [[change.id, "wrong"]]);
     const plain = homeworkAttemptWriteSchema.parse(
       await (
         await call("/api/lesson-homework/attempts", owner, {
@@ -461,7 +461,7 @@ test("a batch saves a whole homework in one call, checks blanks and rewrites, an
         whole.map((entry) => entry.itemId).sort(),
       );
       assert.equal(byItem.get(spaced.id)?.answer, "Merge piață.");
-      assert.equal(byItem.get(change.id)?.result, "incorrect");
+      assert.equal(byItem.get(change.id)?.result, "wrong");
       assert.equal(byItem.get(commas.id)?.answer, whole[1]?.answer);
       for (const attempt of after.attempts)
         assert.deepEqual(
@@ -489,6 +489,92 @@ test("a batch saves a whole homework in one call, checks blanks and rewrites, an
         .sort(),
       [...keyOf.keys()].sort(),
     );
+  } finally {
+    await close();
+  }
+});
+
+test("an almost or wrong answer is stored as incorrect, and every read grades it again", async () => {
+  const { app, call, claim, rows, latest, close } = await serve();
+  const answer = async (cookie: string, itemId: string, text: string) => {
+    const write = homeworkAttemptWriteSchema.parse(
+      await (
+        await call("/api/lesson-homework/attempts", cookie, {
+          itemId,
+          answer: text,
+        })
+      ).json(),
+    );
+    if (write.status !== "recorded") throw new Error("Not recorded.");
+    return write.attempt;
+  };
+  const table = "hw:03:7c8669c1a6";
+  const translated = "hw:07:e2f66451cb";
+  try {
+    await app.store.addLessonHomework(content);
+    await app.store.addLessonHomeworkKeys(keys);
+    const owner = await claim("owner@example.com", "student");
+    const teacher = await claim("teacher@example.com", "teacher");
+
+    const almost = await answer(owner, keyed, "Zuzu are o palarie albastr");
+    assert.equal(almost.result, "almost");
+    assert.deepEqual("accepted" in almost && almost.accepted, [
+      "Zuzu are o pălărie albastră.",
+      "Pălăria lui Zuzu este albastră.",
+    ]);
+    const wrong = await answer(owner, hebrewKeyed, "מה צבע החתול");
+    assert.equal(wrong.result, "wrong");
+    assert.deepEqual(await rows(), [
+      {
+        user_email: "owner@example.com",
+        item_id: keyed,
+        answer: "Zuzu are o palarie albastr",
+        result: "incorrect",
+      },
+      {
+        user_email: "owner@example.com",
+        item_id: hebrewKeyed,
+        answer: "מה צבע החתול",
+        result: "incorrect",
+      },
+    ]);
+
+    // Rows saved by a stricter check, or before the item had a key, read as
+    // today's grade of their answer.
+    for (const [itemId, text, result] of [
+      [translated, "Pisica Zuzu cumpara o palarie albastr", "incorrect"],
+      [table, "palarii albastre", "unchecked"],
+    ])
+      await app.store.db.query(
+        "INSERT INTO lesson_homework_attempts(id,user_email,item_id,answer,result,ts) VALUES ($1,$2,$3,$4,$5,$6)",
+        [`old-${itemId}`, "owner@example.com", itemId, text, result, 1_000],
+      );
+    for (const cookie of [owner, teacher]) {
+      const after = await latest(cookie);
+      const byItem = new Map(
+        after.attempts.map((attempt) => [attempt.itemId, attempt]),
+      );
+      assert.deepEqual(
+        [...byItem.values()]
+          .map((attempt) => [attempt.itemId, attempt.result])
+          .sort(),
+        [
+          [hebrewKeyed, "wrong"],
+          [keyed, "almost"],
+          [table, "correct"],
+          [translated, "almost"],
+        ].sort(),
+      );
+      for (const attempt of after.attempts)
+        assert.deepEqual(
+          "accepted" in attempt ? attempt.accepted : undefined,
+          keys.find((key) => key.itemId === attempt.itemId)?.answers,
+        );
+      const unattempted = keys.filter((key) => !byItem.has(key.itemId));
+      assert.ok(unattempted.length > 0);
+      for (const hidden of unattempted.flatMap((key) => key.answers))
+        assert.ok(!after.text.includes(hidden), hidden);
+    }
   } finally {
     await close();
   }
