@@ -5459,6 +5459,8 @@ kbd {
   min-height: 44px;
 }
 .hw-actions > .text-link {
+  justify-content: center;
+  min-width: 44px;
   min-height: 44px;
   padding: 0 4px;
   font-size: 13px;
