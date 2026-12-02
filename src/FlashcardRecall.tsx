@@ -4,6 +4,8 @@ import type { Word } from "./model";
 import { gradeLabels, type FlipGrade } from "./practice-input";
 import { SwipeCard, usePracticeKeys } from "./practice-gestures";
 import { RomanianSpeech } from "./RomanianSpeech";
+import type { EnrichmentBody } from "./enrichment";
+import { EnrichmentPanel } from "./EnrichmentPanel";
 
 const swipeGrades = { left: "again", right: "gotIt" } as const satisfies Record<
   "left" | "right",
@@ -52,6 +54,7 @@ export function FlashcardRecall({
   autoFocus = true,
   onGrade,
   announce,
+  enrichment,
 }: {
   word: Word;
   reverse: boolean;
@@ -60,6 +63,7 @@ export function FlashcardRecall({
   autoFocus?: boolean;
   onGrade: (grade: FlipGrade) => void;
   announce: (message: string) => void;
+  enrichment?: EnrichmentBody;
 }) {
   const [revealed, setRevealed] = useState(false);
   // Set once per card, by a grade button or key or by a committed swipe. A
@@ -145,6 +149,11 @@ export function FlashcardRecall({
                 <RomanianSpeech text={word.example} subject="example" />
               </div>
             )}
+            <EnrichmentPanel
+              body={enrichment}
+              result={null}
+              word={word.romanian}
+            />
           </div>
         )}
         <button

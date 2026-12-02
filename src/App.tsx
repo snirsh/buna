@@ -154,6 +154,8 @@ import {
 } from "./navigation";
 import { TopicPracticeBar, Topics, type TopicLoad } from "./Topics.tsx";
 import { topicResponseSchema, wordsInTopic, type TopicId } from "./topics";
+import { useEnrichment } from "./EnrichmentPanel";
+import { wordEntryId } from "./enrichment";
 type Role = Session["role"];
 type Capture =
   { kind: "closed" } | { kind: "add" } | { kind: "edit"; word: Word };
@@ -2333,6 +2335,11 @@ function Practice({
   );
   const { items, index, outcomes } = session;
   const item = items[index];
+  // One request per round; every card reads its word from the result.
+  const enrichment = useEnrichment({
+    keys: items.map((entry) => wordEntryId(entry.word.romanian)),
+  });
+  const cardEnrichment = item && enrichment[wordEntryId(item.word.romanian)];
   const score = scorePracticeSession(session);
   const roundSize = items.filter((entry) => !entry.again).length;
   const reviewed = session.attempts.filter((entry) => !entry.again).length;
@@ -2734,6 +2741,7 @@ function Practice({
                   onComplete={rate}
                   autoFocus={!round.fromPicker && !formOpen}
                   formOpen={formOpen}
+                  enrichment={cardEnrichment}
                 />
               ) : mode === "flip" ? (
                 <>
@@ -2745,6 +2753,7 @@ function Practice({
                     autoFocus={!round.fromPicker}
                     onGrade={grade}
                     announce={announce}
+                    enrichment={cardEnrichment}
                   />
                 </>
               ) : (
@@ -2756,6 +2765,7 @@ function Practice({
                   onComplete={rate}
                   autoFocus={!round.fromPicker}
                   formOpen={formOpen}
+                  enrichment={cardEnrichment}
                 />
               )}
             </>

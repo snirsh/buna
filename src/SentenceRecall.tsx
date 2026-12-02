@@ -5,11 +5,14 @@ import { sentenceHint, type Sentence } from "./sentences";
 import { wordKey } from "./word-key";
 import { RomanianSpeech } from "./RomanianSpeech";
 import { SwipeCard } from "./practice-gestures";
+import type { EnrichmentBody } from "./enrichment";
+import { EnrichmentPanel } from "./EnrichmentPanel";
 import {
   AnswerForm,
   RecallFooter,
   Verdict,
   feedbackClass,
+  reviewResult,
   useWrittenAttempt,
 } from "./written-answer";
 
@@ -20,6 +23,7 @@ export function SentenceRecall({
   onComplete,
   autoFocus = true,
   formOpen = false,
+  enrichment,
 }: {
   word: Word;
   sentence: Sentence;
@@ -29,6 +33,8 @@ export function SentenceRecall({
   autoFocus?: boolean;
   /** The word form is open: Esc and → belong to it, not to practice. */
   formOpen?: boolean;
+  /** About the practised word, not the blank's form. */
+  enrichment?: EnrichmentBody;
 }) {
   const written = useWrittenAttempt({
     submit: (answer) =>
@@ -83,12 +89,19 @@ export function SentenceRecall({
             describedBy="sentence-prompt sentence-gloss"
           />
         ) : (
-          <SentenceFeedback
-            done={done}
-            word={word}
-            sentence={sentence}
-            onOverride={written.override}
-          />
+          <>
+            <SentenceFeedback
+              done={done}
+              word={word}
+              sentence={sentence}
+              onOverride={written.override}
+            />
+            <EnrichmentPanel
+              body={enrichment}
+              result={reviewResult(done)}
+              word={word.romanian}
+            />
+          </>
         )}
       </SwipeCard>
       <RecallFooter
