@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { PenLine } from "lucide-react";
+import { answerFieldProps } from "./answer-field";
 import { request } from "./api";
 import { asHomework, TODAY, type Homework } from "./model";
 import { hebrewText } from "./hebrew";
@@ -533,6 +534,7 @@ function Editor({
         id="writing-answer"
         rows={10}
         maxLength={4000}
+        {...answerFieldProps}
         value={text}
         disabled={sent}
         aria-describedby="writing-count"

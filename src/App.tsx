@@ -43,6 +43,7 @@ import {
   type SectionSummary,
 } from "./sections";
 import { RomanianSpeech } from "./RomanianSpeech";
+import { answerFieldProps } from "./answer-field";
 import { hebrewText } from "./hebrew";
 import {
   englishGlossProblem,
@@ -2857,6 +2858,7 @@ function StudentDraft({
         Your draft
         <textarea
           rows={6}
+          {...answerFieldProps}
           value={draft}
           onChange={(event) =>
             onPatch({
