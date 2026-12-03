@@ -534,7 +534,7 @@ function Editor({
         id="writing-answer"
         rows={10}
         maxLength={4000}
-        {...answerFieldProps}
+        {...answerFieldProps({ lang: "ro", kind: "long", submit: onSubmit })}
         value={text}
         disabled={sent}
         aria-describedby="writing-count"

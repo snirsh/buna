@@ -224,7 +224,7 @@ export function AnswerForm({
   label: string;
   /** A short line under the label, read with the field. */
   hint?: ReactNode;
-  /** The answer is Romanian: `lang="ro"` and the accent keys. */
+  /** The answer is Romanian, else Hebrew or English. Romanian gets the accent keys. */
   romanian: boolean;
   autoFocus: boolean;
   /** Ids that describe the field, read before the retry message. */
@@ -252,11 +252,9 @@ export function AnswerForm({
         id="practice-answer"
         ref={input}
         autoFocus={autoFocus}
-        dir="auto"
-        lang={romanian ? "ro" : undefined}
         value={attempt.text}
         maxLength={500}
-        {...answerFieldProps}
+        {...answerFieldProps({ lang: romanian ? "ro" : null, kind: "line" })}
         aria-describedby={description}
         disabled={attempt.kind === "checking"}
         onChange={(event) => edit(event.target.value)}
