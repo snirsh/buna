@@ -253,7 +253,7 @@ async function answer() {
   const first = item(s.entry, keyed);
   await first.field.waitFor();
   assert.equal(await first.field.getAttribute("dir"), "auto");
-  assert.equal(await first.field.getAttribute("lang"), "ro");
+  assert.equal(await first.field.getAttribute("lang"), null);
   assert.equal(await first.save.count(), 0, "a keyed item checks");
   assert.equal(await item(s.entry, unkeyed).check.count(), 0);
   await first.field.scrollIntoViewIfNeeded();

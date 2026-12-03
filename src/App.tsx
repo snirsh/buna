@@ -788,7 +788,9 @@ export default function App({
   /** One commit for every rating, so a finished match card keeps all four. */
   function rateWords(marks: readonly Graded[]) {
     if (!marks.length) return;
-    const ratings = new Map(marks.map(({ wordId, rating }) => [wordId, rating]));
+    const ratings = new Map(
+      marks.map(({ wordId, rating }) => [wordId, rating]),
+    );
     commit({
       ...state,
       reviewCount: state.reviewCount + marks.length,
@@ -1366,11 +1368,14 @@ export default function App({
         {view === "drills" && role === "student" && (
           <ExamDrills onPractice={() => go("practice")} />
         )}
-        {view === "vocab" && role === "student" && !vocabReady && !vocabFlushFailed && (
-          <p className="quiet" role="status">
-            Loading tap practice…
-          </p>
-        )}
+        {view === "vocab" &&
+          role === "student" &&
+          !vocabReady &&
+          !vocabFlushFailed && (
+            <p className="quiet" role="status">
+              Loading tap practice…
+            </p>
+          )}
         {view === "vocab" && role === "student" && vocabFlushFailed && (
           <section className="empty panel vocab-empty">
             <h2>Tap practice could not load</h2>
@@ -2441,7 +2446,9 @@ function Practice({
         </Button>
       ) : namedScope && scope.length ? (
         // Only reached after a finished round: nothing is left due here.
-        goOver(topicMode ? "Go over this topic again" : "Go over this section again")
+        goOver(
+          topicMode ? "Go over this topic again" : "Go over this section again",
+        )
       ) : (
         <Button onClick={onAdd} icon={Plus}>
           Add a word
@@ -2852,13 +2859,24 @@ function StudentDraft({
 }) {
   if (task.work.kind !== "todo") return null;
   const draft = task.work.draft;
+  function submit() {
+    const text = draft.trim();
+    if (!text) return;
+    if (!onPatch({ ...task, work: { kind: "submitted", text } })) return;
+    onFilter("submitted");
+    notify(`Submitted. ${teacherName} can now review your homework.`);
+  }
   return (
     <>
       <label>
         Your draft
         <textarea
           rows={6}
-          {...answerFieldProps}
+          {...answerFieldProps({
+            lang: task.writing ? "ro" : null,
+            kind: "long",
+            submit,
+          })}
           value={draft}
           onChange={(event) =>
             onPatch({
@@ -2874,18 +2892,7 @@ function StudentDraft({
           <Icon icon={Plus} size={15} />
           Keep an unfamiliar word
         </button>
-        <Button
-          disabled={!draft.trim()}
-          onClick={() => {
-            const text = draft.trim();
-            if (!text) return;
-            if (!onPatch({ ...task, work: { kind: "submitted", text } }))
-              return;
-            onFilter("submitted");
-            notify(`Submitted. ${teacherName} can now review your homework.`);
-          }}
-          icon={ArrowRight}
-        >
+        <Button disabled={!draft.trim()} onClick={submit} icon={ArrowRight}>
           Submit for review
         </Button>
       </div>

@@ -1107,7 +1107,6 @@ function Field({
   mark?: BlankVerdict;
 }) {
   const shared = {
-    ...langAttrs(item.answerLang),
     "aria-label": label,
     "aria-describedby": cueId,
     "data-typed": "",
@@ -1119,7 +1118,10 @@ function Field({
   const control = multiline ? (
     <textarea
       {...shared}
-      {...answerFieldProps}
+      {...answerFieldProps({
+        lang: item.answerLang,
+        kind: long ? "long" : "sentence",
+      })}
       className={`hw-input hw-textarea${long ? " hw-textarea-long" : ""}`}
       rows={long ? 3 : 1}
       onPointerDown={(event) => onField(event.currentTarget)}
@@ -1133,7 +1135,7 @@ function Field({
   ) : (
     <input
       {...shared}
-      {...answerFieldProps}
+      {...answerFieldProps({ lang: item.answerLang, kind: "line" })}
       className={blank === undefined ? "hw-input" : "hw-input hw-blank"}
       style={
         blank === undefined
@@ -1650,10 +1652,9 @@ function TaskAnswer({
       <textarea
         className="hw-input hw-textarea"
         aria-label={`Note (optional): ${item.prompt}`}
-        dir="auto"
         rows={1}
         maxLength={480}
-        {...answerFieldProps}
+        {...answerFieldProps({ lang: item.answerLang, kind: "long" })}
         value={note}
         onChange={(event) => {
           grow(event.currentTarget);

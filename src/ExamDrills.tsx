@@ -850,10 +850,9 @@ function AnswerControl({
         id={id}
         ref={fieldRef}
         autoFocus={autoFocus}
-        lang="ro"
         value={value}
         maxLength={200}
-        {...answerFieldProps}
+        {...answerFieldProps({ lang: "ro", kind: "line" })}
         disabled={disabled}
         onFocus={onFocus}
         onChange={(event) => onChange(event.target.value)}

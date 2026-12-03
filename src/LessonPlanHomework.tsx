@@ -620,8 +620,6 @@ function AnswerForm({
         </span>
         <input
           aria-labelledby={`${labelId} ${textId}`}
-          dir="auto"
-          lang={homeworkItemLang(draft)}
           value={draft}
           onChange={(event) => {
             setDraft(event.target.value);
@@ -629,7 +627,7 @@ function AnswerForm({
           }}
           placeholder={latest ? "Try again" : "Your answer"}
           maxLength={500}
-          {...answerFieldProps}
+          {...answerFieldProps({ lang: null, kind: "line" })}
         />
         <button
           className="button button-secondary"
