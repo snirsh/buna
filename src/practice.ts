@@ -155,6 +155,13 @@ const standsAlone = (text: string) =>
 
 /** Every spelling an entry accepts, normalized, whole entry first. */
 function alternatives(expected: string) {
+  return [...new Set(acceptedPhrases(expected).map(normalize))].filter(
+    Boolean,
+  );
+}
+
+/** The phrases an entry accepts, as written and not normalized, whole entry first. */
+export function acceptedPhrases(expected: string) {
   const whole = expected.includes("(")
     ? [expected, expected.replace(/\([^)]*\)/gu, " ")]
     : [expected];
@@ -164,13 +171,8 @@ function alternatives(expected: string) {
       ...sharePhrase(splitTopLevel(part, "/")),
     ]),
   );
-  const [first, ...rest] = whole.map(normalize);
-  return [
-    ...new Set([
-      first ?? "",
-      ...[...rest, ...parts.map(normalize)].filter(standsAlone),
-    ]),
-  ].filter(Boolean);
+  const [first = "", ...rest] = [...whole, ...parts];
+  return [first, ...rest.filter((phrase) => standsAlone(normalize(phrase)))];
 }
 
 /**

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { speakerMarkerProblems } from "./listening.ts";
 import {
+  acceptedPhrases,
   checkPracticeAnswer,
   normalizeAnswer,
   type PracticeResult,
@@ -702,9 +703,10 @@ function gradeTyped(
   }
   const [expected] = item.answerKey.accept;
   if (!expected) return blank("incorrect", null, null);
-  const [closest, ...alike] = item.answerKey.accept.filter(
-    (choice) => wordsIn(choice) === wordsIn(answer),
-  );
+  const [closest, ...alike] = item.answerKey.accept
+    .flatMap(acceptedPhrases)
+    .map((phrase) => phrase.trim())
+    .filter((phrase) => wordsIn(phrase) === wordsIn(answer));
   const fits = closest
     ? checkPracticeAnswer({ answer, expected: closest, accepted: alike })
     : ({ verdict: "incorrect", slip: null, match: null } as const);

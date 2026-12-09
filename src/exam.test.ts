@@ -459,3 +459,17 @@ test("an extra a before a multi-word answer is wrong, even when another answer h
   for (const answer of ["voi fi", "o să fiu", "am să fiu"])
     assert.equal(checkExamAnswer(card, answer).verdict, "correct", answer);
 });
+
+test("an accepted entry with alternatives is split before words are counted", () => {
+  const base = item("fixture-lang-b-1");
+  const card = (accept: string[]) =>
+    examItemSchema.parse({
+      ...base,
+      payload: { ...base.payload, text: "Ea ___ (a fi) acasă.", bracket: "a fi" },
+      answerKey: { accept },
+    });
+  assert.equal(checkExamAnswer(card(["este / e"]), "este").verdict, "correct");
+  assert.equal(checkExamAnswer(card(["este", "e"]), "e").verdict, "correct");
+  const future = card(["voi fi", "o să fiu", "am să fiu"]);
+  assert.equal(checkExamAnswer(future, "a voi fi").verdict, "incorrect");
+});
