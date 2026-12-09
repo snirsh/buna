@@ -44,7 +44,8 @@
     "verify:homework-v2": "npm run build && node scripts/verify-homework-v2-ui.mjs",
     "verify:topics": "node scripts/verify-topics-ui.mjs",
     "verify:enrichment": "npm run build && node scripts/verify-enrichment-ui.mjs",
-    "verify:answer-fields": "npm run build && node scripts/verify-answer-fields-ui.mjs"
+    "verify:answer-fields": "npm run build && node scripts/verify-answer-fields-ui.mjs",
+    "verify:grammar": "npm run build && node scripts/verify-grammar-sets-ui.mjs"
   },
   "dependencies": {
     "@electric-sql/pglite": "0.5.10",

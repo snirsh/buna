@@ -8,11 +8,26 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomBytes } from "node:crypto";
 import fixture from "./exam-items.fixture.json" with { type: "json" };
-import { examItemSchema, examItemToRow, type ExamItem } from "../src/exam.ts";
+import {
+  examDrillSchema,
+  examItemSchema,
+  examItemToRow,
+  type ExamItem,
+} from "../src/exam.ts";
 import { createApplication, type Config } from "./index.ts";
+import { grammarSetItems } from "./grammar-sets.ts";
 import { Store } from "./store.ts";
 
 const items = examItemSchema.array().parse(fixture);
+
+function builtin<T extends ExamItem["itemType"]>(itemType: T) {
+  const found = grammarSetItems.find(
+    (item): item is Extract<ExamItem, { itemType: T }> =>
+      item.itemType === itemType,
+  );
+  assert.ok(found, `no built-in ${itemType}`);
+  return found;
+}
 
 async function store() {
   const directory = await mkdtemp(join(tmpdir(), "buna-exam-"));
@@ -183,6 +198,110 @@ test("a missed drill stays missed until a later attempt scores the point", async
   }
 });
 
+test("built-in grammar sets drill on an empty database with their English hint and no keys", async () => {
+  const f = await store();
+  try {
+    const drills = await f.store.examDrills("snir@example.com");
+    assert.deepEqual(
+      drills.items.map((item) => item.id).sort(),
+      grammarSetItems.map((item) => item.id).sort(),
+    );
+    assert.equal(JSON.stringify(drills).includes("answerKey"), false);
+    for (const wanted of [builtin("word_bank"), builtin("bracket_form")]) {
+      assert.ok(wanted.payload.english);
+      const listed = drills.items.find((item) => item.id === wanted.id);
+      assert.ok(listed?.itemType === wanted.itemType);
+      assert.equal(listed.payload.english, wanted.payload.english);
+    }
+    assert.deepEqual(await f.store.examItems(), []);
+  } finally {
+    await f.close();
+  }
+});
+
+test("a built-in answer is graded, saved under its id, and stays missed until answered right", async () => {
+  const f = await store();
+  try {
+    const email = "snir@example.com";
+    const bank = builtin("word_bank");
+    const bracket = builtin("bracket_form");
+    const answer = (itemId: string, text: string) =>
+      f.store.recordExamAttempt({
+        email,
+        itemId,
+        answer: text,
+        seconds: 3,
+        strict: false,
+      });
+    const right = await answer(bracket.id, bracket.answerKey.accept[0]);
+    assert.equal(right.verdict, "correct");
+    assert.equal(right.missed, false);
+    const distractor = bank.payload.bank.find(
+      (word) => !bank.answerKey.accept.includes(word),
+    );
+    assert.ok(distractor);
+    const wrong = await answer(bank.id, distractor);
+    assert.equal(wrong.verdict, "incorrect");
+    assert.deepEqual(await f.store.missedExamItemIds(email), [bank.id]);
+    assert.deepEqual((await f.store.examDrills(email)).missedIds, [bank.id]);
+    const fixed = await answer(bank.id, bank.answerKey.accept[0]);
+    assert.equal(fixed.verdict, "correct");
+    assert.deepEqual(await f.store.missedExamItemIds(email), []);
+    const saved = await f.store.db
+      .prepare("SELECT item_id, answer, score FROM exam_attempts WHERE user_email=?")
+      .all(email);
+    assert.deepEqual(
+      saved.map((row) => Object.values(row as object).join(" ")).sort(),
+      [
+        `${bracket.id} ${bracket.answerKey.accept[0]} 0.4`,
+        `${bank.id} ${distractor} 0`,
+        `${bank.id} ${bank.answerKey.accept[0]} 0.4`,
+      ].sort(),
+    );
+    assert.deepEqual(await f.store.examItems(), []);
+  } finally {
+    await f.close();
+  }
+});
+
+test("a missed attempt on a built-in id that no longer exists is not listed as missed", async () => {
+  const f = await store();
+  try {
+    const email = "snir@example.com";
+    await f.store.db
+      .prepare(
+        "INSERT INTO exam_attempts(id,user_email,item_id,mock_id,answer,score,seconds,strict,attempted_at) VALUES(?,?,?,?,?,?,?,?,?)",
+      )
+      .run("retired", email, "builtin-retired-01-x", null, "x", "0", 1, 0, Date.now());
+    assert.deepEqual(await f.store.missedExamItemIds(email), []);
+  } finally {
+    await f.close();
+  }
+});
+
+test("an import that uses a builtin- id is refused and writes nothing", async () => {
+  const f = await store();
+  try {
+    const bank = builtin("word_bank");
+    const later: ExamItem = {
+      ...items[0]!,
+      id: "builtin-not-yet-01-x",
+      groupId: "builtin-not-yet-01-x",
+    };
+    await assert.rejects(
+      () => f.store.addExamItems([...items, bank]),
+      new RegExp(`Nothing was written.*${bank.id}: The builtin- prefix`),
+    );
+    await assert.rejects(
+      () => f.store.compareExamItems([later]),
+      /builtin-not-yet-01-x: The builtin- prefix/,
+    );
+    assert.deepEqual(await f.store.examItems(), []);
+  } finally {
+    await f.close();
+  }
+});
+
 test("a stored listening row without a passage stays out of drills and imports", async () => {
   const f = await store();
   try {
@@ -201,7 +320,7 @@ test("a stored listening row without a passage stays out of drills and imports",
     const drills = await f.store.examDrills("snir@example.com");
     assert.deepEqual(
       drills.items.map((item) => item.id).sort(),
-      items.map((item) => item.id).sort(),
+      [...items, ...grammarSetItems].map((item) => item.id).sort(),
     );
     await assert.rejects(
       f.store.recordExamAttempt({
@@ -313,7 +432,7 @@ test("the import script previews, backs up on apply, and refuses to change an ex
   }
 });
 
-test("the student can drill without seeing the key, and a teacher cannot", async () => {
+test("the student can drill imported and built-in items without seeing the key, and a teacher cannot", async () => {
   const directory = await mkdtemp(join(tmpdir(), "buna-exam-api-"));
   const config: Config = {
     origin: "http://127.0.0.1",
@@ -366,6 +485,19 @@ test("the student can drill without seeing the key, and a teacher cannot", async
     const body = await listed.text();
     assert.equal(body.includes("answerKey"), false);
     assert.equal(body.includes("a băut"), false);
+    const bracket = builtin("bracket_form");
+    const served = examDrillSchema
+      .parse(JSON.parse(body))
+      .items.find((item) => item.id === bracket.id);
+    assert.ok(served?.itemType === "bracket_form");
+    assert.equal(served.payload.english, bracket.payload.english);
+    const graded = await call("/api/exam/attempts", "POST", student, {
+      itemId: bracket.id,
+      answer: bracket.answerKey.accept[0],
+      seconds: 2,
+    });
+    assert.equal(graded.status, 200);
+    assert.equal((await graded.json()).verdict, "correct");
     const checked = await call("/api/exam/attempts", "POST", student, {
       itemId: "fixture-lang-c-1",
       answer: "intr-o",
