@@ -1,7 +1,6 @@
 import { z } from "zod";
 import { speakerMarkerProblems } from "./listening.ts";
 import {
-  acceptedPhrases,
   checkPracticeAnswer,
   normalizeAnswer,
   type PracticeResult,
@@ -620,6 +619,34 @@ function wordsIn(value: string): number {
   return value.split(/\s+/u).filter((word) => /\p{L}/u.test(word)).length;
 }
 
+/**
+ * Each answer an entry accepts: "este / e" gives "este" and "e". Splits on
+ * "/", ",", ";" and new lines outside parentheses, and also tries the entry
+ * without its parenthesized words. Unlike the practice matcher, it keeps a
+ * one-letter answer.
+ */
+function examAlternatives(entry: string): string[] {
+  const variants = entry.includes("(")
+    ? [entry, entry.replace(/\([^)]*\)/gu, " ")]
+    : [entry];
+  const found = new Set<string>();
+  for (const variant of variants) {
+    let depth = 0;
+    let current = "";
+    for (const letter of variant) {
+      if (letter === "(") depth += 1;
+      if (letter === ")") depth = Math.max(0, depth - 1);
+      if (depth === 0 && "/,;\n".includes(letter)) {
+        found.add(current.trim());
+        current = "";
+      } else current += letter;
+    }
+    found.add(current.trim());
+  }
+  found.delete("");
+  return [...found];
+}
+
 function wordCount(value: string): number {
   const text = normalizeAnswer(value);
   return text ? text.split(" ").length : 0;
@@ -704,8 +731,7 @@ function gradeTyped(
   const [expected] = item.answerKey.accept;
   if (!expected) return blank("incorrect", null, null);
   const [closest, ...alike] = item.answerKey.accept
-    .flatMap(acceptedPhrases)
-    .map((phrase) => phrase.trim())
+    .flatMap(examAlternatives)
     .filter((phrase) => wordsIn(phrase) === wordsIn(answer));
   const fits = closest
     ? checkPracticeAnswer({ answer, expected: closest, accepted: alike })

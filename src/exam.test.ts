@@ -468,7 +468,12 @@ test("an accepted entry with alternatives is split before words are counted", ()
       payload: { ...base.payload, text: "Ea ___ (a fi) acasă.", bracket: "a fi" },
       answerKey: { accept },
     });
-  assert.equal(checkExamAnswer(card(["este / e"]), "este").verdict, "correct");
+  const either = card(["este / e"]);
+  assert.equal(checkExamAnswer(either, "este").verdict, "correct");
+  assert.equal(checkExamAnswer(either, "e").verdict, "correct");
+  const extra = checkExamAnswer(either, "a este");
+  assert.equal(extra.verdict, "incorrect");
+  assert.equal(extra.score, 0);
   assert.equal(checkExamAnswer(card(["este", "e"]), "e").verdict, "correct");
   const future = card(["voi fi", "o să fiu", "am să fiu"]);
   assert.equal(checkExamAnswer(future, "a voi fi").verdict, "incorrect");
