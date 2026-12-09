@@ -279,6 +279,47 @@ test("a missed attempt on a built-in id that no longer exists is not listed as m
   }
 });
 
+test("a stored row with a built-in id wins over the built-in for listing, grading and Missed", async () => {
+  const f = await store();
+  try {
+    const email = "snir@example.com";
+    const taken = builtin("bracket_form");
+    const imported = items.find((entry) => entry.itemType === "bracket_form");
+    assert.ok(imported?.itemType === "bracket_form");
+    const [right] = imported.answerKey.accept;
+    assert.ok(right && !taken.answerKey.accept.includes(right));
+    const row = examItemToRow({ ...imported, id: taken.id, groupId: taken.id });
+    await f.store.db
+      .prepare(
+        "INSERT INTO exam_items(id,group_id,position,skill,part,item_type,topic,grammar_point,payload,answer_key,points,source,teacher_checked,version) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+      )
+      .run(...Object.values(row));
+
+    const listed = (await f.store.examDrills(email)).items.filter(
+      (item) => item.id === taken.id,
+    );
+    assert.equal(listed.length, 1);
+    assert.deepEqual(listed[0]?.payload, imported.payload);
+
+    const answer = (text: string) =>
+      f.store.recordExamAttempt({
+        email,
+        itemId: taken.id,
+        answer: text,
+        seconds: 2,
+        strict: false,
+      });
+    const builtinAnswer = await answer(taken.answerKey.accept[0]);
+    assert.equal(builtinAnswer.verdict, "incorrect");
+    assert.deepEqual(await f.store.missedExamItemIds(email), [taken.id]);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    assert.equal((await answer(right)).verdict, "correct");
+    assert.deepEqual(await f.store.missedExamItemIds(email), []);
+  } finally {
+    await f.close();
+  }
+});
+
 test("an import that uses a builtin- id is refused and writes nothing", async () => {
   const f = await store();
   try {

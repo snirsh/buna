@@ -444,3 +444,18 @@ test("imported items come before built-in items in the same part", () => {
     [imported.id, builtin.id],
   );
 });
+
+test("an extra a before a multi-word answer is wrong, even when another answer has as many words", () => {
+  const card = examItemSchema.parse({
+    ...item("fixture-lang-b-1"),
+    payload: {
+      ...item("fixture-lang-b-1").payload,
+      text: "Mâine eu ___ (a fi) acasă.",
+      bracket: "a fi",
+    },
+    answerKey: { accept: ["voi fi", "o să fiu", "am să fiu"] },
+  });
+  assert.equal(checkExamAnswer(card, "a voi fi").verdict, "incorrect");
+  for (const answer of ["voi fi", "o să fiu", "am să fiu"])
+    assert.equal(checkExamAnswer(card, answer).verdict, "correct", answer);
+});

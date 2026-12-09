@@ -1394,10 +1394,14 @@ export class Store {
   async examItems(): Promise<ExamItem[]> {
     return (await this.examCatalog()).items;
   }
+  /** A stored row whose id equals a built-in id wins, keeping its history. */
   private async drillItems(): Promise<ExamItem[]> {
-    return [...grammarSetItems, ...(await this.examItems())].sort(
-      compareExamOrder,
-    );
+    const { items, unreadable } = await this.examCatalog();
+    const stored = new Set([...items.map((item) => item.id), ...unreadable]);
+    return [
+      ...grammarSetItems.filter((item) => !stored.has(item.id)),
+      ...items,
+    ].sort(compareExamOrder);
   }
   /** Stored items, plus the ids of rows that today's rules reject. */
   private async examCatalog() {
@@ -1514,15 +1518,14 @@ export class Store {
     seconds: number;
     strict: boolean;
   }): Promise<ExamCheck> {
-    const item =
-      builtinExamItems.get(input.itemId) ??
-      readExamRows(
-        await this.db
-          .prepare(
-            "SELECT id,group_id,position,skill,part,item_type,topic,grammar_point,payload,answer_key,points,source,teacher_checked,version FROM exam_items WHERE id=?",
-          )
-          .all(input.itemId),
-      ).items[0];
+    const row = await this.db
+      .prepare(
+        "SELECT id,group_id,position,skill,part,item_type,topic,grammar_point,payload,answer_key,points,source,teacher_checked,version FROM exam_items WHERE id=?",
+      )
+      .get(input.itemId);
+    const [item] = row
+      ? readExamRows([row]).items
+      : [builtinExamItems.get(input.itemId)];
     if (!item) throw new ApiError(404, "This drill is no longer available.");
     const result = checkExamAnswer(item, input.answer, input.strict);
     const score = result.score === 1 ? "1" : result.score === 0 ? "0" : "0.4";

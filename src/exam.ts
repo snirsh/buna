@@ -700,12 +700,13 @@ function gradeTyped(
     const accepted = item.answerKey.accept.some((word) => normalizeAnswer(word) === value);
     if (inBank && !accepted) return blank("incorrect", null, null);
   }
-  const [expected, ...accepted] = item.answerKey.accept;
+  const [expected] = item.answerKey.accept;
   if (!expected) return blank("incorrect", null, null);
-  const fits = item.answerKey.accept.some(
+  const [closest, ...alike] = item.answerKey.accept.filter(
     (choice) => wordsIn(choice) === wordsIn(answer),
-  )
-    ? checkPracticeAnswer({ answer, expected, accepted })
+  );
+  const fits = closest
+    ? checkPracticeAnswer({ answer, expected: closest, accepted: alike })
     : ({ verdict: "incorrect", slip: null, match: null } as const);
   if (fits.verdict === "correct" && !fits.slip)
     return blank("correct", null, fits.match);
