@@ -1,4 +1,5 @@
 import {
+  builtinIdPrefix,
   examItemSchema,
   recommendedInstruction,
   type ExamItem,
@@ -699,8 +700,6 @@ function slugOf(key: string): string {
     .replace(/[^a-z0-9]+/gu, "-")
     .replace(/^-|-$/gu, "");
 }
-
-export const builtinIdPrefix = "builtin-";
 
 function idOf(set: string, key: string, index: number): string {
   return `${builtinIdPrefix}${set}-${String(index + 1).padStart(2, "0")}-${slugOf(key)}`;

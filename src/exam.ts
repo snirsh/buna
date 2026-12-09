@@ -281,10 +281,18 @@ const skillOrder: Record<ExamSkill, number> = {
   reading: 2,
 };
 
+/** Ids of the built-in grammar sets. Imports may not use this prefix. */
+export const builtinIdPrefix = "builtin-";
+
+const isBuiltin = (item: PublicExamItem) =>
+  item.id.startsWith(builtinIdPrefix) ? 1 : 0;
+
+/** Imported items come before built-in ones within a part. */
 export function compareExamOrder(a: PublicExamItem, b: PublicExamItem): number {
   return (
     skillOrder[a.skill] - skillOrder[b.skill] ||
     a.part.localeCompare(b.part) ||
+    isBuiltin(a) - isBuiltin(b) ||
     a.groupId.localeCompare(b.groupId) ||
     a.position - b.position ||
     a.id.localeCompare(b.id)
@@ -603,6 +611,14 @@ function passageOf(item: ExamItem): string | null {
   return item.payload.passage ?? null;
 }
 
+/**
+ * Words as typed. The practice matcher drops a leading English "a", "the" or
+ * "to", which would make the Romanian "fost" match "a fost".
+ */
+function wordsIn(value: string): number {
+  return value.split(/\s+/u).filter((word) => /\p{L}/u.test(word)).length;
+}
+
 function wordCount(value: string): number {
   const text = normalizeAnswer(value);
   return text ? text.split(" ").length : 0;
@@ -686,11 +702,11 @@ function gradeTyped(
   }
   const [expected, ...accepted] = item.answerKey.accept;
   if (!expected) return blank("incorrect", null, null);
-  const fits = checkPracticeAnswer({
-    answer,
-    expected,
-    accepted,
-  });
+  const fits = item.answerKey.accept.some(
+    (choice) => wordsIn(choice) === wordsIn(answer),
+  )
+    ? checkPracticeAnswer({ answer, expected, accepted })
+    : ({ verdict: "incorrect", slip: null, match: null } as const);
   if (fits.verdict === "correct" && !fits.slip)
     return blank("correct", null, fits.match);
   const given =

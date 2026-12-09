@@ -115,6 +115,21 @@ test("each accepted answer grades correct and every other bank word grades incor
   }
 });
 
+test("no item accepts another word or another person's form from its own set", () => {
+  for (const point of new Set(typed.map((item) => item.grammarPoint))) {
+    const items = inSet(point!);
+    const answersInSet = new Set(items.flatMap((item) => item.answerKey.accept));
+    for (const item of items)
+      for (const other of answersInSet)
+        if (!item.answerKey.accept.includes(other))
+          assert.notEqual(
+            checkExamAnswer(item, other).verdict,
+            "correct",
+            `${item.id} accepts ${other}`,
+          );
+  }
+});
+
 test("a word set never asks for the same word twice in a row", () => {
   for (const grammarPoint of ["Question words", "Connection words"]) {
     const queue = filterExamItems(grammarSetItems.map(toPublicExamItem), {

@@ -22,6 +22,7 @@ import {
   type WritingPrompt,
 } from "../src/writing.ts";
 import {
+  builtinIdPrefix,
   checkExamAnswer,
   compareExamOrder,
   examContentProblems,
@@ -93,7 +94,7 @@ import {
   type LessonPlanDate,
   type LessonPlanDatesReport,
 } from "./lesson-plan-dates.ts";
-import { builtinIdPrefix, grammarSetItems } from "./grammar-sets.ts";
+import { grammarSetItems } from "./grammar-sets.ts";
 
 export const actorSchema = z.object({
   email: z.email(),

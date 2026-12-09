@@ -411,3 +411,36 @@ test("a typed item keeps its English hint through the drill payload, and a blank
   const blank = { ...card, payload: { ...card.payload, english: " " } };
   assert.equal(examItemSchema.safeParse(blank).success, false);
 });
+
+test("a Romanian answer that starts with a needs the a, and an extra a is wrong", () => {
+  const card = item("fixture-lang-b-1");
+  assert.equal(checkExamAnswer(card, "a băut").verdict, "correct");
+  const short = checkExamAnswer(card, "băut");
+  assert.equal(short.verdict, "incorrect");
+  assert.equal(short.score, 0);
+  const bank = item("fixture-lang-e-1");
+  assert.ok(bank.itemType === "word_bank");
+  const [word] = bank.answerKey.accept;
+  assert.ok(word);
+  assert.equal(checkExamAnswer(bank, `a ${word}`).verdict, "incorrect");
+});
+
+test("imported items come before built-in items in the same part", () => {
+  const imported = toPublicExamItem(item("fixture-lang-e-1"));
+  const builtin = {
+    ...imported,
+    id: "builtin-aaa-01-x",
+    groupId: "builtin-aaa-01-x",
+  };
+  const queue = filterExamItems([builtin, imported], {
+    skill: "language",
+    part: "E",
+    grammarPoint: null,
+    missedOnly: false,
+    missedIds: new Set(),
+  });
+  assert.deepEqual(
+    queue.map((entry) => entry.id),
+    [imported.id, builtin.id],
+  );
+});
