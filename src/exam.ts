@@ -7,8 +7,9 @@ import {
 } from "./practice.ts";
 
 /**
- * One exam drill item. Content lives in gitignored `data/exam/` and is not
- * part of this module. The shapes below are the import contract.
+ * One exam drill item. Imported exam content lives in gitignored `data/exam/`.
+ * Built-in invented grammar sets live in the repo in `server/grammar-sets.ts`.
+ * The shapes below are the contract for both.
  */
 export const examItemTypes = [
   "tf",
@@ -91,6 +92,8 @@ const instructionSchema = z.string().trim().min(1).max(400);
  */
 const passageSchema = z.string().trim().min(1).max(5000).optional();
 const promptSchema = z.string().trim().min(1).max(1000);
+/** The whole sentence in English, shown under a typed item as a hint. */
+const englishSchema = z.string().trim().min(1).max(400).optional();
 const letterSchema = z.string().regex(/^[A-H]$/u);
 const choiceSchema = z.strictObject({
   letter: letterSchema,
@@ -143,6 +146,7 @@ const gapSchema = z.strictObject({
     instruction: instructionSchema,
     passage: passageSchema,
     text: promptSchema,
+    english: englishSchema,
   }),
   answerKey: acceptSchema,
 });
@@ -153,6 +157,7 @@ const bracketSchema = z.strictObject({
     instruction: instructionSchema,
     passage: passageSchema,
     text: promptSchema,
+    english: englishSchema,
     bracket: z.string().trim().min(1).max(80),
   }),
   answerKey: acceptSchema,
@@ -164,6 +169,7 @@ const clozeSchema = z.strictObject({
     instruction: instructionSchema,
     passage: passageSchema,
     text: promptSchema,
+    english: englishSchema,
   }),
   answerKey: acceptSchema,
 });
@@ -174,6 +180,7 @@ const bankSchema = z.strictObject({
     instruction: instructionSchema,
     passage: passageSchema,
     text: promptSchema,
+    english: englishSchema,
     bank: z.array(z.string().trim().min(1).max(80)).min(2).max(12),
   }),
   answerKey: acceptSchema,
@@ -185,6 +192,7 @@ const formationSchema = z.strictObject({
     instruction: instructionSchema,
     passage: passageSchema,
     text: promptSchema,
+    english: englishSchema,
     base: z.string().trim().min(1).max(80),
   }),
   answerKey: acceptSchema,

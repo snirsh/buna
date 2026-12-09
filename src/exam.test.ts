@@ -6,6 +6,7 @@ import {
   checkExamAnswer,
   drillSteps,
   examContentProblems,
+  examDrillSchema,
   examItemSchema,
   filterExamItems,
   ownInstruction,
@@ -391,4 +392,22 @@ test("a listening item without a passage is refused, a language item is not", ()
       ["Listening items need a passage: the script read aloud."],
     );
   assert.equal(examItemSchema.safeParse(item("fixture-lang-d-1")).success, true);
+});
+
+test("a typed item keeps its English hint through the drill payload, and a blank hint is refused", () => {
+  const card = item("fixture-lang-e-1");
+  assert.ok(card.itemType === "word_bank");
+  const english = "Testică wears a yellow hat.";
+  const hinted = examItemSchema.parse({
+    ...card,
+    payload: { ...card.payload, english },
+  });
+  const [sent] = examDrillSchema.parse({
+    items: [toPublicExamItem(hinted)],
+    missedIds: [],
+  }).items;
+  assert.ok(sent?.itemType === "word_bank");
+  assert.equal(sent.payload.english, english);
+  const blank = { ...card, payload: { ...card.payload, english: " " } };
+  assert.equal(examItemSchema.safeParse(blank).success, false);
 });

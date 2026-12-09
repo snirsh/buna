@@ -948,6 +948,11 @@ function Prompt({ item }: { item: PublicExamItem }) {
         </p>
       )}
       <GapText text={item.payload.text} />
+      {item.payload.english && (
+        <p className="quiet drill-english" lang="en">
+          {item.payload.english}
+        </p>
+      )}
     </>
   );
 }
