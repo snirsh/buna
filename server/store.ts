@@ -22,7 +22,9 @@ import {
   type WritingPrompt,
 } from "../src/writing.ts";
 import {
+  builtinIdPrefix,
   checkExamAnswer,
+  compareExamOrder,
   examContentProblems,
   examItemToRow,
   readExamRows,
@@ -92,6 +94,7 @@ import {
   type LessonPlanDate,
   type LessonPlanDatesReport,
 } from "./lesson-plan-dates.ts";
+import { grammarSetItems } from "./grammar-sets.ts";
 
 export const actorSchema = z.object({
   email: z.email(),
@@ -161,6 +164,7 @@ const storedAttemptSchema = studyAttemptSchema
   .transform(({ lessonKey, ...attempt }) =>
     lessonKey === null ? attempt : { ...attempt, lessonKey },
   );
+const builtinExamItems = new Map(grammarSetItems.map((item) => [item.id, item]));
 export class Store {
   db: Database;
   private constructor(db: Database) {
@@ -1386,9 +1390,18 @@ export class Store {
     );
     return { status: "recorded" };
   }
-  /** Every exam item, language elements first, then listening and reading. */
+  /** Every stored exam item, language elements first, then listening and reading. */
   async examItems(): Promise<ExamItem[]> {
     return (await this.examCatalog()).items;
+  }
+  /** A stored row whose id equals a built-in id wins, keeping its history. */
+  private async drillItems(): Promise<ExamItem[]> {
+    const { items, unreadable } = await this.examCatalog();
+    const stored = new Set([...items.map((item) => item.id), ...unreadable]);
+    return [
+      ...grammarSetItems.filter((item) => !stored.has(item.id)),
+      ...items,
+    ].sort(compareExamOrder);
   }
   /** Stored items, plus the ids of rows that today's rules reject. */
   private async examCatalog() {
@@ -1415,7 +1428,15 @@ export class Store {
     const fresh = items.filter(
       (item) => !byId.has(item.id) && !kept.has(item.id),
     );
-    const problems = examContentProblems([...stored, ...fresh]);
+    const problems = [
+      ...examContentProblems([...stored, ...fresh]),
+      ...fresh
+        .filter((item) => item.id.startsWith(builtinIdPrefix))
+        .map((item) => ({
+          id: item.id,
+          problem: `The ${builtinIdPrefix} prefix belongs to the built-in grammar sets.`,
+        })),
+    ];
     if (problems.length)
       throw new Error(
         `Exam content conflicts with items already stored. Nothing was written. ${problems
@@ -1462,31 +1483,30 @@ export class Store {
   /** Drill items without answer keys, plus ids whose latest drill attempt missed. */
   async examDrills(email: string): Promise<ExamDrill> {
     return {
-      items: (await this.examItems()).map(toPublicExamItem),
+      items: (await this.drillItems()).map(toPublicExamItem),
       missedIds: await this.missedExamItemIds(email),
     };
   }
   async missedExamItemIds(email: string): Promise<string[]> {
+    const points = new Map(
+      (await this.drillItems()).map((item) => [item.id, item.points]),
+    );
     const rows = z
-      .array(
-        z.object({
-          item_id: z.string(),
-          score: z.string(),
-          points: z.string(),
-        }),
-      )
+      .array(z.object({ item_id: z.string(), score: z.string() }))
       .parse(
         await this.db
           .prepare(
-            `SELECT DISTINCT ON (a.item_id) a.item_id, a.score, i.points
-            FROM exam_attempts a JOIN exam_items i ON i.id=a.item_id
-            WHERE a.user_email=? AND a.mock_id IS NULL
-            ORDER BY a.item_id, a.attempted_at DESC, a.id DESC`,
+            `SELECT DISTINCT ON (item_id) item_id, score FROM exam_attempts
+            WHERE user_email=? AND mock_id IS NULL
+            ORDER BY item_id, attempted_at DESC, id DESC`,
           )
           .all(email),
       );
     return rows
-      .filter((row) => Number(row.score) + 1e-9 < Number(row.points))
+      .filter((row) => {
+        const worth = points.get(row.item_id);
+        return worth !== undefined && Number(row.score) + 1e-9 < worth;
+      })
       .map((row) => row.item_id)
       .sort();
   }
@@ -1503,7 +1523,9 @@ export class Store {
         "SELECT id,group_id,position,skill,part,item_type,topic,grammar_point,payload,answer_key,points,source,teacher_checked,version FROM exam_items WHERE id=?",
       )
       .get(input.itemId);
-    const [item] = row ? readExamRows([row]).items : [];
+    const [item] = row
+      ? readExamRows([row]).items
+      : [builtinExamItems.get(input.itemId)];
     if (!item) throw new ApiError(404, "This drill is no longer available.");
     const result = checkExamAnswer(item, input.answer, input.strict);
     const score = result.score === 1 ? "1" : result.score === 0 ? "0" : "0.4";

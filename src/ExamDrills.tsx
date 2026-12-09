@@ -895,7 +895,7 @@ function ItemFeedback({
             {result.slip === "form" ? "the form that fits" : "saved spelling"}
           </span>
           <span>
-            {markDifferences(answer, result.match).map((piece, pieceIndex) =>
+            {markDifferences(answer, result.match, true).map((piece, pieceIndex) =>
               piece.changed ? (
                 <mark key={pieceIndex}>{piece.text}</mark>
               ) : (
@@ -948,6 +948,11 @@ function Prompt({ item }: { item: PublicExamItem }) {
         </p>
       )}
       <GapText text={item.payload.text} />
+      {item.payload.english && (
+        <p className="quiet drill-english" lang="en">
+          {item.payload.english}
+        </p>
+      )}
     </>
   );
 }

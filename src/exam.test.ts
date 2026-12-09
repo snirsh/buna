@@ -6,6 +6,7 @@ import {
   checkExamAnswer,
   drillSteps,
   examContentProblems,
+  examDrillSchema,
   examItemSchema,
   filterExamItems,
   ownInstruction,
@@ -391,4 +392,100 @@ test("a listening item without a passage is refused, a language item is not", ()
       ["Listening items need a passage: the script read aloud."],
     );
   assert.equal(examItemSchema.safeParse(item("fixture-lang-d-1")).success, true);
+});
+
+test("a typed item keeps its English hint through the drill payload, and a blank hint is refused", () => {
+  const card = item("fixture-lang-e-1");
+  assert.ok(card.itemType === "word_bank");
+  const english = "Testică wears a yellow hat.";
+  const hinted = examItemSchema.parse({
+    ...card,
+    payload: { ...card.payload, english },
+  });
+  const [sent] = examDrillSchema.parse({
+    items: [toPublicExamItem(hinted)],
+    missedIds: [],
+  }).items;
+  assert.ok(sent?.itemType === "word_bank");
+  assert.equal(sent.payload.english, english);
+  const blank = { ...card, payload: { ...card.payload, english: " " } };
+  assert.equal(examItemSchema.safeParse(blank).success, false);
+});
+
+test("a Romanian answer that starts with a needs the a, and an extra a is wrong", () => {
+  const card = item("fixture-lang-b-1");
+  assert.equal(checkExamAnswer(card, "a băut").verdict, "correct");
+  const short = checkExamAnswer(card, "băut");
+  assert.equal(short.verdict, "incorrect");
+  assert.equal(short.score, 0);
+  const bank = item("fixture-lang-e-1");
+  assert.ok(bank.itemType === "word_bank");
+  const [word] = bank.answerKey.accept;
+  assert.ok(word);
+  assert.equal(checkExamAnswer(bank, `a ${word}`).verdict, "incorrect");
+});
+
+test("imported items come before built-in items in the same part", () => {
+  const imported = toPublicExamItem(item("fixture-lang-e-1"));
+  const builtin = {
+    ...imported,
+    id: "builtin-aaa-01-x",
+    groupId: "builtin-aaa-01-x",
+  };
+  const queue = filterExamItems([builtin, imported], {
+    skill: "language",
+    part: "E",
+    grammarPoint: null,
+    missedOnly: false,
+    missedIds: new Set(),
+  });
+  assert.deepEqual(
+    queue.map((entry) => entry.id),
+    [imported.id, builtin.id],
+  );
+});
+
+test("an extra a before a multi-word answer is wrong, even when another answer has as many words", () => {
+  const card = examItemSchema.parse({
+    ...item("fixture-lang-b-1"),
+    payload: {
+      ...item("fixture-lang-b-1").payload,
+      text: "Mâine eu ___ (a fi) acasă.",
+      bracket: "a fi",
+    },
+    answerKey: { accept: ["voi fi", "o să fiu", "am să fiu"] },
+  });
+  assert.equal(checkExamAnswer(card, "a voi fi").verdict, "incorrect");
+  for (const answer of ["voi fi", "o să fiu", "am să fiu"])
+    assert.equal(checkExamAnswer(card, answer).verdict, "correct", answer);
+});
+
+test("Romanian answers keep a leading a, and alternatives expand as in practice", () => {
+  const base = item("fixture-lang-b-1");
+  const verdict = (accept: string[], answer: string) =>
+    checkExamAnswer(
+      examItemSchema.parse({
+        ...base,
+        payload: { ...base.payload, text: "Ea ___ (a fi) acasă.", bracket: "a fi" },
+        answerKey: { accept },
+      }),
+      answer,
+    ).verdict;
+  assert.equal(verdict(["este / e"], "este"), "correct");
+  assert.equal(verdict(["este / e"], "a este"), "incorrect");
+  assert.equal(verdict(["este", "e"], "(a este)"), "incorrect");
+  assert.equal(verdict(["este", "e"], "e"), "correct");
+  assert.equal(verdict(["a fost"], "a fost"), "correct");
+  assert.equal(verdict(["a fost"], "(a fost)"), "correct");
+  assert.equal(verdict(["a fost"], "fost"), "incorrect");
+  assert.equal(verdict(["era / a fost"], "era"), "correct");
+  assert.equal(verdict(["era / a fost"], "a fost"), "correct");
+  assert.equal(verdict(["era / a fost"], "fost"), "incorrect");
+  const future = ["voi fi", "o să fiu", "am să fiu"];
+  for (const answer of future)
+    assert.equal(verdict(future, answer), "correct", answer);
+  assert.equal(verdict(future, "a voi fi"), "incorrect");
+  assert.equal(verdict(["1,5"], "1,5"), "correct");
+  assert.equal(verdict(["el / ea are"], "el are"), "correct");
+  assert.equal(verdict(["el / ea are"], "el"), "incorrect");
 });

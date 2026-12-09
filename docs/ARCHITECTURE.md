@@ -21,3 +21,7 @@ A fresh workspace starts with no lessons and empty learning lists; lessons arriv
 A real HTTPS deployment, durable PostgreSQL, successful Google consent as Snir, two-account access test, and live booking verification remain necessary before calling this fully connected. Local tests do not prove Google's behavior or a hosting deployment. The Google service cannot atomically reserve time against edits made in other calendar clients; each booking rechecks immediately before writing.
 
 Skill-directed design comparison and review used available inherited GPT models. Claude and Grok model families named by the skill are unavailable in this runtime, so the review does not provide cross-family independence.
+
+## Exam drill content
+
+Imported exam items are rows in `exam_items`, added from gitignored `data/exam/` by an add-only importer. Built-in grammar sets are invented content in `server/grammar-sets.ts`. The store merges them with the stored rows on read and grades their answers from that in-memory copy, so the database never holds built-in content and no migration or startup write exists. Attempts on both kinds are rows in `exam_attempts`, keyed by item id with no foreign key to `exam_items`. Built-in ids start with `builtin-`, and an import with any such id is refused whole.

@@ -69,6 +69,10 @@ Booking requests have stable IDs and retry recovery. Google does not provide an 
 
 Access is limited to Snir's signed-in session or `Authorization: Bearer <token>`, where the token matches the server env var `BUNA_EXPORT_TOKEN`. If that variable is unset, token access is disabled. Teacher sessions get 403; anonymous requests and wrong tokens get 401. Generate a token with `openssl rand -hex 32`, set it only in the server environment, and never commit it.
 
+## Exam drills
+
+**Drills** (`#/drills`) draws on two kinds of items. Imported exam content is not in Git. It lives in `data/exam/` and reaches the database through `scripts/import-exam-content.ts`. Built-in grammar sets are invented sentences that live in the repo in `server/grammar-sets.ts`: question words, connection words, and *a fi* and *a avea* by tense. The server serves them read-only next to the imported items. It merges them on every read and never writes them to the database, so they work right after a deploy with no import. Each set is its own entry in the grammar-point filter. Built-in ids start with `builtin-`, and the importer refuses any id with that prefix.
+
 ## Writing practice
 
 Snir opens **Writing**, chooses a task A letter (70 to 80 words) or a task B presentation, narration or essay (90 to 100 words) by sphere and register, ticks every support point, and submits. The text becomes homework for the teacher, with the four B1 criteria (communicative effectiveness, language complexity, organisation, accuracy) at 2.5 points each. The screen stays usable when no prompts have been imported. Official papers are linked, not copied.

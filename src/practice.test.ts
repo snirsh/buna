@@ -461,3 +461,24 @@ test("a Flip round of Again, Almost and Got it matches the same typed ratings", 
     recovered: 0,
   });
 });
+
+test("the matcher drops a leading article by default and keeps it on request", () => {
+  assert.equal(
+    checkPracticeAnswer({ answer: "the cat", expected: "cat" }).verdict,
+    "correct",
+  );
+  assert.equal(
+    checkPracticeAnswer({ answer: "fost", expected: "a fost" }).verdict,
+    "correct",
+  );
+  assert.equal(
+    checkPracticeAnswer({ answer: "fost", expected: "a fost", keepArticles: true })
+      .verdict,
+    "incorrect",
+  );
+  assert.equal(
+    checkPracticeAnswer({ answer: "a fost", expected: "a fost", keepArticles: true })
+      .verdict,
+    "correct",
+  );
+});

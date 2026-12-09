@@ -59,6 +59,13 @@ const hebrewFinals: Record<string, string> = {
 
 /** The answer as shown back: case, punctuation and filler words ignored. */
 function normalize(value: string) {
+  return normalizeText(value)
+    .replace(/^(?:it is )?(?:a |an |the )/u, "")
+    .replace(/^to /u, "");
+}
+
+/** `normalize` without dropping a leading "a", "an", "the" or "to". */
+function normalizeText(value: string) {
   return (
     value
       .normalize("NFC")
@@ -83,8 +90,6 @@ function normalize(value: string) {
       .replace(/[,!?;:…"“”„«»()[\]/\\‒–—―]/gu, " ")
       .replace(/\s+/gu, " ")
       .trim()
-      .replace(/^(?:it is )?(?:a |an |the )/u, "")
-      .replace(/^to /u, "")
   );
 }
 
@@ -154,7 +159,14 @@ const standsAlone = (text: string) =>
   /\p{N}/u.test(text) || Array.from(text.replace(/\P{L}/gu, "")).length >= 2;
 
 /** Every spelling an entry accepts, normalized, whole entry first. */
-function alternatives(expected: string) {
+function alternatives(expected: string, clean = normalize) {
+  return [
+    ...new Set(acceptedPhrases(expected, clean).map((phrase) => clean(phrase))),
+  ].filter(Boolean);
+}
+
+/** The phrases an entry accepts, as written, whole entry first. */
+function acceptedPhrases(expected: string, clean: (value: string) => string) {
   const whole = expected.includes("(")
     ? [expected, expected.replace(/\([^)]*\)/gu, " ")]
     : [expected];
@@ -164,13 +176,8 @@ function alternatives(expected: string) {
       ...sharePhrase(splitTopLevel(part, "/")),
     ]),
   );
-  const [first, ...rest] = whole.map(normalize);
-  return [
-    ...new Set([
-      first ?? "",
-      ...[...rest, ...parts.map(normalize)].filter(standsAlone),
-    ]),
-  ].filter(Boolean);
+  const [first = "", ...rest] = [...whole, ...parts];
+  return [first, ...rest.filter((phrase) => standsAlone(clean(phrase)))];
 }
 
 /**
@@ -178,7 +185,7 @@ function alternatives(expected: string) {
  * expansion the matcher uses: "mother / mom" yields keys for both.
  */
 export function answerKeys(answers: readonly string[]) {
-  return new Set(answers.flatMap(alternatives).map(fold));
+  return new Set(answers.flatMap((answer) => alternatives(answer)).map(fold));
 }
 
 // Short words and function words differ by one letter from other real words.
@@ -273,7 +280,7 @@ export function buildAnswerIndex(
     map.set(key, ids.add(id));
   };
   for (const { wordId, answers } of entries)
-    for (const choice of new Set(answers.flatMap(alternatives))) {
+    for (const choice of new Set(answers.flatMap((answer) => alternatives(answer)))) {
       const key = fold(choice);
       add(display, choice, wordId);
       if (!folded.has(key) || !folded.get(key)!.has(wordId))
@@ -310,8 +317,9 @@ function nearerOtherWord(
 export function markDifferences(
   answer: string,
   target: string,
+  keepArticles = false,
 ): { text: string; changed: boolean }[] {
-  const a = Array.from(normalize(answer)),
+  const a = Array.from((keepArticles ? normalizeText : normalize)(answer)),
     b = Array.from(target);
   const table = editTable(a, b);
   const changed = b.map(() => false);
@@ -361,26 +369,35 @@ export function markDifferences(
  * `accents` slip, a small typo is correct with `spelling`, and `match` names
  * the saved spelling. With `others`, an answer that is another word's answer
  * (or nearer to one than to this word) is incorrect, not a typo.
+ * `keepArticles` keeps a leading "a", "an", "the" or "to" in the answer and in
+ * every accepted spelling, for Romanian answers such as "a fost".
  */
 export function checkPracticeAnswer({
   answer,
   expected,
   accepted = [],
   others,
+  keepArticles = false,
 }: {
   answer: string;
   expected: string;
   accepted?: readonly string[];
   others?: { index: AnswerIndex; wordId: string };
+  keepArticles?: boolean;
 }): PracticeResult {
-  const value = normalize(answer);
+  const clean = keepArticles ? normalizeText : normalize;
+  const value = clean(answer);
   const result = (
     verdict: PracticeResult["verdict"],
     slip: PracticeResult["slip"] = null,
     match: string | null = null,
   ): PracticeResult => ({ verdict, slip, expected, match });
   if (!value) return result("incorrect");
-  const choices = [...new Set([expected, ...accepted].flatMap(alternatives))];
+  const choices = [
+    ...new Set(
+      [expected, ...accepted].flatMap((entry) => alternatives(entry, clean)),
+    ),
+  ];
   if (choices.includes(value)) return result("correct");
   if (others && otherWord(others.index.display, value, others.wordId))
     return result("incorrect");
