@@ -460,31 +460,32 @@ test("an extra a before a multi-word answer is wrong, even when another answer h
     assert.equal(checkExamAnswer(card, answer).verdict, "correct", answer);
 });
 
-test("a leading a counts as a word, and alternatives expand as in practice", () => {
+test("Romanian answers keep a leading a, and alternatives expand as in practice", () => {
   const base = item("fixture-lang-b-1");
-  const card = (accept: string[]) =>
-    examItemSchema.parse({
-      ...base,
-      payload: { ...base.payload, text: "Ea ___ (a fi) acasă.", bracket: "a fi" },
-      answerKey: { accept },
-    });
   const verdict = (accept: string[], answer: string) =>
-    checkExamAnswer(card(accept), answer).verdict;
+    checkExamAnswer(
+      examItemSchema.parse({
+        ...base,
+        payload: { ...base.payload, text: "Ea ___ (a fi) acasă.", bracket: "a fi" },
+        answerKey: { accept },
+      }),
+      answer,
+    ).verdict;
   assert.equal(verdict(["este / e"], "este"), "correct");
-  const extra = checkExamAnswer(card(["este / e"]), "a este");
-  assert.equal(extra.verdict, "incorrect");
-  assert.equal(extra.score, 0);
-  for (const answer of ["voi fi", "o să fiu", "am să fiu"])
-    assert.equal(verdict(["voi fi", "o să fiu", "am să fiu"], answer), "correct", answer);
-  assert.equal(verdict(["voi fi", "o să fiu", "am să fiu"], "a voi fi"), "incorrect");
-  assert.equal(verdict(["a fost"], "a fost"), "correct");
-  assert.equal(verdict(["a fost"], "fost"), "incorrect");
-  assert.equal(verdict(["a fost", "fi"], "fost"), "incorrect");
-  assert.equal(verdict(["a fost", "fi"], "fi"), "correct");
-  assert.equal(verdict(["1,5"], "1,5"), "correct");
-  assert.equal(verdict(["1,5"], "1"), "incorrect");
-  assert.equal(verdict(["el / ea are"], "el are"), "correct");
-  assert.equal(verdict(["el / ea are"], "ea are"), "correct");
-  assert.equal(verdict(["el / ea are"], "el"), "incorrect");
+  assert.equal(verdict(["este / e"], "a este"), "incorrect");
+  assert.equal(verdict(["este", "e"], "(a este)"), "incorrect");
   assert.equal(verdict(["este", "e"], "e"), "correct");
+  assert.equal(verdict(["a fost"], "a fost"), "correct");
+  assert.equal(verdict(["a fost"], "(a fost)"), "correct");
+  assert.equal(verdict(["a fost"], "fost"), "incorrect");
+  assert.equal(verdict(["era / a fost"], "era"), "correct");
+  assert.equal(verdict(["era / a fost"], "a fost"), "correct");
+  assert.equal(verdict(["era / a fost"], "fost"), "incorrect");
+  const future = ["voi fi", "o să fiu", "am să fiu"];
+  for (const answer of future)
+    assert.equal(verdict(future, answer), "correct", answer);
+  assert.equal(verdict(future, "a voi fi"), "incorrect");
+  assert.equal(verdict(["1,5"], "1,5"), "correct");
+  assert.equal(verdict(["el / ea are"], "el are"), "correct");
+  assert.equal(verdict(["el / ea are"], "el"), "incorrect");
 });

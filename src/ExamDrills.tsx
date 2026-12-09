@@ -895,7 +895,7 @@ function ItemFeedback({
             {result.slip === "form" ? "the form that fits" : "saved spelling"}
           </span>
           <span>
-            {markDifferences(answer, result.match).map((piece, pieceIndex) =>
+            {markDifferences(answer, result.match, true).map((piece, pieceIndex) =>
               piece.changed ? (
                 <mark key={pieceIndex}>{piece.text}</mark>
               ) : (

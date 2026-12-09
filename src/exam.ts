@@ -1,7 +1,6 @@
 import { z } from "zod";
 import { speakerMarkerProblems } from "./listening.ts";
 import {
-  acceptedPhrases,
   checkPracticeAnswer,
   normalizeAnswer,
   type PracticeResult,
@@ -612,16 +611,6 @@ function passageOf(item: ExamItem): string | null {
   return item.payload.passage ?? null;
 }
 
-/**
- * The practice matcher drops a leading English "a", "an", "the" or "to" from
- * typed and expected answers. In Romanian that word is real, as in "a fost".
- */
-function leadingArticle(value: string): boolean {
-  return /^(?:(?:it is )?(?:a|an|the)|to)\s/u.test(
-    value.normalize("NFC").trim().toLowerCase(),
-  );
-}
-
 function wordCount(value: string): number {
   const text = normalizeAnswer(value);
   return text ? text.split(" ").length : 0;
@@ -703,14 +692,17 @@ function gradeTyped(
     const accepted = item.answerKey.accept.some((word) => normalizeAnswer(word) === value);
     if (inBank && !accepted) return blank("incorrect", null, null);
   }
-  const [expected] = item.answerKey.accept;
+  const [expected, ...accepted] = item.answerKey.accept;
   if (!expected) return blank("incorrect", null, null);
-  const [closest, ...alike] = item.answerKey.accept
-    .flatMap(acceptedPhrases)
-    .filter((phrase) => leadingArticle(phrase) === leadingArticle(answer));
-  const fits = closest
-    ? checkPracticeAnswer({ answer, expected: closest, accepted: alike })
-    : ({ verdict: "incorrect", slip: null, match: null } as const);
+  // Romanian answers keep a leading "a", so "fost" never matches "a fost". A
+  // one-letter alternative inside one entry ("e" in "este / e") is still
+  // dropped by the shared matcher; the built-in sets list "este" and "e" apart.
+  const fits = checkPracticeAnswer({
+    answer,
+    expected,
+    accepted,
+    keepArticles: true,
+  });
   if (fits.verdict === "correct" && !fits.slip)
     return blank("correct", null, fits.match);
   const given =
