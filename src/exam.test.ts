@@ -460,7 +460,7 @@ test("an extra a before a multi-word answer is wrong, even when another answer h
     assert.equal(checkExamAnswer(card, answer).verdict, "correct", answer);
 });
 
-test("an accepted entry with alternatives is split before words are counted", () => {
+test("a leading a counts as a word, and alternatives expand as in practice", () => {
   const base = item("fixture-lang-b-1");
   const card = (accept: string[]) =>
     examItemSchema.parse({
@@ -468,13 +468,23 @@ test("an accepted entry with alternatives is split before words are counted", ()
       payload: { ...base.payload, text: "Ea ___ (a fi) acasă.", bracket: "a fi" },
       answerKey: { accept },
     });
-  const either = card(["este / e"]);
-  assert.equal(checkExamAnswer(either, "este").verdict, "correct");
-  assert.equal(checkExamAnswer(either, "e").verdict, "correct");
-  const extra = checkExamAnswer(either, "a este");
+  const verdict = (accept: string[], answer: string) =>
+    checkExamAnswer(card(accept), answer).verdict;
+  assert.equal(verdict(["este / e"], "este"), "correct");
+  const extra = checkExamAnswer(card(["este / e"]), "a este");
   assert.equal(extra.verdict, "incorrect");
   assert.equal(extra.score, 0);
-  assert.equal(checkExamAnswer(card(["este", "e"]), "e").verdict, "correct");
-  const future = card(["voi fi", "o să fiu", "am să fiu"]);
-  assert.equal(checkExamAnswer(future, "a voi fi").verdict, "incorrect");
+  for (const answer of ["voi fi", "o să fiu", "am să fiu"])
+    assert.equal(verdict(["voi fi", "o să fiu", "am să fiu"], answer), "correct", answer);
+  assert.equal(verdict(["voi fi", "o să fiu", "am să fiu"], "a voi fi"), "incorrect");
+  assert.equal(verdict(["a fost"], "a fost"), "correct");
+  assert.equal(verdict(["a fost"], "fost"), "incorrect");
+  assert.equal(verdict(["a fost", "fi"], "fost"), "incorrect");
+  assert.equal(verdict(["a fost", "fi"], "fi"), "correct");
+  assert.equal(verdict(["1,5"], "1,5"), "correct");
+  assert.equal(verdict(["1,5"], "1"), "incorrect");
+  assert.equal(verdict(["el / ea are"], "el are"), "correct");
+  assert.equal(verdict(["el / ea are"], "ea are"), "correct");
+  assert.equal(verdict(["el / ea are"], "el"), "incorrect");
+  assert.equal(verdict(["este", "e"], "e"), "correct");
 });
