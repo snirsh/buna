@@ -13,7 +13,7 @@ export const passiveWords: WordSet = {
     invitați: [
       { text: "Toți vecinii au fost ___ la botezul fetiței.", english: "All the neighbours were invited to the little girl's christening.", others: ["invitat", "invitată", "invitate"] },
       { text: "Părinții sunt ___ la ședința de la școală joi seara.", english: "Parents are invited to the school meeting on Thursday evening.", others: ["invitat", "invitată", "invitate"] },
-      { text: "Colegii din Israel vor fi ___ la conferința de la Cluj.", english: "Our colleagues from Israel will be invited to the conference in Cluj.", others: ["invitat", "invitată", "invitate"] },
+      { text: "Colegii din Israel vor fi ___ la conferința de la Cluj.", english: "The colleagues from Israel will be invited to the conference in Cluj.", others: ["invitat", "invitată", "invitate"] },
     ],
     vândute: [
       { text: "Toate biletele pentru concert au fost ___ în două ore.", english: "All the tickets for the concert were sold in two hours.", others: ["vândut", "vândută", "vânduți"] },

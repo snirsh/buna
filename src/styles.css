@@ -4547,6 +4547,13 @@ kbd {
   margin: 0;
   overflow-wrap: anywhere;
 }
+/* Romanian runs inside the English Use line stay inline text. */
+.rule-card dd > span {
+  display: inline;
+  margin: 0;
+  color: inherit;
+  font-size: inherit;
+}
 .rule-card .rule-card-form {
   font-size: 17px;
   font-weight: 600;

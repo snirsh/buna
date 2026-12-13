@@ -37,7 +37,7 @@ export const supineWords: WordSet = {
     ],
     "de mâncat": [
       { text: "Mai e ceva ___ în frigider sau mergem la cumpărături?", english: "Is there anything left to eat in the fridge, or shall we go shopping?", others: ["de a mânca", "să mănânce", "de citit"] },
-      { text: "Ce avem ___ diseară? Mi-e o foame de lup.", english: "What's for dinner tonight? I'm starving. (literally: I'm as hungry as a wolf)", others: ["să mănânce", "a mânca", "de crezut"] },
+      { text: "Ce avem ___ diseară? Mi-e o foame de lup.", english: "What's for dinner tonight? I'm starving.", others: ["să mănânce", "a mânca", "de crezut"] },
       { text: "Am luat apă și ceva ___ pentru drumul lung cu mașina.", english: "I brought water and something to eat for the long car journey.", others: ["de a mânca", "a mânca", "de crezut"] },
     ],
     "de rezolvat": [

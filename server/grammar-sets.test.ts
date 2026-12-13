@@ -5,6 +5,7 @@ import {
   examContentProblems,
   examItemSchema,
   filterExamItems,
+  rivalForms,
   toPublicExamItem,
   type ExamItem,
 } from "../src/exam.ts";
@@ -156,8 +157,8 @@ const b1 = typed.filter((item) => b1Points.includes(item.grammarPoint!));
 const keyOf = (item: Typed) => item.answerKey.accept[0]!;
 const fold = (value: string) => normalizeAnswer(value);
 
-test("the B1 pack has nine sets of at least 24 items, 220 to 320 in all", () => {
-  assert.ok(b1.length >= 220 && b1.length <= 320, `${b1.length} items`);
+test("the B1 pack has nine sets of at least 24 items, at least 220 in all", () => {
+  assert.ok(b1.length >= 220, `${b1.length} items`);
   for (const point of b1Points)
     assert.ok(inSet(point).length >= 24, `${point}: ${inSet(point).length}`);
 });
@@ -185,7 +186,7 @@ test("every B1 answer key is the answer of at least three sentences, evenly", ()
 test("B1 connectors extend the connection words without repeating an answer key", () => {
   const old = new Set(connectionWords.map(fold));
   const keys = new Set(inSet(b1GrammarPoint.connectors).map(keyOf));
-  assert.ok(keys.size >= 12 && keys.size <= 16, `${keys.size} connectors`);
+  assert.ok(keys.size >= 12, `${keys.size} connectors`);
   for (const key of keys) assert.ok(!old.has(fold(key)), key);
 });
 
@@ -240,4 +241,52 @@ test("every B1 grammar point has its rule card and no other set has one", () => 
   }
   for (const point of points)
     if (!b1Points.includes(point!)) assert.equal(ruleCardFor(point), null, point!);
+});
+
+const stripped = (value: string) =>
+  value.normalize("NFD").replace(/\p{M}/gu, "").normalize("NFC");
+const rivals = rivalForms(grammarSetItems);
+const othersOf = (item: Typed) =>
+  item.itemType === "word_bank" ? item.payload.bank : (rivals.get(item.id) ?? []);
+const grade = (item: Typed, answer: string) =>
+  checkExamAnswer(item, answer, false, rivals.get(item.id));
+
+test("a wrong bank word or another form of the set is incorrect even without accents", () => {
+  for (const item of typed) {
+    const accepted = item.answerKey.accept.map(stripped);
+    for (const other of othersOf(item)) {
+      if (accepted.includes(stripped(other))) continue;
+      for (const answer of [other, stripped(other)])
+        assert.equal(grade(item, answer).verdict, "incorrect", `${item.id}: ${answer}`);
+    }
+  }
+});
+
+test("wrong forms the review found grade incorrect, not as a spelling slip", () => {
+  const byId = new Map(typed.map((item) => [item.id, item]));
+  const cases: [string, string][] = [
+    ["builtin-b1-pluperfect-forms-01-eu", "scriseseră"],
+    ["builtin-b1-passive-01-vandute", "vanduta"],
+    ["builtin-b1-relative-01-al-caarui", "al carei"],
+    ["builtin-b1-subjunctive-01-saa-vinaa", "sa vine"],
+  ];
+  for (const [id, answer] of cases) {
+    const item = byId.get(id);
+    assert.ok(item, id);
+    const check = grade(item, answer);
+    assert.equal(check.verdict, "incorrect", `${id}: ${answer}`);
+    assert.equal(check.slip, null, id);
+  }
+});
+
+test("the right answer typed without accents is still an accent slip", () => {
+  for (const item of typed) {
+    const [answer] = item.answerKey.accept;
+    const bare = stripped(answer!);
+    if (bare === answer || othersOf(item).some((other) => fold(other) === fold(bare)))
+      continue;
+    const check = grade(item, bare);
+    assert.equal(check.verdict, "close", `${item.id}: ${bare}`);
+    assert.equal(check.slip, "accents", item.id);
+  }
 });

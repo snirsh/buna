@@ -27,7 +27,7 @@ import {
   type ExamSkill,
   type PublicExamItem,
 } from "./exam";
-import { ruleCardFor, type RuleCard } from "./grammar-rules";
+import { ruleCardFor, ruleText, type RuleCard } from "./grammar-rules";
 import { ListeningPanel, Transcript } from "./ListeningPanel";
 import {
   listeningModeBlurb,
@@ -802,7 +802,9 @@ function RuleCardDetails({ card }: { card: RuleCard }) {
           {card.form}
         </dd>
         <dt>Use</dt>
-        <dd>{card.use}</dd>
+        <dd>
+          <RuleText text={card.use} />
+        </dd>
         <dt>Examples</dt>
         <dd>
           <ul>
@@ -827,13 +829,28 @@ function RuleCardDetails({ card }: { card: RuleCard }) {
                   <s lang="ro">{trap.wrong}</s>
                   <span className="rule-card-right">Right</span>
                   <span lang="ro">{trap.right}</span>
-                  <span className="rule-card-en">{trap.why}</span>
+                  <span className="rule-card-en">
+                    <RuleText text={trap.why} />
+                  </span>
                 </li>
               ))}
           </ul>
         </dd>
       </dl>
     </details>
+  );
+}
+
+/** English with its marked Romanian runs set in `lang="ro"`. */
+function RuleText({ text }: { text: string }) {
+  return ruleText(text).map((part, index) =>
+    part.ro ? (
+      <span lang="ro" key={index}>
+        {part.text}
+      </span>
+    ) : (
+      part.text
+    ),
   );
 }
 

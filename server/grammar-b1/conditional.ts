@@ -16,7 +16,7 @@ export const conditionalWords: WordSet = {
       { text: "Dacă vrei să slăbești, ___ să mergi la sală de două ori pe săptămână.", english: "If you want to lose weight, you could go to the gym twice a week.", others: ["aș putea", "ați putea", "ai putut"] },
     ],
     "ar trebui": [
-      { text: "Dacă ai fi șeful echipei, ce ___ să schimbi mai întâi?", english: "If you were the team leader, what would you need to change first?", others: ["trebuie", "va trebui", "a trebuit"] },
+      { text: "Dacă ai fi șeful echipei, ce ___ să schimbi mai întâi?", english: "If you were the team leader, what would you have to change first?", others: ["trebuie", "va trebui", "a trebuit"] },
       { text: "Copiii ___ să rămână acasă, dacă ar ninge mâine.", english: "The children would have to stay at home if it snowed tomorrow.", others: ["trebuie", "va trebui", "a trebuit"] },
       { text: "Dacă vecinii n-ar face atâta gălăgie, nu ___ să ne mutăm.", english: "If the neighbours didn't make so much noise, we wouldn't have to move.", others: ["trebuie", "va trebui", "a trebuit"] },
     ],

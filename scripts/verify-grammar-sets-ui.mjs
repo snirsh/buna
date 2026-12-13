@@ -208,6 +208,17 @@ try {
       ))
     )
       problems.push(`"${b1Name}": the wrong form is not struck through.`);
+    if ((await rule.textContent()).match(/[{}]/u))
+      problems.push(`"${b1Name}": a {Romanian} marker shows in the rule card.`);
+    if (!(await rule.locator('.rule-card-en [lang="ro"], dd:not([lang]) > [lang="ro"]').count()))
+      problems.push(`"${b1Name}": Romanian inside the English text has no lang="ro".`);
+    const inline = await rule
+      .locator('dd:not([lang]) > [lang="ro"]')
+      .evaluateAll((nodes) =>
+        nodes.every((node) => getComputedStyle(node).display === "inline"),
+      );
+    if (!inline)
+      problems.push(`"${b1Name}": Romanian inside the Use line breaks onto its own line.`);
     await capture(page, "b1-rule-open");
 
     await summary.focus();

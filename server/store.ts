@@ -28,6 +28,7 @@ import {
   examContentProblems,
   examItemToRow,
   readExamRows,
+  rivalForms,
   sameExamItem,
   toPublicExamItem,
   type ExamCheck,
@@ -165,6 +166,7 @@ const storedAttemptSchema = studyAttemptSchema
     lessonKey === null ? attempt : { ...attempt, lessonKey },
   );
 const builtinExamItems = new Map(grammarSetItems.map((item) => [item.id, item]));
+const builtinRivals = rivalForms(grammarSetItems);
 export class Store {
   db: Database;
   private constructor(db: Database) {
@@ -1527,7 +1529,12 @@ export class Store {
       ? readExamRows([row]).items
       : [builtinExamItems.get(input.itemId)];
     if (!item) throw new ApiError(404, "This drill is no longer available.");
-    const result = checkExamAnswer(item, input.answer, input.strict);
+    const result = checkExamAnswer(
+      item,
+      input.answer,
+      input.strict,
+      builtinRivals.get(item.id),
+    );
     const score = result.score === 1 ? "1" : result.score === 0 ? "0" : "0.4";
     await this.db
       .prepare(

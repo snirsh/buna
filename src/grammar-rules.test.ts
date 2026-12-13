@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { b1GrammarPoint, ruleCardFor, ruleCards } from "./grammar-rules.ts";
+import { b1GrammarPoint, ruleCardFor, ruleCards, ruleText } from "./grammar-rules.ts";
 
 const cards = Object.values(ruleCards);
 const textOf = (card: (typeof cards)[number]) =>
@@ -41,5 +41,27 @@ test("card text uses comma-below ș and ț and current spelling", () => {
     const text = textOf(card);
     assert.doesNotMatch(text, /[şţŞŢãÃ]/u, card.form);
     assert.doesNotMatch(text, /\bsînt|\bromîn|\bRomîn/u, card.form);
+  }
+});
+
+test("ruleText marks the braced runs Romanian and drops the braces", () => {
+  assert.deepEqual(ruleText("Use {pe care} for the object."), [
+    { text: "Use ", ro: false },
+    { text: "pe care", ro: true },
+    { text: " for the object.", ro: false },
+  ]);
+  assert.deepEqual(ruleText("No Romanian here."), [{ text: "No Romanian here.", ro: false }]);
+});
+
+test("every card marks its Romanian in English text and no marker leaks", () => {
+  for (const card of cards) {
+    const english = [card.use, ...card.traps.map((trap) => trap?.why ?? "")];
+    for (const text of english) {
+      const runs = ruleText(text);
+      assert.doesNotMatch(runs.map((run) => run.text).join(""), /[{}]/u, text);
+    }
+    assert.ok(ruleText(card.use).some((run) => run.ro), card.use);
+    const unmarked = [card.form, ...card.examples.flatMap((example) => (example ? [example.ro, example.en] : [])), ...card.traps.flatMap((trap) => (trap ? [trap.wrong, trap.right] : []))];
+    for (const text of unmarked) assert.doesNotMatch(text, /[{}]/u, text);
   }
 });

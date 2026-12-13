@@ -17,8 +17,8 @@ export const connectorWords: WordSet = {
     ],
     "chiar dacă": [
       { text: "___ aș câștiga la loto, tot n-aș renunța la serviciu.", english: "Even if I won the lottery, I still wouldn't give up my job.", others: ["deși", "întrucât", "în timp ce"] },
-      { text: "Nu i-aș împrumuta mașina vecinului, ___ m-ar ruga frumos.", english: "I wouldn't lend my car to the neighbour, even if he asked me nicely.", others: ["deși", "imediat ce", "prin urmare"] },
-      { text: "___ ai pleca acum cu taxiul, tot ai pierde trenul.", english: "Even if you left now by taxi, you would still miss the train.", others: ["deși", "în loc să", "din cauza"] },
+      { text: "Nu i-aș împrumuta mașina vecinului, ___ m-ar ruga frumos.", english: "I wouldn't lend my car to the neighbour, even if he asked me nicely.", others: ["întrucât", "imediat ce", "prin urmare"] },
+      { text: "___ ai pleca acum cu taxiul, tot ai pierde trenul.", english: "Even if you left now by taxi, you would still miss the train.", others: ["întrucât", "în loc să", "din cauza"] },
     ],
     "în ciuda": [
       { text: "___ febrei, fiul meu a vrut să meargă la școală.", english: "Despite his temperature, my son wanted to go to school.", others: ["din cauza", "deși", "prin urmare"] },
