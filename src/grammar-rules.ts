@@ -1,9 +1,9 @@
 /**
  * The B1 built-in grammar sets and their rule cards. The server's sets take
  * their grammar point names from here, so a set and its card share one key.
- * Card text is original. `form`, `ro`, `wrong` and `right` are Romanian. `use`,
- * `en` and `why` are English, with Romanian runs marked `{like this}`; render
- * them through `ruleText`.
+ * Card text is original. `form`, `ro`, `wrong` and `right` are Romanian, and
+ * `en` is plain English. `use` and `why` are English with Romanian runs marked
+ * `{like this}`; render those two through `ruleText`.
  */
 export const b1GrammarPoint = {
   conditional: "B1 · Conditional (aș face, aș fi făcut)",
@@ -108,7 +108,7 @@ export const ruleCards: Record<B1Topic, RuleCard> = {
   },
   pluperfect: {
     form: "plecasem, plecaseși, plecase, plecaserăm, plecaserăți, plecaseră",
-    use: "An action finished before another past action. Take the participle without {-t} and add {-sem, -seși, -se, -serăm, -serăți, -seră}; a participle in {-s} adds {-esem} ({spus → spusesem}); {a fi} gives {fusesem}.",
+    use: "An action before another past action. Most participles drop {-t} and add {-sem, -seși, -se, -serăm, -serăți, -seră}; {-s} ones add {-esem} ({spus → spusesem}) and {-pt} ones {-sesem} ({rupt → rupsesem}); {a fi} gives {fusesem}.",
     examples: [
       { ro: "Când am ajuns la gară, trenul plecase deja.", en: "When I got to the station, the train had already left." },
       { ro: "Nu mai fusesem niciodată la Iași.", en: "I had never been to Iași before." },
@@ -142,7 +142,7 @@ export const ruleCards: Record<B1Topic, RuleCard> = {
     ],
     traps: [
       { wrong: "În ciuda plouă, ieșim.", right: "În ciuda ploii, ieșim.", why: "{în ciuda} and {din cauza} need a noun; before a clause use {deși} or {pentru că}." },
-      { wrong: "Deși aș câștiga la loto, n-aș renunța la serviciu.", right: "Chiar dacă aș câștiga la loto, n-aș renunța la serviciu.", why: "{deși} is for facts; for a hypothetical use {chiar dacă} + the conditional." },
+      { wrong: "Deși ar ploua mâine, tot am merge la munte.", right: "Chiar dacă ar ploua mâine, tot am merge la munte.", why: "{deși} is for facts; for a hypothetical use {chiar dacă} + the conditional." },
     ],
   },
 };
