@@ -71,7 +71,7 @@ Access is limited to Snir's signed-in session or `Authorization: Bearer <token>`
 
 ## Exam drills
 
-**Drills** (`#/drills`) draws on two kinds of items. Imported exam content is not in Git. It lives in `data/exam/` and reaches the database through `scripts/import-exam-content.ts`. Built-in grammar sets are invented sentences that live in the repo in `server/grammar-sets.ts`: question words, connection words, and *a fi* and *a avea* by tense. The server serves them read-only next to the imported items. It merges them on every read and never writes them to the database, so they work right after a deploy with no import. Each set is its own entry in the grammar-point filter. Built-in ids start with `builtin-`, and the importer refuses any id with that prefix.
+**Drills** (`#/drills`) draws on two kinds of items. Imported exam content is not in Git. It lives in `data/exam/` and reaches the database through `scripts/import-exam-content.ts`. Built-in grammar sets are invented sentences that live in the repo in `server/grammar-sets.ts`: question words, connection words, and *a fi* and *a avea* by tense. A B1 pack in `server/grammar-b1/` adds nine more (conditional, subjunctive, relative clauses, supine, passive, *cel / cea*, pluperfect, reported speech and B1 connectors). Each B1 set has a short rule card in `src/grammar-rules.ts`, shown as a collapsed disclosure above the drill when that grammar point is selected. The server serves them read-only next to the imported items. It merges them on every read and never writes them to the database, so they work right after a deploy with no import. Each set is its own entry in the grammar-point filter. Built-in ids start with `builtin-`, and the importer refuses any id with that prefix.
 
 ## Writing practice
 

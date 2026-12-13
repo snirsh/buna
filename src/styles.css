@@ -4492,9 +4492,121 @@ kbd {
   margin: 0 0 14px;
   font-weight: 600;
 }
+/* A B1 grammar point's rule card, closed above the drill card. The wrong form
+   of a trap is struck through and labelled, so colour is never the only cue. */
+.rule-card {
+  max-width: 760px;
+  margin: 0 0 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.rule-card > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 48px;
+  padding: 10px 22px;
+  border-radius: var(--radius);
+  cursor: pointer;
+  list-style: none;
+  font-size: 14px;
+  font-weight: 600;
+}
+.rule-card > summary::-webkit-details-marker {
+  display: none;
+}
+.rule-card > summary:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.rule-card > summary > svg {
+  color: var(--muted);
+  transition: transform 150ms ease-out;
+}
+.rule-card[open] > summary > svg {
+  transform: rotate(180deg);
+}
+.rule-card > dl {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 4px 22px 20px;
+}
+.rule-card dt {
+  margin-top: 12px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+.rule-card dt:first-child {
+  margin-top: 0;
+}
+.rule-card dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+/* Romanian runs inside the English Use line stay inline text. */
+.rule-card dd > span {
+  display: inline;
+  margin: 0;
+  color: inherit;
+  font-size: inherit;
+}
+.rule-card .rule-card-form {
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+.rule-card ul {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.rule-card li {
+  display: grid;
+  gap: 2px;
+}
+.rule-card-en {
+  color: var(--muted);
+  font-size: 14px;
+}
+.rule-card .rule-card-trap {
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 2px 12px;
+  align-items: baseline;
+}
+.rule-card-trap + .rule-card-trap {
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+.rule-card-trap > .rule-card-en {
+  grid-column: 2;
+}
+.rule-card-wrong,
+.rule-card-right {
+  font-size: 12px;
+  font-weight: 600;
+}
+.rule-card-wrong,
+.rule-card-trap > s {
+  color: #a82f2f;
+}
+.rule-card-right {
+  color: var(--green);
+}
 @media (max-width: 540px) {
   .drill-card {
     padding: 16px;
+  }
+  .rule-card > summary {
+    padding-inline: 16px;
+  }
+  .rule-card > dl {
+    padding: 4px 16px 16px;
   }
   .drill-prompt {
     font-size: 18px;

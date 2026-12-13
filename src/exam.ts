@@ -432,11 +432,15 @@ export function examContentProblems(
  * missing accent or a one-letter slip is `close` and scores nothing. Letter
  * items (true/false, multiple choice, segment insert) match the letter.
  * `strict` is the mock rule: a near miss is incorrect. Drills pass false.
+ * `rivals` are forms a bracket item's set uses elsewhere (`rivalForms`): typing
+ * one, even without accents, is a wrong form, not a slip. A word bank's own
+ * words play that part for word-bank items.
  */
 export function checkExamAnswer(
   item: ExamItem,
   answer: string,
   strict = false,
+  rivals: readonly string[] = [],
 ): ExamCheck {
   const points = item.points;
   if (item.itemType === "tf") {
@@ -447,7 +451,25 @@ export function checkExamAnswer(
     return gradeLetter(answer, item.answerKey.choice, item.payload.options, points);
   if (item.itemType === "segment_insert")
     return gradeLetter(answer, item.answerKey.choice, item.payload.segments, points);
-  return gradeTyped(item, answer, strict);
+  return gradeTyped(item, answer, strict, rivals);
+}
+
+/** For each bracket item, the answers the other bracket items of its grammar point accept. */
+export function rivalForms(
+  items: readonly ExamItem[],
+): ReadonlyMap<string, readonly string[]> {
+  const bySet = new Map<string, Set<string>>();
+  for (const item of items)
+    if (item.itemType === "bracket_form" && item.grammarPoint) {
+      const forms = bySet.get(item.grammarPoint) ?? new Set();
+      for (const form of item.answerKey.accept) forms.add(form);
+      bySet.set(item.grammarPoint, forms);
+    }
+  const rivals = new Map<string, readonly string[]>();
+  for (const item of items)
+    if (item.itemType === "bracket_form" && item.grammarPoint)
+      rivals.set(item.id, [...(bySet.get(item.grammarPoint) ?? [])]);
+  return rivals;
 }
 
 const examItemRowSchema = z.object({
@@ -679,6 +701,7 @@ function gradeTyped(
   >,
   answer: string,
   strict: boolean,
+  rivals: readonly string[],
 ): ExamCheck {
   const points = item.points;
   const display = item.answerKey.accept.join(" / ");
@@ -686,12 +709,9 @@ function gradeTyped(
     settle({ verdict, slip, expected: display, match }, points, strict);
   if (item.itemType === "gap_words" && wordCount(answer) > 3)
     return blank("incorrect", null, null);
-  if (item.itemType === "word_bank") {
-    const value = normalizeAnswer(answer);
-    const inBank = item.payload.bank.some((word) => normalizeAnswer(word) === value);
-    const accepted = item.answerKey.accept.some((word) => normalizeAnswer(word) === value);
-    if (inBank && !accepted) return blank("incorrect", null, null);
-  }
+  const others = item.itemType === "word_bank" ? item.payload.bank : rivals;
+  if (isOtherWord(answer, others, item.answerKey.accept))
+    return blank("incorrect", null, null);
   const [expected, ...accepted] = item.answerKey.accept;
   if (!expected) return blank("incorrect", null, null);
   // Romanian answers keep a leading "a", so "fost" never matches "a fost". A
@@ -724,6 +744,22 @@ function gradeTyped(
   const verdict =
     fits.verdict === "correct" && fits.slip ? "close" : fits.verdict;
   return blank(verdict, fits.slip, fits.match);
+}
+
+/**
+ * Whether `answer` is one of `others` and not an accepted answer, compared as
+ * typed and again without accents, so "vanduta" for "vândute" is a wrong form.
+ */
+function isOtherWord(
+  answer: string,
+  others: readonly string[],
+  accept: readonly string[],
+): boolean {
+  return [normalizeAnswer, bare].some((fold) => {
+    const value = fold(answer);
+    const same = (word: string) => fold(word) === value;
+    return others.some(same) && !accept.some(same);
+  });
 }
 
 function settle(

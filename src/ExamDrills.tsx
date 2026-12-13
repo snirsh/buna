@@ -27,6 +27,7 @@ import {
   type ExamSkill,
   type PublicExamItem,
 } from "./exam";
+import { ruleCardFor, ruleText, type RuleCard } from "./grammar-rules";
 import { ListeningPanel, Transcript } from "./ListeningPanel";
 import {
   listeningModeBlurb,
@@ -369,6 +370,7 @@ export function ExamDrills({ onPractice }: { onPractice: () => void }) {
         )
       : [];
   const listeningSteps = steps.filter((entry) => entry.script).length;
+  const ruleCard = ruleCardFor(grammarPoint);
 
   function stepBody(): ReactNode {
     if (!step) return null;
@@ -690,6 +692,7 @@ export function ExamDrills({ onPractice }: { onPractice: () => void }) {
           <p className="quiet">{listeningModeBlurb[mode]}</p>
         )}
       </div>
+      {ruleCard && <RuleCardDetails key={grammarPoint} card={ruleCard} />}
       {phase === "summary" ? (
         <section
           className="panel drill-card session-summary"
@@ -783,6 +786,72 @@ function stepMeta(item: PublicExamItem, count: number): string {
   ]
     .filter(Boolean)
     .join(" · ");
+}
+
+/** Keyed by grammar point, so it starts closed for each new point. */
+function RuleCardDetails({ card }: { card: RuleCard }) {
+  return (
+    <details className="rule-card">
+      <summary>
+        Rule card
+        <ChevronDown size={17} strokeWidth={1.8} aria-hidden="true" />
+      </summary>
+      <dl>
+        <dt>Form</dt>
+        <dd className="rule-card-form" lang="ro">
+          {card.form}
+        </dd>
+        <dt>Use</dt>
+        <dd>
+          <RuleText text={card.use} />
+        </dd>
+        <dt>Examples</dt>
+        <dd>
+          <ul>
+            {card.examples
+              .filter((example) => example !== undefined)
+              .map((example) => (
+                <li key={example.ro}>
+                  <span lang="ro">{example.ro}</span>
+                  <span className="rule-card-en">{example.en}</span>
+                </li>
+              ))}
+          </ul>
+        </dd>
+        <dt>Traps</dt>
+        <dd>
+          <ul>
+            {card.traps
+              .filter((trap) => trap !== undefined)
+              .map((trap) => (
+                <li key={trap.wrong} className="rule-card-trap">
+                  <span className="rule-card-wrong">Wrong</span>
+                  <s lang="ro">{trap.wrong}</s>
+                  <span className="rule-card-right">Right</span>
+                  <span lang="ro">{trap.right}</span>
+                  <span className="rule-card-en">
+                    <RuleText text={trap.why} />
+                  </span>
+                </li>
+              ))}
+          </ul>
+        </dd>
+      </dl>
+    </details>
+  );
+}
+
+/** English with its marked Romanian runs set in `lang="ro"`. */
+function RuleText({ text }: { text: string }) {
+  return ruleText(text).map((part, index) =>
+    part.ro ? (
+      <span lang="ro" key={index}>
+        {part.text}
+      </span>
+    ) : (
+      part.text
+    ),
+  );
 }
 
 function AnswerControl({
