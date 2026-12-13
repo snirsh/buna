@@ -4,6 +4,15 @@ import {
   recommendedInstruction,
   type ExamItem,
 } from "../src/exam.ts";
+import { conditionalForms, conditionalWords } from "./grammar-b1/conditional.ts";
+import { subjunctiveForms, subjunctiveWords } from "./grammar-b1/subjunctive.ts";
+import { relativeWords } from "./grammar-b1/relative.ts";
+import { supineWords } from "./grammar-b1/supine.ts";
+import { passiveWords } from "./grammar-b1/passive.ts";
+import { celWords } from "./grammar-b1/cel.ts";
+import { pluperfectForms, pluperfectWords } from "./grammar-b1/pluperfect.ts";
+import { reportedWords } from "./grammar-b1/reported.ts";
+import { connectorWords } from "./grammar-b1/connectors.ts";
 
 /**
  * Built-in grammar sets: invented sentences that ship in the repo and are
@@ -18,7 +27,8 @@ type BankSentence = Sentence & {
   also?: string[];
 };
 
-type WordSet = {
+/** Word-bank items keyed by answer. Give every key the same sentence count. */
+export type WordSet = {
   slug: string;
   grammarPoint: string;
   words: Record<string, BankSentence[]>;
@@ -27,6 +37,13 @@ type WordSet = {
 const persons = ["eu", "tu", "el/ea", "noi", "voi", "ei/ele"] as const;
 type Person = (typeof persons)[number];
 type Forms = [string, ...string[]];
+
+/** Bracket items keyed by person, each sentence naming its own verb. */
+export type FormSet = {
+  slug: string;
+  grammarPoint: string;
+  sentences: Record<Person, (Sentence & { verb: string; forms: Forms })[]>;
+};
 
 type VerbSet = {
   slug: string;
@@ -691,6 +708,19 @@ const verbSets: VerbSet[] = [
   },
 ];
 
+const b1WordSets: WordSet[] = [
+  conditionalWords,
+  subjunctiveWords,
+  relativeWords,
+  supineWords,
+  passiveWords,
+  celWords,
+  pluperfectWords,
+  reportedWords,
+  connectorWords,
+];
+const b1FormSets: FormSet[] = [conditionalForms, subjunctiveForms, pluperfectForms];
+
 function slugOf(key: string): string {
   return key
     .replaceAll("ă", "aa")
@@ -740,7 +770,7 @@ function wordItems(set: WordSet) {
   );
 }
 
-function verbItems(set: VerbSet) {
+function formItems(set: FormSet) {
   return persons.flatMap((person) =>
     set.sentences[person].map((sentence, index) => {
       const id = idOf(set.slug, person, index);
@@ -753,14 +783,28 @@ function verbItems(set: VerbSet) {
         itemType: "bracket_form",
         payload: {
           instruction: recommendedInstruction.bracket_form,
-          text: sentence.text.replace("___", `___ (${set.verb})`),
+          text: sentence.text.replace("___", `___ (${sentence.verb})`),
           english: sentence.english,
-          bracket: set.verb,
+          bracket: sentence.verb,
         },
-        answerKey: { accept: set.forms[person] },
+        answerKey: { accept: sentence.forms },
       };
     }),
   );
+}
+
+function verbItems(set: VerbSet) {
+  const sentences = Object.fromEntries(
+    persons.map((person) => [
+      person,
+      set.sentences[person].map((sentence) => ({
+        ...sentence,
+        verb: set.verb,
+        forms: set.forms[person],
+      })),
+    ]),
+  ) as FormSet["sentences"];
+  return formItems({ ...set, sentences });
 }
 
 export const grammarSetItems: readonly ExamItem[] = examItemSchema
@@ -769,4 +813,6 @@ export const grammarSetItems: readonly ExamItem[] = examItemSchema
     ...wordItems(questionWords),
     ...wordItems(connectionWords),
     ...verbSets.flatMap(verbItems),
+    ...b1WordSets.flatMap(wordItems),
+    ...b1FormSets.flatMap(formItems),
   ]);
