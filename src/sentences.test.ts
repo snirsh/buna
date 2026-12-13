@@ -368,7 +368,7 @@ test("a sentence may not be written twice, whatever its key or blank", () => {
   }
 });
 
-test("a Sentence round holds only due words that have a sentence, ten at most", () => {
+test("a Sentence round holds every due word that has a sentence, and only those", () => {
   const today = "2026-11-22";
   const word = (romanian: string, due: string) => ({
     ...createWord({
@@ -402,7 +402,11 @@ test("a Sentence round holds only due words that have a sentence, ten at most", 
     { today },
   );
   const romanian = session.items.map((item) => item.word.romanian);
-  assert.equal(romanian.length, 10);
+  assert.equal(romanian.length, 11);
+  assert.deepEqual(
+    new Set(romanian),
+    new Set(Array.from({ length: 11 }, (_, n) => `cuvânt${n}`)),
+  );
   assert.ok(
     !romanian.includes("fără"),
     "a word without a sentence is left out",

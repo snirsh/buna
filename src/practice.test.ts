@@ -1,4 +1,4 @@
-import { createWord } from "./model.ts";
+import { createWord, type Rating } from "./model.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -259,7 +259,86 @@ test("forgotten words come back once after the first pass, then the session ends
   );
 });
 
-test("rounds cap a large backlog at ten due words without changing the vocabulary", () => {
+function manyWords(length: number, due: string) {
+  return Array.from({ length }, (_, index) => ({
+    ...createWord({
+      romanian: `word ${index}`,
+      meaning: `meaning ${index}`,
+      english: `meaning ${index}`,
+      example: "",
+      connection: "",
+    }),
+    due,
+  }));
+}
+
+/** A repeatable stand-in for Math.random. */
+function seeded(seed: number) {
+  return () => {
+    seed = (seed * 1103515245 + 12345) % 2 ** 31;
+    return seed / 2 ** 31;
+  };
+}
+
+test("a round holds every due word once, however many there are", () => {
+  for (const length of [0, 1, 3, 10, 11, 25, 300]) {
+    const words = manyWords(length, "2026-11-04");
+    for (const includeNotDue of [false, true]) {
+      const session = startPracticeSession(words, seeded(length), {
+        includeNotDue,
+        today: includeNotDue ? "2026-11-01" : "2026-11-04",
+      });
+      const ids = session.items.map((item) => item.word.id);
+      assert.equal(ids.length, length);
+      assert.deepEqual(
+        new Set(ids),
+        new Set(words.map((word) => word.id)),
+        `${length} words, includeNotDue ${includeNotDue}`,
+      );
+      assert.ok(session.items.every((item) => !item.again));
+      assert.equal(session.index, 0);
+    }
+  }
+  assert.equal(
+    startPracticeSession(manyWords(25, "2026-11-05"), Math.random, {
+      today: "2026-11-04",
+    }).items.length,
+    0,
+    "words due later wait unless the round goes over them anyway",
+  );
+});
+
+test("a 300-word round with mixed ratings runs to the end", () => {
+  const words = manyWords(300, "2026-11-04");
+  const random = seeded(7);
+  let session = startPracticeSession(words, random, { today: "2026-11-04" });
+  const firstPass: Rating[] = ["forgot", "difficult", "easy"];
+  const forgot = new Set<string>();
+  while (session.items[session.index]) {
+    const { word, again } = session.items[session.index]!;
+    const rating = again ? "easy" : firstPass[session.index % 3]!;
+    if (rating === "forgot") forgot.add(word.id);
+    session = advancePracticeSession(session, rating, random);
+  }
+  const retries = session.items.filter((item) => item.again);
+  assert.equal(forgot.size, 100);
+  assert.equal(session.items.length, 400);
+  assert.equal(session.index, session.items.length);
+  assert.deepEqual(new Set(retries.map((item) => item.word.id)), forgot);
+  assert.equal(retries.length, forgot.size, "each forgotten word returns once");
+  assert.equal(session.outcomes.size, 300);
+  assert.equal(session.attempts.length, 400);
+  assert.equal(advancePracticeSession(session, "easy"), session);
+  assert.deepEqual(scorePracticeSession(session), {
+    xp: 100 * 5 + 200 * 10,
+    // The last first-pass word was remembered, so the retries extend its streak.
+    streak: 101,
+    bestStreak: 101,
+    recovered: 100,
+  });
+});
+
+test("a large backlog of due words runs in one round without changing the vocabulary", () => {
   const words = Array.from({ length: 23 }, (_, index) =>
     createWord({
       romanian: `word ${index}`,
@@ -273,18 +352,7 @@ test("rounds cap a large backlog at ten due words without changing the vocabular
   const session = startPracticeSession(words, () => 0.999);
   assert.deepEqual(
     session.items.map((item) => item.word.romanian),
-    [
-      "word 0",
-      "word 1",
-      "word 2",
-      "word 3",
-      "word 4",
-      "word 5",
-      "word 6",
-      "word 7",
-      "word 8",
-      "word 9",
-    ],
+    words.map((word) => word.romanian),
   );
   assert.deepEqual(words, before);
   assert.equal(buildPracticeQueue({ words }).length, 23);
@@ -375,7 +443,7 @@ test("a section round practices only that section's due words", () => {
   );
 });
 
-test("going over a section anyway takes earliest due first, includes future words, and caps at ten", () => {
+test("going over a section anyway takes earliest due first and includes every word, future ones too", () => {
   const words = Array.from({ length: 14 }, (_, index) => ({
     ...createWord({
       romanian: `word ${index}`,
@@ -410,10 +478,9 @@ test("going over a section anyway takes earliest due first, includes future word
   const session = startPracticeSession(words, Math.random, {
     includeNotDue: true,
   });
-  assert.equal(session.items.length, 10);
   assert.deepEqual(
     session.items.map((item) => item.word.id),
-    queue.slice(0, 10).map((word) => word.id),
+    queue.map((word) => word.id),
   );
   assert.equal(
     buildPracticeQueue({ words, today: "2026-11-04" }).length,

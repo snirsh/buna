@@ -431,7 +431,7 @@ try {
   // The live summary under the picker announces the round.
   const status = page
     .getByRole("status")
-    .filter({ hasText: "5 of 5 due words · Describing people & places" });
+    .filter({ hasText: "5 due words · Describing people & places" });
   await status.waitFor();
   assert.equal(await status.getAttribute("id"), "practice-section-summary");
   assert.equal(
@@ -497,7 +497,7 @@ try {
     if (step === 0)
       await page
         .getByRole("status")
-        .filter({ hasText: "5 of 5 due words · Describing people & places" })
+        .filter({ hasText: "5 due words · Describing people & places" })
         .waitFor();
   }
   assert.deepEqual(roundWords, ["mamă", "frate", "fată", "tată", "bunic"]);
@@ -538,7 +538,7 @@ try {
     .getByRole("status")
     .filter({
       hasText:
-        "Going over 2 of 2 words · earliest due first · Words without a section",
+        "Going over 2 words · earliest due first · Words without a section",
     })
     .waitFor();
   await page.getByText("Word 1 of 2", { exact: true }).waitFor();
