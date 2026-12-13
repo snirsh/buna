@@ -509,12 +509,9 @@ export function startPracticeSession(
   }: { includeNotDue?: boolean; today?: string } = {},
 ): PracticeSession {
   return {
-    items: buildPracticeQueue({ words, random, includeNotDue, today })
-      .slice(0, 10)
-      .map((word) => ({
-        word,
-        again: false,
-      })),
+    items: buildPracticeQueue({ words, random, includeNotDue, today }).map(
+      (word) => ({ word, again: false }),
+    ),
     index: 0,
     outcomes: new Map(),
     attempts: [],

@@ -1055,7 +1055,7 @@ export default function App({
             >
               {role === "teacher"
                 ? "Prepare the next lesson, review submitted work, and keep the week on track."
-                : "A short review, then ready for your next conversation."}
+                : "Review what’s due, then you’re ready for your next conversation."}
             </Heading>
             <div className="today-grid">
               <div className="today-left">
@@ -1137,12 +1137,15 @@ export default function App({
                         }}
                         icon={ArrowRight}
                       >
-                        Start a short review
+                        Start your review
                       </Button>
-                      <span>
-                        <Icon icon={Clock3} size={14} />
-                        About 5 min
-                      </span>
+                      {dueWords.length > 0 && (
+                        <span>
+                          <Icon icon={Clock3} size={14} />
+                          {/* About 20 seconds a word. */}
+                          About {Math.ceil(dueWords.length / 3)} min
+                        </span>
+                      )}
                     </div>
                   </section>
                 )}
@@ -2420,11 +2423,11 @@ function Practice({
               : { lead: "No words yet" }
           : round.includeNotDue
             ? {
-                lead: `Going over ${count(roundSize)} of ${plural(scope.length, "word", "words")}`,
+                lead: `Going over ${plural(roundSize, "word", "words")}`,
                 detail: ["earliest due first", ...sentenceCount],
               }
             : {
-                lead: `${count(roundSize)} of ${plural(round.due, "due word", "due words")}`,
+                lead: plural(round.due, "due word", "due words"),
                 detail: sentenceCount,
               };
   const goOver = (label: string) => (
@@ -2476,8 +2479,8 @@ function Practice({
           </button>
         }
       >
-        Short rounds, up to 10 words. Recall, listen, and try the tricky ones
-        again.
+        Every due word here, in one round. Recall, listen, and try the tricky
+        ones again.
       </Heading>
       <div className="practice-layout">
         <section className="review-workspace" aria-label="Practice round">

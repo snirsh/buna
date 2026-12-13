@@ -257,7 +257,7 @@ Sign-in, forgot password and reset share the auth card. Secondary actions there 
 
 ### Vocabulary sections
 
-Section names are the Hebrew subject headings of the doc tab "חוברת מתכללת". Sections list in booklet order, then others, then Unsorted. A chosen section stays selected across Vocabulary and Practice for the browser tab. A chosen section that loses its last word is forgotten, in storage too, so it can't come back by itself. Today's Start a short review always opens Practice on All sections, because Today counts every due word.
+Section names are the Hebrew subject headings of the doc tab "חוברת מתכללת". Sections list in booklet order, then others, then Unsorted. A chosen section stays selected across Vocabulary and Practice for the browser tab. A chosen section that loses its last word is forgotten, in storage too, so it can't come back by itself. Today's Start your review always opens Practice on All sections, because Today counts every due word.
 
 **The picker.** Vocabulary ("Section") and Practice ("Practising") share one picker block: a visible label, a native select, and one summary line. The select stays native for type-ahead and platform menus. Native options can't hold markup, so the select and its options are `dir="ltr"` and each name ends with a left-to-right mark (U+200E). The name reads right to left, the count stays after it, and type-ahead still matches the start of the name. The summary never repeats the Hebrew name the select already shows. It reads counts first, in ink, then muted detail, then the English label: "**5 words** · 5 due today · Describing people & places". Lines break only between parts, and the English label moves to the next line whole.
 
@@ -273,9 +273,9 @@ Section names are the Hebrew subject headings of the doc tab "חוברת מתכ�
 
 **Practice states.** The summary in the card's band reads:
 
-- In a round: "**5 of 5 due words** · Describing people & places". The due count is frozen when the round starts, so ratings don't change it mid-round.
-- Going over: "**Going over 2 of 2 words** · earliest due first". Going over words before their date and remembering them keeps their schedule. A slip still brings a word back sooner. Repeated early rounds therefore can't make a word familiar in one sitting.
-- Nothing due: "**No words due today** · next review Mon 23 Nov". The card shows a calendar icon, "Nothing due in this section today.", a line saying the words wait for a later date, Your vocabulary, and Go over this section anyway (up to 10 words, earliest review date first). The date appears once, in the summary.
+- In a round: "**5 due words** · Describing people & places". The due count is frozen when the round starts, so ratings don't change it mid-round.
+- Going over: "**Going over 2 words** · earliest due first". Going over words before their date and remembering them keeps their schedule. A slip still brings a word back sooner. Repeated early rounds therefore can't make a word familiar in one sitting.
+- Nothing due: "**No words due today** · next review Mon 23 Nov". The card shows a calendar icon, "Nothing due in this section today.", a line saying the words wait for a later date, Your vocabulary, and Go over this section anyway (earliest review date first). The date appears once, in the summary.
 - Round finished: "**Round finished** · 1 due word still waiting in this section" (or "in all sections", or "nothing left due today"), directly above the round summary in the same card. With nothing left due in a section, the action is Go over this section again.
 
 Changing the select starts a new round without moving focus off it. Sections come from words already in memory, so there is no loading state.
